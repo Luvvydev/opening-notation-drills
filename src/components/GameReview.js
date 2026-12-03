@@ -32,6 +32,7 @@ import { OPENING_CATALOG } from '../openings/openingCatalog';
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from '../theme/boardThemes';
 import { TRAINING_SCENARIOS, getScenarioReply, getScenarioStartMoves, getRepertoireReply, getAggressiveRepertoireReply, supportsOpeningAttack } from '../data/aggressionTraining';
 import './GameReview.css';
+import { buildThreatSession } from '../review/threatTraining';
 import { HintPieceMotion, hintArrowMotionStyle } from './HintMotion';
 import { startPieceMotion } from './pieceMotion';
 import { FAIR_PLAY_PROFILE_GAME_LIMIT, createFairPlayBatchAnalyzer, getFairPlayHistory, getFairPlayProfileScreening, getFairPlayReviewHighlights, getFairPlayReviewQueue, readFairPlayClocks, readFairPlayProfileGames, runFairPlayIndicator, saveFairPlayDepthCheck, saveFairPlayEvidence, saveFairPlayProfileGames, verifyFairPlayReviewMoves } from '../review/fairPlayIndicator';
@@ -48,34 +49,73 @@ const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 // Animate review navigation on the piece element itself. chessboardjsx's own
 // position transition is disabled for review so rapid navigation cannot queue
 // competing board transitions. The animation runs on the compositor.
-function ReviewPieceMotion({ children, gameData, currentPly, fen, orientation, enabled, playBoardRef }) {
+function ReviewPieceMotion({ children, gameData, currentPly, fen, orientation, enabled, playBoardRef, onMoveLanded, finalMove }) {
   const boardRef = useRef(null);
   const previousRef = useRef(null);
+  const onMoveLandedRef = useRef(onMoveLanded);
+  useLayoutEffect(() => { onMoveLandedRef.current = onMoveLanded; }, [onMoveLanded]);
 
   useLayoutEffect(() => {
     const previous = previousRef.current;
     previousRef.current = { gameData, currentPly, fen, orientation, enabled };
     if (!enabled || !previous?.enabled || previous.gameData !== gameData ||
         previous.orientation !== orientation || previous.fen === fen ||
-        Math.abs(currentPly - previous.currentPly) !== 1 || !gameData?.moves) return undefined;
+        Math.abs(currentPly - previous.currentPly) !== 1 || (!gameData?.moves && !finalMove)) return undefined;
 
     const forward = currentPly > previous.currentPly;
-    const move = gameData.moves[forward ? currentPly - 1 : previous.currentPly - 1];
+    const move = forward && finalMove ? finalMove : gameData?.moves?.[forward ? currentPly - 1 : previous.currentPly - 1];
+    if (!move) return undefined;
     let disposed = false;
     let motion = null;
     // During a capture the board installs the final piece in a nested update.
     Promise.resolve().then(() => {
       if (disposed) return;
       motion = startPieceMotion(boardRef.current, move, { reverse: !forward });
-      if (motion) motion.finished.then(motion.cancel);
+      const landed = () => {
+        if (!disposed && forward && onMoveLandedRef.current) onMoveLandedRef.current(move);
+      };
+      if (motion) motion.finished.then(() => {
+        motion.cancel();
+        landed();
+      });
+      else landed();
     });
     return () => {
       disposed = true;
       if (motion) motion.cancel();
     };
-  }, [gameData, currentPly, fen, orientation, enabled]);
+  }, [gameData, currentPly, fen, orientation, enabled, finalMove]);
 
   return <div ref={playBoardRef || boardRef} className={`gr-review-piece-motion${enabled || playBoardRef ? ' piece-motion-board' : ''}${enabled ? ' gr-review-piece-motion-active' : ''}`}>{children}</div>;
+}
+
+// Like Opening Trainer, animate the source piece before committing the FEN.
+function ThreatPieceMotion({ children, gameData, currentPly, fen, orientation, onMoveLanded, finalMove }) {
+  const boardRef = useRef(null);
+  const landedRef = useRef(onMoveLanded);
+  const [displayed, setDisplayed] = useState({ fen, currentPly, orientation, gameData });
+  useLayoutEffect(() => { landedRef.current = onMoveLanded; }, [onMoveLanded]);
+  useLayoutEffect(() => {
+    if (displayed.fen === fen && displayed.currentPly === currentPly && displayed.orientation === orientation && displayed.gameData === gameData) return undefined;
+    const next = { fen, currentPly, orientation, gameData };
+    const move = finalMove || gameData?.moves?.[currentPly - 1];
+    if (displayed.gameData !== gameData || displayed.orientation !== orientation || currentPly !== displayed.currentPly + 1 || !move || displayed.fen === fen) {
+      setDisplayed(next);
+      return undefined;
+    }
+    let disposed = false;
+    const motion = startPieceMotion(boardRef.current, move, { beforeCommit: true });
+    const land = () => {
+      if (disposed) return;
+      setDisplayed(next);
+      if (landedRef.current) landedRef.current(move);
+      if (motion) motion.cancel();
+    };
+    if (motion) motion.finished.then(land);
+    else land();
+    return () => { disposed = true; if (motion) motion.cancel(); };
+  }, [displayed, gameData, currentPly, fen, orientation, finalMove]);
+  return <div ref={boardRef} className="gr-review-piece-motion piece-motion-board gr-review-piece-motion-active">{React.cloneElement(children, { position: displayed.fen })}</div>;
 }
 
 function ReviewConfetti({ active }) {
@@ -116,6 +156,9 @@ const BOARD_TRANSITION_MS = 125;
 const SCRIPTED_PLAY_REPLY_DELAY_MS = 70;
 const PLAY_EVALUATION_KEY = 'chessdrills_play_evaluation_bar';
 const DEFAULT_PACK_BATCH = 10;
+const PACK_BATCH_OPTIONS = [10, 20, 30, 50, 75, 100];
+const RECENT_PACK_GAME_LIMIT = PACK_BATCH_OPTIONS[PACK_BATCH_OPTIONS.length - 1];
+const THREAT_REPLAY_DELAY_MS = 560;
 const PACK_SEED_PUZZLES = 2;
 const MAX_PACK_PUZZLES = 24;
 const REVIEW_SETTINGS_KEY = 'notation_trainer_opening_settings_v1';
@@ -777,7 +820,25 @@ async function getChessComUserRecentGames(username, signal) {
   }
 
   const chunks = await Promise.all(urls.map((url) => fetchChessComArchive(url, signal)));
-  return formatChessComGames(chunks.flat(), 50);
+  const recent = new Map(formatChessComGames(chunks.flat(), RECENT_PACK_GAME_LIMIT).map(game => [game.id, game]));
+  if (recent.size < RECENT_PACK_GAME_LIMIT) {
+    // Older archives are only needed when the two most recent months are sparse.
+    try {
+      const base = `https://api.chess.com/pub/player/${encodeURIComponent(trimmed.toLowerCase())}/games/`;
+      const response = await fetch(`${base}archives`, { signal });
+      if (response.ok) {
+        const { archives } = await response.json();
+        const older = [...new Set(Array.isArray(archives) ? archives : [])].filter(url => typeof url === 'string' && url.startsWith(base) && /^\d{4}\/(?:0[1-9]|1[0-2])$/.test(url.slice(base.length)) && url < urls[urls.length - 1]).sort().reverse();
+        for (const url of older) {
+          if (signal.aborted || recent.size >= RECENT_PACK_GAME_LIMIT) break;
+          for (const game of formatChessComGames(await fetchChessComArchive(url, signal), RECENT_PACK_GAME_LIMIT)) {
+            if (!recent.has(game.id)) recent.set(game.id, game);
+          }
+        }
+      }
+    } catch (_) { /* The already loaded recent games remain usable. */ }
+  }
+  return Array.from(recent.values()).slice(0, RECENT_PACK_GAME_LIMIT);
 }
 
 async function fetchChessComArchive(url, signal) {
@@ -866,7 +927,7 @@ async function getLichessUserRecentGames(username, signal, fairPlay = false) {
   if (!trimmed) return [];
 
   const response = await fetch(
-    `https://lichess.org/api/games/user/${encodeURIComponent(trimmed)}?until=${Date.now()}&max=${fairPlay ? 400 : 50}&pgnInJson=true&sort=dateDesc&clocks=true${fairPlay ? '&rated=true&perfType=ultraBullet,bullet,blitz,rapid,classical' : ''}`,
+    `https://lichess.org/api/games/user/${encodeURIComponent(trimmed)}?until=${Date.now()}&max=${fairPlay ? 400 : RECENT_PACK_GAME_LIMIT}&pgnInJson=true&sort=dateDesc&clocks=true${fairPlay ? '&rated=true&perfType=ultraBullet,bullet,blitz,rapid,classical' : ''}`,
     { method: 'GET', headers: { accept: 'application/x-ndjson' }, signal }
   );
 
@@ -1159,7 +1220,11 @@ function shouldKeepSingleGamePuzzle(puzzle) {
 
 function waitForNextPaint() {
   return new Promise((resolve) => {
-    window.setTimeout(resolve, 0);
+    // Message tasks do not depend on background-tab timer budgets.
+    if (typeof MessageChannel === 'undefined') { window.setTimeout(resolve, 0); return; }
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve(); };
+    channel.port2.postMessage(null);
   });
 }
 
@@ -1612,6 +1677,42 @@ function BoardOverlay({ move, orientation, classification, boardSize }) {
           {move.classification === 'brilliant' ? 'Brilliant!' : 'Great Move!'}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+
+function ThreatMoveOverlay({ move, orientation, boardSize, showSquare = true }) {
+  if (!move || !move.to || !boardSize) return null;
+
+  const cellSize = boardSize / 8;
+  const destination = getSquareCenter(move.to, orientation, boardSize);
+  if (!destination) return null;
+
+  const badge = offsetBoardPoint(destination, cellSize * 0.29, -cellSize * 0.29, boardSize);
+  const badgeText = move.classification === 'blunder' ? '??' : '?';
+  const severityClass = move.classification === 'blunder' ? 'blunder' : 'mistake';
+  const squareTopLeft = {
+    left: destination.x - cellSize / 2,
+    top: destination.y - cellSize / 2,
+  };
+
+  return (
+    <div className="gr-board-overlay" aria-hidden="true">
+      {showSquare ? (
+        <div
+          className={`gr-threat-last-move-square gr-threat-last-move-square-${severityClass}`}
+          style={{
+            width: cellSize,
+            height: cellSize,
+            left: squareTopLeft.left,
+            top: squareTopLeft.top,
+          }}
+        />
+      ) : null}
+      <div className={`gr-board-corner-badge gr-board-corner-badge-${severityClass} gr-threat-last-move-badge`} style={{ left: badge.left, top: badge.top }}>
+        {badgeText}
+      </div>
     </div>
   );
 }
@@ -2136,6 +2237,7 @@ function GameReview({ active = true }) {
   const [, setPackSummary] = useState(null);
   const [packPuzzles, setPackPuzzles] = useState([]);
   const [trainingSource, setTrainingSource] = useState('single');
+  const [threatSession, setThreatSession] = useState(null);
   const [playOrientation, setPlayOrientation] = useState('white');
   const [playFen, setPlayFen] = useState('start');
   const [playStatus, setPlayStatus] = useState('Choose a side and start a game.');
@@ -2162,6 +2264,8 @@ function GameReview({ active = true }) {
   const [reviewSettings, setReviewSettings] = useState(loadReviewSettings);
   const [puzzleIndex, setPuzzleIndex] = useState(0);
   const [puzzleFen, setPuzzleFen] = useState('start');
+  const [threatReplayState, setThreatReplayState] = useState(null);
+  const [threatAnswerState, setThreatAnswerState] = useState(null);
   const [puzzleStatus, setPuzzleStatus] = useState('idle');
   const [puzzleFeedback, setPuzzleFeedback] = useState('');
   const [puzzleResults, setPuzzleResults] = useState({});
@@ -2229,11 +2333,13 @@ function GameReview({ active = true }) {
   }, [puzzleResults, trainingSource]);
   // Hook calls in this component are unconditional; keep their order stable.
   const puzzleQueue = useMemo(() => buildPuzzleQueue(gameData), [gameData]);
-  const activePuzzleQueue = trainingSource === 'pack' ? packPuzzles : puzzleQueue;
+  const isThreatTraining = trainingSource === 'threat';
+  const isMultiGameTraining = trainingSource === 'pack' || isThreatTraining;
+  const activePuzzleQueue = isThreatTraining ? (threatSession ? threatSession.puzzles : []) : trainingSource === 'pack' ? packPuzzles : puzzleQueue;
   const currentPuzzle = activePuzzleQueue[puzzleIndex] || null;
   const currentPuzzleResult = currentPuzzle ? puzzleResults[currentPuzzle.id] : '';
   const solvedPuzzleCount = activePuzzleQueue.filter((puzzle) => puzzleResults[puzzle.id] === 'solved').length;
-  const canOpenSingleGameViews = hasLoadedGame && trainingSource !== 'pack';
+  const canOpenSingleGameViews = hasLoadedGame && !isMultiGameTraining;
   // Sidebar shortcuts select a view inside the current workspace, not a new
   // GameReview instance. Opening Puzzles without data leads to its pack builder.
   useEffect(() => {
@@ -2265,7 +2371,7 @@ function GameReview({ active = true }) {
   const isPuzzleMode = sidebarMode === 'puzzles';
   const isReviewVariation = Boolean(reviewVariation) && !isPlayMode && !isPuzzleMode;
   const isCompactPractice = isPuzzleMode && activePuzzleQueue.length > 0;
-  const showPremiumOffer = solvedPuzzleCount > 0 && !membershipActive && !offerDismissed;
+  const showPremiumOffer = !isThreatTraining && solvedPuzzleCount > 0 && !membershipActive && !offerDismissed;
   const premiumOfferVisible = showPremiumOffer && isCompactPractice && optionsOpen;
   useEffect(() => {
     if (premiumOfferVisible) {
@@ -2277,7 +2383,7 @@ function GameReview({ active = true }) {
   useEffect(() => {
     setOptionsOpen(false);
   }, [sidebarMode]);
-  const stagePlayerSummary = trainingSource === 'pack' && currentPuzzle
+  const stagePlayerSummary = isMultiGameTraining && currentPuzzle
     ? {
         white: {
           name: currentPuzzle.whiteName || 'White',
@@ -2291,26 +2397,51 @@ function GameReview({ active = true }) {
         },
       }
     : playerSummary;
-  const effectiveBoardOrientation = trainingSource === 'pack' && currentPuzzle
+  const effectiveBoardOrientation = isMultiGameTraining && currentPuzzle
     ? (currentPuzzle.color === 'b' ? 'black' : 'white')
     : (gameData && gameData.orientation ? gameData.orientation : orientation);
   const isFullReviewProgressActive = engineState === 'analyzing-game'
     || (hasLoadedGame && !hasFullReview && gameProgress > 0 && (autoReviewQueued || engineState === 'starting'));
   const topProgressPercent = Math.max(4, gameProgress || 1);
-  const isPersonalPackPopulating = trainingSource === 'pack' && packBuilding && activePuzzleQueue.length > 0;
+  const isPersonalPackPopulating = isMultiGameTraining && packBuilding && activePuzzleQueue.length > 0;
   const packBuildProgressText = packProgress.total
     ? `${packProgress.current}/${packProgress.total}`
     : 'working';
   const canCreateRecentPack = Boolean(remoteUsername.trim() && remoteGames.length) && !packBuilding && !remoteLoading;
-  const mistakePuzzleCount = hasFullReview && trainingSource !== 'pack'
+  const mistakePuzzleCount = hasFullReview && !isMultiGameTraining
     ? puzzleQueue.filter((puzzle) => !reviewedMistakes.includes(puzzleReviewKey(puzzle))).length : 0;
   const explanationSteps = puzzleExplanation ? puzzleExplanation[explanationBranch] : null;
   const explanationPosition = explanationSteps && explanationSteps[explanationStep];
   const explanationActive = Boolean(puzzleExplanation && currentPuzzle &&
     puzzleExplanation.key === puzzleReviewKey(currentPuzzle));
+  const threatReplay = isThreatTraining && isPuzzleMode && currentPuzzle ? currentPuzzle.replay : null;
+  const threatReplayStep = threatReplay && threatReplayState?.puzzle === currentPuzzle ? threatReplayState.step : 0;
+  const threatReplayPly = threatReplay ? Math.min(threatReplayStep, threatReplay.moves.length) : 0;
+  const threatReplayBusy = Boolean(threatReplay && threatReplayStep <= threatReplay.moves.length);
+  useLayoutEffect(() => {
+    if (!active || !threatReplay) return undefined;
+    setThreatReplayState({ puzzle: currentPuzzle, step: 0 });
+    setThreatAnswerState(null);
+    setPuzzleStatus('idle');
+    setPuzzleShowSolution(false);
+    setPuzzleHintOpen(false);
+    setPuzzleFeedback('');
+    const timers = Array.from({ length: threatReplay.moves.length + 1 }, (_, index) => window.setTimeout(() => {
+      setThreatReplayState({ puzzle: currentPuzzle, step: index + 1 });
+    }, THREAT_REPLAY_DELAY_MS * (index + 1)));
+    return () => timers.forEach(timer => window.clearTimeout(timer));
+  }, [active, currentPuzzle, threatReplay]);
+  const threatAnswer = isThreatTraining && isPuzzleMode && threatAnswerState?.puzzle === currentPuzzle ? threatAnswerState : null;
   const puzzleControlsBusy = puzzleStatus === 'checking' || explanationLoading;
-  const puzzleHintAvailable = Boolean(currentPuzzle && !puzzleControlsBusy && !explanationActive && !puzzleShowSolution && puzzleStatus !== 'solved');
-  const animatedPuzzleHintSquare = isPuzzleMode && currentPuzzle && !explanationActive && !explanationLoading && !puzzleSelectedSquare && puzzleFen === currentPuzzle.beforeFen && ((puzzleShowSolution && puzzleStatus === 'revealed') || (puzzleHintOpen && puzzleHintAvailable)) ? currentPuzzle.bestMove?.slice(0, 2) : undefined;
+  const puzzleHintAvailable = Boolean(currentPuzzle && !puzzleControlsBusy && !threatReplayBusy && !explanationActive && !puzzleShowSolution && puzzleStatus !== 'solved');
+  const threatHintSquare = isThreatTraining && isPuzzleMode && currentPuzzle && currentPuzzle.threat && !threatReplayBusy && !explanationActive && !explanationLoading && !puzzleSelectedSquare && !puzzleShowSolution && puzzleHintOpen && puzzleHintAvailable ? currentPuzzle.threat.target : undefined;
+  const animatedPuzzleHintSquare = isThreatTraining
+    ? threatHintSquare
+    : (!isThreatTraining && isPuzzleMode && currentPuzzle && !explanationActive && !explanationLoading && !puzzleSelectedSquare && puzzleFen === currentPuzzle.beforeFen && ((puzzleShowSolution && puzzleStatus === 'revealed') || (puzzleHintOpen && puzzleHintAvailable)) ? currentPuzzle.bestMove?.slice(0, 2) : undefined);
+  const threatMistakeMove = isThreatTraining && currentPuzzle && threatReplay && threatReplay.moves.length
+    ? { to: threatReplay.moves[threatReplay.moves.length - 1].to, classification: currentPuzzle.classification || 'mistake' }
+    : null;
+  const showThreatMistakeOverlay = Boolean(isThreatTraining && !threatAnswer && !['mate', 'fork'].includes(currentPuzzle?.threat?.kind) && threatMistakeMove && !threatReplayBusy && !explanationActive);
   const showPracticeAttention = mistakePuzzleCount > 0 && !isPuzzleMode;
   const shellProgressStyle = { '--gr-top-progress': `${topProgressPercent}%` };
   const sidebarPanelStyle = { '--gr-sidebar-target-height': `${boardWidth}px` };
@@ -2318,7 +2449,7 @@ function GameReview({ active = true }) {
   // Hook calls below are unconditional; preserve their order across every render.
   const puzzlePlayedMarkerId = useMemo(() => `grPuzzleArrowHeadPlayed-${Math.random().toString(36).slice(2, 9)}`, []);
   const puzzleBestMarkerId = useMemo(() => `grPuzzleArrowHeadBest-${Math.random().toString(36).slice(2, 9)}`, []);
-  const sidebarHeading = sidebarMode === 'play' ? 'Play vs Computer' : !hasLoadedGame && !activePuzzleQueue.length && sidebarMode !== 'puzzles' ? 'Import Game' : sidebarMode === 'overview' ? 'Overview' : sidebarMode === 'moves' ? 'Move Review' : sidebarMode === 'puzzles' ? (trainingSource === 'pack' ? 'Mistake Pack' : 'Practice Mistakes') : 'Import Game';
+  const sidebarHeading = sidebarMode === 'play' ? 'Play vs Computer' : !hasLoadedGame && !activePuzzleQueue.length && sidebarMode !== 'puzzles' ? 'Import Game' : sidebarMode === 'overview' ? 'Overview' : sidebarMode === 'moves' ? 'Move Review' : sidebarMode === 'puzzles' ? (isThreatTraining ? 'Weakness Training' : trainingSource === 'pack' ? 'Mistake Pack' : 'Practice Mistakes') : 'Import Game';
   const shouldShowLoadView = sidebarMode === 'load';
   const shouldShowOverviewView = canOpenSingleGameViews && sidebarMode === 'overview';
   const shouldMeasureFairPlay = active && hasFullReview && canOpenSingleGameViews &&
@@ -3004,6 +3135,8 @@ function GameReview({ active = true }) {
     runRequestRef.current += 1;
     positionRequestRef.current += 1;
     stopPoolSearches();
+    setPackBuilding(false);
+    setPackProgress({ current: 0, total: 0, label: '' });
     await stopSearch();
     setEngineState(engineRef.current ? 'ready' : 'idle');
     setStatusMessage(engineRef.current ? 'Analysis stopped.' : 'Stockfish is idle.');
@@ -3017,6 +3150,8 @@ function GameReview({ active = true }) {
     autoReviewRunningRef.current = '';
     stopPoolSearches();
     setAutoReviewQueued(false);
+    setPackBuilding(false);
+    setPackProgress({ current: 0, total: 0, label: '' });
     setEngineState('idle');
     setEngineError('');
     setGameAnalysis(null);
@@ -3267,7 +3402,8 @@ function GameReview({ active = true }) {
     }
   }, [authorizeReview, queueAutoReview, remoteUsername, resetReviewStateFromParsed]);
 
-  const handleBuildPersonalPack = async () => {
+  const handleBuildPersonalPack = async (event, threatOnly = false) => {
+    if (packBuilding) return;
     const username = remoteUsername.trim();
     if (!username) {
       setRemoteError('Enter a username first.');
@@ -3288,7 +3424,9 @@ function GameReview({ active = true }) {
       return;
     }
 
-    if (!await authorizeReview(null, 'pack')) return;
+    const importGeneration = runRequestRef.current;
+    if (!await authorizeReview(null, threatOnly ? 'review' : 'pack') || importGeneration !== runRequestRef.current || !isMountedRef.current) return;
+    setThreatSession(null);
     setPackBuilderOpen(false);
     runRequestRef.current += 1;
     const requestId = runRequestRef.current;
@@ -3305,20 +3443,38 @@ function GameReview({ active = true }) {
     setPuzzleHintOpen(false);
     setPuzzleShowSolution(false);
     clearPuzzleSelection();
-    if (sidebarMode !== 'puzzles') {
+    if (threatOnly || sidebarMode !== 'puzzles') {
       setSidebarMode('load');
     }
     setEngineState('analyzing');
-    setStatusMessage(`Building Mistake Pack from ${selectedGames.length} games...`);
+    setStatusMessage(threatOnly ? `Finding training positions in ${selectedGames.length} games...` : `Building Mistake Pack from ${selectedGames.length} games...`);
 
+    let scanHandle = null;
+    const isCurrent = () => isMountedRef.current && requestId === runRequestRef.current;
     try {
-      await stopSearch();
+      // Keep the scan independent of the interactive puzzle evaluator.
+      scanHandle = await startEngineWorker(multiPv);
+      if (!isCurrent()) return;
+      const evaluatePackFen = async (fen, options) => {
+        if (!isCurrent()) throw new Error('pack cancelled');
+        const key = getEvaluationCacheKey(fen, options.depth, options.multiPv, options.searchMoves);
+        const cached = cacheRef.current.get(key);
+        if (cached) return cached;
+        // Terminal positions use the existing cache/terminal handling without a search.
+        if (getWhoIsCheckmated(fen) || getIsStalemate(fen)) return evaluateFen(fen, options);
+        const result = await evaluateOnReviewHandle(scanHandle, fen, { ...options, isCurrent });
+        if (!result || !isCurrent()) throw new Error('pack cancelled');
+        if (!result.lines.length) throw new Error('empty pack evaluation');
+        cacheRef.current.set(key, result);
+        return result;
+      };
       const analyzedGames = [];
       let revealedSeedQueue = false;
       let visiblePackQueue = [];
+      let visibleThreatQueue = [];
 
       for (let gameIndex = 0; gameIndex < prioritizedGames.length; gameIndex += 1) {
-        if (requestId !== runRequestRef.current) {
+        if (!isCurrent()) {
           return;
         }
 
@@ -3343,7 +3499,7 @@ function GameReview({ active = true }) {
 
         const evaluatedPositions = new Array(parsed.positions.length);
         for (let i = 0; i < evaluationIndexes.length; i += 1) {
-          if (requestId !== runRequestRef.current) {
+          if (!isCurrent()) {
             return;
           }
 
@@ -3353,7 +3509,7 @@ function GameReview({ active = true }) {
             continue;
           }
 
-          const result = await evaluateFen(position.fen, {
+          const result = await evaluatePackFen(position.fen, {
             depth,
             multiPv,
             requestId,
@@ -3362,10 +3518,10 @@ function GameReview({ active = true }) {
         }
 
         const enrichedMoves = await classifyEvaluatedGame(parsed.moves, evaluatedPositions, {
-          depth, multiPv, evaluateFen, requestId,
-          isCurrent: () => requestId === runRequestRef.current,
+          depth, multiPv, evaluateFen: evaluatePackFen, requestId,
+          isCurrent,
         });
-        if (!enrichedMoves || requestId !== runRequestRef.current) return;
+        if (!enrichedMoves || !isCurrent()) return;
         analyzedGames.push({
           sourceGame: remoteGame,
           gameData: {
@@ -3374,6 +3530,25 @@ function GameReview({ active = true }) {
           },
         });
 
+        if (threatOnly) {
+          const partialSession = buildThreatSession(analyzedGames);
+          // Append only: keep existing puzzle objects so the active replay and answer never reset.
+          const seen = new Set(visibleThreatQueue.map((puzzle) => puzzle.id));
+          visibleThreatQueue = [...visibleThreatQueue, ...partialSession.puzzles.filter((puzzle) => !seen.has(puzzle.id))];
+          const nextThreatQueue = visibleThreatQueue;
+          const shouldRevealThreatQueue = !revealedSeedQueue && nextThreatQueue.length > 0;
+          if (shouldRevealThreatQueue) revealedSeedQueue = true;
+          unstable_batchedUpdates(() => {
+            setThreatSession({ ...partialSession, puzzles: nextThreatQueue });
+            if (shouldRevealThreatQueue) {
+              setTrainingSource('threat');
+              setSidebarMode('puzzles');
+            }
+            setStatusMessage(`${nextThreatQueue.length} puzzles ready.`);
+          });
+          await waitForNextPaint();
+          continue;
+        }
         const partialPack = buildPersonalPack(analyzedGames);
         const partialSummary = {
           gamesRequested: selectedGames.length,
@@ -3411,7 +3586,7 @@ function GameReview({ active = true }) {
         }
       }
 
-      if (requestId !== runRequestRef.current) {
+      if (!isCurrent()) {
         return;
       }
 
@@ -3424,13 +3599,24 @@ function GameReview({ active = true }) {
           topOpenings: [],
           candidateCount: 0,
         });
-        setTrainingSource('pack');
+        setTrainingSource(threatOnly ? 'threat' : 'pack');
         setSidebarMode('puzzles');
         setEngineState('ready');
         setStatusMessage('No analyzable games were found for this pack.');
         return;
       }
 
+      const session = buildThreatSession(analyzedGames);
+      setThreatSession(threatOnly ? { ...session, puzzles: visibleThreatQueue } : session);
+      if (threatOnly) {
+        if (!revealedSeedQueue) {
+          setTrainingSource('threat');
+          setSidebarMode('puzzles');
+        }
+        setEngineState('ready');
+        setStatusMessage(session.puzzles.length ? 'Weakness training ready.' : 'No clear training positions found.');
+        return;
+      }
       const finalPack = buildPersonalPack(analyzedGames);
       const finalQueue = revealedSeedQueue
         ? mergePackPuzzleQueue(visiblePackQueue, finalPack.puzzles)
@@ -3445,19 +3631,19 @@ function GameReview({ active = true }) {
         topOpenings: finalPack.topOpenings,
         candidateCount: finalPack.candidateCount,
       });
-      setTrainingSource('pack');
-      setSidebarMode('puzzles');
+      if (!revealedSeedQueue) { setTrainingSource('pack'); setSidebarMode('puzzles'); }
       setEngineState('ready');
       setStatusMessage(finalQueue.length ? `Mistake Pack ready with ${finalQueue.length} puzzles.` : 'No strong puzzle spots found.');
     } catch (_) {
-      if (requestId !== runRequestRef.current) {
+      if (!isCurrent()) {
         return;
       }
       setEngineState('error');
       setEngineError('Personal pack analysis failed.');
       setStatusMessage('Personal pack analysis failed.');
     } finally {
-      if (requestId === runRequestRef.current) {
+      if (scanHandle) disposeReviewWorkerHandle(scanHandle);
+      if (isCurrent()) {
         setPackBuilding(false);
         setPackProgress({ current: 0, total: 0, label: '' });
       }
@@ -3696,21 +3882,37 @@ function GameReview({ active = true }) {
     setPuzzleHintOpen((value) => !value);
   }, [puzzleHintAvailable]);
 
+  const commitThreatAnswer = useCallback((uci) => {
+    if (!currentPuzzle?.threat) return null;
+    const game = new Chess(currentPuzzle.beforeFen);
+    const move = game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined });
+    if (!move) return null;
+    setThreatAnswerState({ puzzle: currentPuzzle, move, fen: game.fen() });
+    return move;
+  }, [currentPuzzle]);
+
   const handleRevealPuzzleSolution = useCallback(() => {
-    if (!currentPuzzle || puzzleControlsBusy || puzzleStatus === 'solved' || explanationActive) return;
+    if (!currentPuzzle || puzzleControlsBusy || threatReplayBusy || puzzleStatus === 'solved' || (currentPuzzle.threat && puzzleStatus === 'revealed') || explanationActive) return;
 
     clearPuzzleSelection();
     setPuzzleFen(currentPuzzle.beforeFen);
     setPuzzleShowSolution(true);
     setPuzzleHintOpen(false);
+    if (currentPuzzle.threat) {
+      commitThreatAnswer(currentPuzzle.threat.capture);
+      setPuzzleStatus('revealed');
+      setPuzzleOutcome(currentPuzzle.id, 'failed');
+      setPuzzleFeedback(currentPuzzle.threat.kind ? `Solution: ${currentPuzzle.threat.captureSan}.` : `The ${currentPuzzle.threat.attackerName} can take your ${currentPuzzle.threat.pieceName}: ${currentPuzzle.threat.captureSan}. Check opponent captures before moving.`);
+      return;
+    }
     setPuzzleStatus('revealed');
     setPuzzleOutcome(currentPuzzle.id, 'failed');
     markPuzzleReviewed(currentPuzzle);
     setPuzzleFeedback(`Best move: ${currentPuzzle.bestSan}.`);
-  }, [clearPuzzleSelection, currentPuzzle, markPuzzleReviewed, setPuzzleOutcome, puzzleControlsBusy, puzzleStatus, explanationActive]);
+  }, [clearPuzzleSelection, currentPuzzle, markPuzzleReviewed, setPuzzleOutcome, puzzleControlsBusy, threatReplayBusy, puzzleStatus, explanationActive, commitThreatAnswer]);
 
   const handlePuzzleDrop = useCallback(async ({ sourceSquare, targetSquare, piece }) => {
-    if (!currentPuzzle || puzzleStatus === 'checking' || puzzleStatus === 'solved') {
+    if (!currentPuzzle || (currentPuzzle.threat && (threatReplayBusy || puzzleStatus === 'revealed')) || puzzleStatus === 'checking' || puzzleStatus === 'solved') {
       return;
     }
 
@@ -3725,6 +3927,26 @@ function GameReview({ active = true }) {
 
     if (!move) {
       playSfx('illegal');
+      return;
+    }
+
+    if (currentPuzzle.threat) {
+      const threat = currentPuzzle.threat;
+      // A hanging-piece exercise accepts the engine capture or another safe legal capture of the same target.
+      const accepted = threat.kind ? threat.answers.includes(moveToUci(move)) : move.to === threat.target && Boolean(move.captured) && !game.moves({ verbose: true }).some(reply => reply.to === move.to && reply.captured);
+      if (accepted) {
+        commitThreatAnswer(moveToUci(move));
+        setPuzzleStatus('solved');
+        setPuzzleOutcome(currentPuzzle.id, 'solved');
+        setPuzzleShowSolution(true);
+        setPuzzleHintOpen(false);
+        triggerPuzzleSolvedCelebration();
+        setPuzzleFeedback(!threat.kind ? `Correct. ${move.san} wins your ${threat.pieceName}. Check what your opponent can capture before every move.` : `Correct. ${move.san} ${threat.kind === 'mate' ? 'is checkmate.' : threat.kind === 'fork' ? 'forks the king and wins material.' : `creates ${threat.motif}.`}`);
+      } else {
+        setPuzzleStatus('failed');
+        setPuzzleOutcome(currentPuzzle.id, 'failed');
+        setPuzzleFeedback('Not quite. Try another move.');
+      }
       return;
     }
 
@@ -3779,15 +4001,45 @@ function GameReview({ active = true }) {
       setPuzzleFen(currentPuzzle.beforeFen);
       setPuzzleFeedback('That move could not be scored cleanly. Try again or reveal the solution.');
     }
-  }, [clearPuzzleSelection, currentPuzzle, depth, evaluateFen, markPuzzleReviewed, playSfx, puzzleStatus, setPuzzleOutcome, triggerPuzzleSolvedCelebration]);
+  }, [clearPuzzleSelection, currentPuzzle, depth, evaluateFen, markPuzzleReviewed, playSfx, puzzleStatus, setPuzzleOutcome, triggerPuzzleSolvedCelebration, threatReplayBusy, commitThreatAnswer]);
 
   const handlePuzzleSquareClick = useCallback((square) => {
-    if (!currentPuzzle || puzzleStatus === 'checking' || puzzleStatus === 'solved') {
+    if (!currentPuzzle || threatReplayBusy || puzzleStatus === 'checking' || puzzleStatus === 'solved') {
       return;
     }
 
-    const game = new Chess(puzzleFen || currentPuzzle.beforeFen);
+    const game = new Chess(currentPuzzle.threat ? currentPuzzle.beforeFen : puzzleFen || currentPuzzle.beforeFen);
     const piece = game.get(square);
+    if (currentPuzzle.threat) {
+      if (puzzleStatus === 'revealed') return;
+      const threat = currentPuzzle.threat;
+      if (threat.kind || puzzleSelectedSquare || (piece && piece.color === game.turn())) {
+        if (piece && piece.color === game.turn()) {
+          if (puzzleSelectedSquare === square) clearPuzzleSelection();
+          else { setPuzzleSelectedSquare(square); setPuzzleLegalTargets(getLegalTargetsForFen(game.fen(), square)); }
+          return;
+        }
+        if (!puzzleSelectedSquare) return;
+        const selectedPiece = game.get(puzzleSelectedSquare);
+        handlePuzzleDrop({ sourceSquare: puzzleSelectedSquare, targetSquare: square, piece: selectedPiece ? `${selectedPiece.color}${selectedPiece.type.toUpperCase()}` : undefined });
+        return;
+      }
+      if (!piece || piece.color !== currentPuzzle.color) return;
+      if (square === threat.target) {
+        commitThreatAnswer(threat.capture);
+        setPuzzleStatus('solved');
+        setPuzzleOutcome(currentPuzzle.id, 'solved');
+        setPuzzleShowSolution(true);
+        setPuzzleHintOpen(false);
+        triggerPuzzleSolvedCelebration();
+        setPuzzleFeedback(`Correct. ${threat.captureSan} wins your ${threat.pieceName}. Check what your opponent can capture before every move.`);
+      } else {
+        setPuzzleStatus('failed');
+        setPuzzleOutcome(currentPuzzle.id, 'failed');
+        setPuzzleFeedback('Not that piece. Look for a capture your opponent can make without being recaptured.');
+      }
+      return;
+    }
 
     if (!puzzleSelectedSquare) {
       if (!piece || piece.color !== currentPuzzle.color) return;
@@ -3810,7 +4062,7 @@ function GameReview({ active = true }) {
     const selectedPiece = game.get(puzzleSelectedSquare);
     const pieceCode = selectedPiece ? `${selectedPiece.color}${selectedPiece.type.toUpperCase()}` : undefined;
     handlePuzzleDrop({ sourceSquare: puzzleSelectedSquare, targetSquare: square, piece: pieceCode });
-  }, [clearPuzzleSelection, currentPuzzle, getLegalTargetsForFen, handlePuzzleDrop, puzzleFen, puzzleSelectedSquare, puzzleStatus]);
+  }, [clearPuzzleSelection, currentPuzzle, getLegalTargetsForFen, handlePuzzleDrop, puzzleFen, puzzleSelectedSquare, puzzleStatus, threatReplayBusy, setPuzzleOutcome, triggerPuzzleSolvedCelebration, commitThreatAnswer]);
 
   useEffect(() => {
     if (!gameData || !gameData.positions || !gameData.positions[currentPly]) return;
@@ -3875,6 +4127,7 @@ function GameReview({ active = true }) {
     if (!currentPuzzle) return;
 
     clearPuzzleSelection();
+    setThreatAnswerState(null);
     setPuzzleFen(currentPuzzle.beforeFen);
     setPuzzleStatus('idle');
     setPuzzleHintOpen(false);
@@ -4178,12 +4431,13 @@ function GameReview({ active = true }) {
   const moveCount = gameData && gameData.moves ? gameData.moves.length : 0;
   /* eslint-enable react-hooks/rules-of-hooks */
   const reviewBoardFen = isReviewVariation && variationFen ? variationFen : isPlayMode && playStarted ? playFen : isPuzzleMode && currentPuzzle
-    ? (explanationActive && explanationPosition ? explanationPosition.fen : puzzleFen)
+    ? (isThreatTraining ? (threatAnswer ? threatAnswer.fen : threatReplay ? threatReplay.fens[threatReplayPly] : currentPuzzle.beforeFen) : explanationActive && explanationPosition ? explanationPosition.fen : puzzleFen)
     : currentMove
       ? (currentMove.afterFen || (currentPosition ? currentPosition.fen : currentMove.beforeFen))
       : currentPosition
         ? currentPosition.fen
         : 'start';
+  const BoardMotion = isThreatTraining && isPuzzleMode && currentPuzzle ? ThreatPieceMotion : ReviewPieceMotion;
   const statusTone = engineState === 'error' ? 'error' : engineState === 'ready' ? 'ready' : engineState === 'idle' ? 'idle' : 'working';
 
   const saveActionContent = (
@@ -4227,26 +4481,26 @@ function GameReview({ active = true }) {
                 {showPlayEvaluation && <LiveEvaluationBar fen={playFen} orientation={playOrientation} paused={playThinking} drawn={playResult === 'Game drawn.'} />}
                 <div className="gr-board-stack hint-motion-board" data-hint-piece={animatedPuzzleHintSquare} style={{ width: `${boardWidth}px` }}>
                   {animatedPuzzleHintSquare && <HintPieceMotion square={animatedPuzzleHintSquare} />}
-                  <ReviewPieceMotion gameData={gameData} currentPly={currentPly} fen={reviewBoardFen} orientation={effectiveBoardOrientation} enabled={!isPlayMode && !isPuzzleMode && !isReviewVariation} playBoardRef={isPlayMode && active ? playBoardRef : null}>
+                  <BoardMotion key={isThreatTraining && isPuzzleMode ? currentPuzzle?.id : "review"} gameData={isThreatTraining && isPuzzleMode && currentPuzzle ? (threatReplay || currentPuzzle) : gameData} currentPly={isThreatTraining && isPuzzleMode ? threatReplayPly + (threatAnswer ? 1 : 0) : currentPly} finalMove={threatAnswer?.move} fen={reviewBoardFen} orientation={effectiveBoardOrientation} enabled={Boolean(isThreatTraining && isPuzzleMode && currentPuzzle) || (!isPlayMode && !isPuzzleMode && !isReviewVariation)} playBoardRef={isPlayMode && active ? playBoardRef : null} onMoveLanded={active && isThreatTraining && isPuzzleMode ? (move) => playSfx(getReviewMoveSoundKey(move, { orientation: effectiveBoardOrientation })) : undefined}>
                   <Chessboard
                     key={`review-board-${isPlayMode ? playOrientation : effectiveBoardOrientation}${isPuzzleMode ? `-puzzle-${currentPuzzle?.id || puzzleIndex}` : ''}`}
                     width={boardWidth}
-                    transitionDuration={isPuzzleMode || isReviewVariation ? BOARD_TRANSITION_MS : 0}
+                    transitionDuration={!(isThreatTraining && isPuzzleMode) && (isPuzzleMode || isReviewVariation) ? BOARD_TRANSITION_MS : 0}
                     position={reviewBoardFen}
                     orientation={isPlayMode && playStarted ? playOrientation : effectiveBoardOrientation}
                     {...(isPlayMode ? { draggable: playStarted && !playThinking && !playResult } : {})}
-                    arePiecesDraggable={isPlayMode ? playStarted && !playThinking && !playResult : isPuzzleMode ? Boolean(currentPuzzle) && !explanationActive && puzzleStatus !== 'checking' && puzzleStatus !== 'solved' : hasLoadedGame && engineState !== 'analyzing-game'}
+                    arePiecesDraggable={isPlayMode ? playStarted && !playThinking && !playResult : isPuzzleMode ? Boolean(currentPuzzle) && (!isThreatTraining || (Boolean(currentPuzzle.threat) && !threatReplayBusy && puzzleStatus !== 'revealed')) && !explanationActive && puzzleStatus !== 'checking' && puzzleStatus !== 'solved' : hasLoadedGame && engineState !== 'analyzing-game'}
                     onDrop={isPlayMode ? (playStarted ? handlePlayDrop : undefined) : isPuzzleMode ? handlePuzzleDrop : handleReviewMove}
                     onSquareClick={isPlayMode ? (playStarted ? handlePlaySquareClick : undefined) : isPuzzleMode && !explanationActive ? handlePuzzleSquareClick : handleReviewSquareClick}
                     onSquareRightClick={isPlayMode ? clearPlaySelection : isPuzzleMode ? clearPuzzleSelection : () => setVariationSelectedSquare(null)}
                     showNotation
                     squareStyles={isPlayMode ? playSquareStyles : isPuzzleMode ? (explanationActive && explanationPosition && explanationPosition.move
                       ? { [explanationPosition.move.slice(0, 2)]: { backgroundColor: 'rgba(255,208,96,0.2)' }, [explanationPosition.move.slice(2, 4)]: { backgroundColor: 'rgba(255,208,96,0.32)' } }
-                      : puzzleSquareStyles) : isReviewVariation || variationSelectedSquare ? { ...(isReviewVariation ? {} : boardSquareStyles), ...(variationSelectedSquare ? { [variationSelectedSquare]: { backgroundColor: 'rgba(255, 208, 96, 0.35)' } } : {}), ...Object.fromEntries(variationLegalTargets.map((sq) => [sq, { backgroundColor: 'rgba(78, 178, 112, 0.3)' }])) } : boardSquareStyles}
+                      : isThreatTraining && currentPuzzle && currentPuzzle.threat ? (threatReplayBusy ? {} : { ...puzzleSquareStyles, ...(showThreatMistakeOverlay && threatMistakeMove ? { [threatMistakeMove.to]: { backgroundColor: currentPuzzle.classification === 'blunder' ? 'rgba(255, 91, 86, 0.22)' : 'rgba(242, 172, 98, 0.2)' } } : {}), ...(puzzleShowSolution && !threatAnswer ? { [currentPuzzle.threat.target]: { boxShadow: 'inset 0 0 0 4px #e8b64d' } } : puzzleHintOpen ? { [currentPuzzle.threat.target]: { boxShadow: 'inset 0 0 0 4px #f4ca42' } } : {}) }) : puzzleSquareStyles) : isReviewVariation || variationSelectedSquare ? { ...(isReviewVariation ? {} : boardSquareStyles), ...(variationSelectedSquare ? { [variationSelectedSquare]: { backgroundColor: 'rgba(255, 208, 96, 0.35)' } } : {}), ...Object.fromEntries(variationLegalTargets.map((sq) => [sq, { backgroundColor: 'rgba(78, 178, 112, 0.3)' }])) } : boardSquareStyles}
                     pieceTheme={pieceThemeUrl}
                     {...boardThemeStyles}
                   />
-                  </ReviewPieceMotion>
+                  </BoardMotion>
                   {isPlayMode ? null : isReviewVariation ? (
                     <BoardOverlay
                       move={variationFeedback && variationFeedback.cursor === reviewVariation.cursor ? variationFeedback.move : null}
@@ -4255,7 +4509,12 @@ function GameReview({ active = true }) {
                       boardSize={boardWidth}
                     />
                   ) : isPuzzleMode ? (
-                    (explanationActive || puzzleFen === (currentPuzzle ? currentPuzzle.beforeFen : '')) ? (
+                    (!threatReplayBusy && showThreatMistakeOverlay) ? (
+                      <ThreatMoveOverlay move={threatMistakeMove} orientation={effectiveBoardOrientation} boardSize={boardWidth} />
+                    ) : null
+                  ) : null}
+                  {isPlayMode ? null : isReviewVariation ? null : isPuzzleMode ? (
+                    (!threatReplayBusy && (explanationActive || puzzleFen === (currentPuzzle ? currentPuzzle.beforeFen : ''))) ? (
                       <div className="gr-board-overlay" aria-hidden="true">
                         <svg viewBox={`0 0 ${boardWidth} ${boardWidth}`} className="gr-board-arrow gr-board-arrow-puzzle">
                           <defs>
@@ -4268,8 +4527,8 @@ function GameReview({ active = true }) {
                           </defs>
                           {currentPuzzle ? (() => {
                             const tutorialArrow = explanationActive && explanationPosition ? explanationPosition.move : '';
-                            const playedArrow = getUciArrow(tutorialArrow || currentPuzzle.playedMove);
-                            const bestArrow = getUciArrow(currentPuzzle.bestMove);
+                            const playedArrow = getUciArrow(tutorialArrow || (currentPuzzle.threat ? (puzzleShowSolution && !threatAnswer && (!currentPuzzle.threat.kind || puzzleStatus === 'revealed') ? currentPuzzle.threat.capture : '') : currentPuzzle.playedMove));
+                            const bestArrow = getUciArrow(currentPuzzle.threat ? '' : currentPuzzle.bestMove);
                             const playedFrom = playedArrow ? getSquareCenter(playedArrow.from, effectiveBoardOrientation, boardWidth) : null;
                             const playedTo = playedArrow ? getSquareCenter(playedArrow.to, effectiveBoardOrientation, boardWidth) : null;
                             const bestFrom = bestArrow ? getSquareCenter(bestArrow.from, effectiveBoardOrientation, boardWidth) : null;
@@ -4321,7 +4580,7 @@ function GameReview({ active = true }) {
               </div>
               <div className="gr-workspace-heading-actions">
                 {isCompactPractice ? <span className="gr-session-count" aria-label={`Puzzle ${puzzleIndex + 1} of ${activePuzzleQueue.length}`}>{puzzleIndex + 1} / {activePuzzleQueue.length}</span> : null}
-                {hasLoadedGame && sidebarMode !== 'load' && sidebarMode !== 'play' && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title="Import another game" aria-label="Import another game" onClick={() => { setSidebarMode('load'); setOptionsOpen(false); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
+                {(hasLoadedGame || isThreatTraining) && sidebarMode !== 'load' && sidebarMode !== 'play' && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title="Import another game" aria-label="Import another game" onClick={() => { setSidebarMode('load'); setOptionsOpen(false); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
                 <button type="button" className="gr-button gr-options-toggle" onClick={() => setOptionsOpen((value) => !value)} aria-expanded={optionsOpen} aria-controls="gr-workspace-options">Options</button>
               </div>
             </div>
@@ -4469,7 +4728,7 @@ function GameReview({ active = true }) {
                         <label className="gr-puzzle-build-field">
                           <span>Recent games</span>
                           <select value={packBatchSize} onChange={(event) => setPackBatchSize(parseInt(event.target.value, 10))} aria-label="Recent games for Mistake Pack">
-                            {[10, 20, 30].map((value) => (
+                            {PACK_BATCH_OPTIONS.map((value) => (
                               <option key={value} value={value}>Last {value}</option>
                             ))}
                           </select>
@@ -4644,7 +4903,7 @@ function GameReview({ active = true }) {
                             <label className="gr-compact-field">
                               <span>Games</span>
                               <select value={packBatchSize} onChange={(event) => setPackBatchSize(parseInt(event.target.value, 10))} aria-label="Number of recent games">
-                                {[10, 20, 30].map((value) => (
+                                {PACK_BATCH_OPTIONS.map((value) => (
                                   <option key={value} value={value}>Last {value}</option>
                                 ))}
                               </select>
@@ -4672,6 +4931,8 @@ function GameReview({ active = true }) {
                               <FontAwesomeIcon icon={packBuilding ? faSpinner : faChessKnight} spin={packBuilding} />
                               <span>{packBuilding ? 'Building...' : 'Create Mistake Pack'}</span>
                             </button>
+                            <button type="button" className="gr-button gr-button-secondary gr-threat-entry" onClick={(event) => handleBuildPersonalPack(event, true)} disabled={!canCreateRecentPack}>Train your weaknesses</button>
+                            {isThreatTraining && threatSession && threatSession.puzzles.length > 0 && <button type="button" className="gr-button" onClick={() => setSidebarMode('puzzles')}>Resume weakness training</button>}
                             {trainingSource === 'pack' && packPuzzles.length ? (
                               <button type="button" className="gr-button" onClick={() => setSidebarMode('puzzles')} aria-label="Open Mistake Pack">
                                 <FontAwesomeIcon icon={faPlay} />
@@ -4682,7 +4943,7 @@ function GameReview({ active = true }) {
 
                           {packBuilding ? (
                             <div className={packPuzzles.length ? 'gr-pack-status gr-pack-status-live' : 'gr-pack-status'}>
-                              <span>{packPuzzles.length ? `${packPuzzles.length} ready` : `Analyzing ${packProgress.current}/${packProgress.total}`}</span>
+                              <span>{(packPuzzles.length || threatSession?.puzzles.length) ? `${packPuzzles.length || threatSession.puzzles.length} ready` : `Analyzing ${packProgress.current}/${packProgress.total}`}</span>
                               {packProgress.label ? <strong>{packProgress.label}</strong> : null}
                             </div>
                           ) : null}
@@ -4697,17 +4958,17 @@ function GameReview({ active = true }) {
                   {!activePuzzleQueue.length ? (
                     <section className="gr-view-section gr-puzzle-card gr-puzzle-card-empty">
                       <div className="gr-puzzle-title">No clean training spots found</div>
-                      <div className="gr-puzzle-copy">{trainingSource === 'pack' ? 'This batch did not produce a strong queue of personalized training spots. Adjust the filters or build a new pack.' : 'This game did not produce a strong queue of better-move positions. Open the move review or load another game.'}</div>
+                      <div className="gr-puzzle-copy">{isThreatTraining ? 'No clear training positions found in these games. Try a larger batch or different filters.' : trainingSource === 'pack' ? 'This batch did not produce a strong queue of personalized training spots. Adjust the filters or build a new pack.' : 'This game did not produce a strong queue of better-move positions. Open the move review or load another game.'}</div>
                       <div className="gr-inline-actions">
-                        {trainingSource !== 'pack' ? (
+                        {!isMultiGameTraining ? (
                           <button type="button" className="gr-button gr-button-primary" onClick={() => setSidebarMode('moves')}>
                             <FontAwesomeIcon icon={faListOl} />
                             <span>Open moves</span>
                           </button>
                         ) : null}
-                        <button type="button" className={trainingSource === 'pack' ? 'gr-button gr-button-primary' : 'gr-button'} onClick={() => setSidebarMode('load')}>
+                        <button type="button" className={isMultiGameTraining ? 'gr-button gr-button-primary' : 'gr-button'} onClick={() => setSidebarMode('load')}>
                           <FontAwesomeIcon icon={faUpload} />
-                          <span>{trainingSource === 'pack' ? 'Adjust pack' : 'Load another'}</span>
+                          <span>{isThreatTraining ? 'Adjust filters' : trainingSource === 'pack' ? 'Adjust pack' : 'Load another'}</span>
                         </button>
                       </div>
                     </section>
@@ -4716,17 +4977,32 @@ function GameReview({ active = true }) {
                       {isPersonalPackPopulating ? (
                         <section className="gr-view-section gr-pack-live-card">
                           <div className="gr-pack-live-topline">
-                            <span>Pack still building</span>
+                            <span>Finding more puzzles</span>
                             <strong>{packBuildProgressText}</strong>
                           </div>
-                          <div className="gr-pack-live-title">{activePuzzleQueue.length} puzzles ready</div>
+                          
                         </section>
                       ) : null}
 
+                      {trainingSource === 'pack' && !packBuilding && threatSession && threatSession.gamesAffected >= 2 && threatSession.puzzles.length >= 2 && (
+                        <section className="gr-view-section gr-threat-focus">
+                          <strong>You have recurring tactical mistakes.</strong>
+                          <span>Found in {threatSession.gamesAffected} of {threatSession.gamesAnalyzed} games.</span>
+                          <button type="button" className="gr-button gr-button-primary" disabled={puzzleControlsBusy} onClick={() => { setPuzzleIndex(0); setTrainingSource('threat'); }}>Train this weakness</button>
+                        </section>
+                      )}
+                      {isThreatTraining && threatSession && (
+                        <section className="gr-view-section gr-threat-focus">
+                          <strong>{({ mate: 'Missed mate', fork: 'Missed forks', opponent: 'Missed threats' })[currentPuzzle?.threat?.kind] || 'Hanging pieces'}</strong>
+                          <span>{threatSession.gamesAffected} of {threatSession.gamesAnalyzed} games</span>
+                          {packPuzzles.length > 0 && <button type="button" className="gr-button gr-button-secondary" onClick={() => { setPuzzleIndex(0); setTrainingSource('pack'); }}>Back to Mistake Pack</button>}
+                        </section>
+                      )}
                       <section className="gr-view-section gr-puzzle-card gr-puzzle-card-primary">
                         <div className="gr-puzzle-prompt">
-                          <div className="gr-puzzle-title">{currentPuzzle ? currentPuzzle.goalLabel : 'Find the move'}</div>
-                          {currentPuzzle && <span className="gr-puzzle-kicker">{currentPuzzle.sideLabel} to move</span>}
+                          <div className="gr-puzzle-title">{threatReplayBusy ? 'Watch the moves' : currentPuzzle ? currentPuzzle.goalLabel : 'Find the move'}</div>
+                          {currentPuzzle && !isThreatTraining && <span className="gr-puzzle-kicker">{currentPuzzle.sideLabel} to move</span>}
+                          {isThreatTraining && currentPuzzle && <span className="gr-threat-instruction">{threatReplayBusy ? 'Watch how the position developed.' : currentPuzzle.threat.kind === 'opponent' ? 'Play the opponent’s strongest threat.' : currentPuzzle.threat.kind ? 'Drag a piece or click its destination.' : `You played ${currentPuzzle.playedSan}. Click your threatened piece or play the capture.`}</span>}
                         </div>
                       </section>
 
@@ -4735,7 +5011,7 @@ function GameReview({ active = true }) {
                           <FontAwesomeIcon icon={faSearch} />
                           <span>{puzzleHintOpen ? 'Hide hint' : 'Hint'}</span>
                         </button>
-                        <button type="button" className="gr-button gr-button-secondary gr-puzzle-action-btn" onClick={handleRevealPuzzleSolution} disabled={!currentPuzzle || puzzleControlsBusy || puzzleStatus === 'solved' || explanationActive}>
+                        <button type="button" className="gr-button gr-button-secondary gr-puzzle-action-btn" onClick={handleRevealPuzzleSolution} disabled={!currentPuzzle || puzzleControlsBusy || threatReplayBusy || puzzleStatus === 'solved' || explanationActive}>
                           <FontAwesomeIcon icon={faPlay} />
                           <span>Solution</span>
                         </button>
@@ -4755,11 +5031,11 @@ function GameReview({ active = true }) {
                         <button
                           type="button"
                           className="gr-button gr-button-primary gr-puzzle-next-btn"
-                          onClick={goToNextPuzzle}
-                          disabled={puzzleControlsBusy || puzzleIndex >= activePuzzleQueue.length - 1}
+                          onClick={isThreatTraining && !packBuilding && puzzleIndex === activePuzzleQueue.length - 1 && (puzzleStatus === 'solved' || puzzleStatus === 'revealed') ? () => setSidebarMode('load') : goToNextPuzzle}
+                          disabled={puzzleControlsBusy || (puzzleIndex >= activePuzzleQueue.length - 1 && !(isThreatTraining && !packBuilding && (puzzleStatus === 'solved' || puzzleStatus === 'revealed')))}
                           title="Next puzzle (Right arrow)"
                         >
-                          <span>Next</span>
+                          <span>{isThreatTraining && !packBuilding && puzzleIndex === activePuzzleQueue.length - 1 && (puzzleStatus === 'solved' || puzzleStatus === 'revealed') ? 'Done' : 'Next'}</span>
                           <FontAwesomeIcon icon={faStepForward} />
                         </button>
                       </div>
@@ -4789,10 +5065,10 @@ function GameReview({ active = true }) {
                           <div className="gr-puzzle-copy">{puzzleFeedback}</div>
                         )}
                         {puzzleHintOpen && currentPuzzle && (
-                          <div className="gr-puzzle-hint">{getPuzzleHintText(currentPuzzle)}</div>
+                          <div className="gr-puzzle-hint">{currentPuzzle.threat ? (currentPuzzle.threat.kind ? 'Try the highlighted piece.' : 'Look at the highlighted piece. Is it safe?') : getPuzzleHintText(currentPuzzle)}</div>
                         )}
                       </div>
-                      {currentPuzzle && (puzzleStatus === 'solved' || puzzleStatus === 'revealed' || currentPuzzleResult) ? (
+                      {currentPuzzle && !isThreatTraining && (puzzleStatus === 'solved' || puzzleStatus === 'revealed' || currentPuzzleResult) ? (
                         <section className="gr-puzzle-explain">
                           <button type="button" className="gr-button gr-button-secondary gr-puzzle-explain-toggle" onClick={handleExplainPuzzle} disabled={explanationLoading}>
                             {explanationLoading ? 'Analyzing with Stockfish...' : explanationActive ? 'Hide explanation' : 'Why is this better?'}
@@ -4983,7 +5259,7 @@ function GameReview({ active = true }) {
                       </div>
                     ) : null}
                     {engineError ? <div className="gr-error">{engineError}</div> : null}
-                    {hasFullReview && trainingSource !== 'pack' && puzzleQueue.length ? (
+                    {hasFullReview && !isMultiGameTraining && puzzleQueue.length ? (
                       <div className="gr-review-practice-row">
                         <button
                           type="button"
