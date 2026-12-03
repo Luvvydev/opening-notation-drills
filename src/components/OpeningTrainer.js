@@ -1286,6 +1286,51 @@ saveCustomModal = () => {
 
     const markerId = `otHintArrow-${this.state.boardRenderToken || 0}-${this.state.stepIndex || 0}`;
 
+    // Keep manual hints and other modes unchanged. Learn motion follows the legal preview.
+    if (auto && !manual && preview) {
+      const cell = boardSize / 8;
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const knight = Math.abs(dx * dy) > 0 && Math.abs(Math.abs(dx) - Math.abs(dy)) > cell * 0.5;
+      const corner = Math.abs(dx) > Math.abs(dy) ? { x: to.x, y: from.y } : { x: from.x, y: to.y };
+      const direction = (a, b) => {
+        const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        return { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+      };
+      const first = direction(from, knight ? corner : to);
+      const last = direction(knight ? corner : from, to);
+      const start = { x: from.x + first.x * cell * 0.30, y: from.y + first.y * cell * 0.30 };
+      const end = { x: to.x - last.x * cell * 0.12, y: to.y - last.y * cell * 0.12 };
+      const r = cell * 0.16;
+      const path = knight
+        ? `M${start.x},${start.y} L${corner.x - first.x * r},${corner.y - first.y * r} Q${corner.x},${corner.y} ${corner.x + last.x * r},${corner.y + last.y * r} L${end.x},${end.y}`
+        : `M${start.x},${start.y} L${end.x},${end.y}`;
+      const animatePiece = !this.state.selectedSquare && /^[a-h][1-8]$/.test(fromSquare);
+      const hintKey = `${markerId}-${fromSquare}-${toSquare}-${orientation}`;
+      return (
+        <div key={hintKey} className="ot-hint-arrow-overlay ot-learn-hint" style={{ width: boardSize, height: boardSize }}>
+          {animatePiece && <style>{`
+            @media (prefers-reduced-motion: no-preference) {
+              .ot-opening-board-motion:not(:active) [data-squareid="${fromSquare}"] [data-testid$="-${fromSquare}"]:not(.ot-opening-piece-moving) {
+                --ot-hint-x: ${first.x * 7}%; --ot-hint-y: ${first.y * 7}%;
+                animation: ot-learn-piece-nudge 2.4s ease-in-out infinite;
+              }
+            }
+          `}</style>}
+          <svg viewBox={`0 0 ${boardSize} ${boardSize}`} className="ot-hint-arrow-svg" aria-hidden="true">
+            <defs>
+              <marker id={markerId} markerWidth="3" markerHeight="3" refX="2.5" refY="1.5" orient="auto" markerUnits="strokeWidth">
+                <path d="M0,0 L3,1.5 L0,3 z" />
+              </marker>
+            </defs>
+            <g className="ot-learn-arrow-motion" style={{ "--ot-arrow-x": `${last.x * cell * 0.09}px`, "--ot-arrow-y": `${last.y * cell * 0.09}px` }}>
+              <path className="ot-learn-arrow-shaft" d={path} strokeWidth={Math.max(3, cell * 0.09)} markerEnd={`url(#${markerId})`} />
+            </g>
+          </svg>
+        </div>
+      );
+    }
+
     return (
       <div className="ot-hint-arrow-overlay" style={{ width: boardSize, height: boardSize }}>
         <svg viewBox={`0 0 ${boardSize} ${boardSize}`} className="ot-hint-arrow-svg" aria-hidden="true">

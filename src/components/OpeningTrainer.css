@@ -3503,6 +3503,32 @@
   fill: currentColor;
 }
 
+/* Learn hints: a directional nudge, with a quiet interval between repeats. */
+.ot-learn-hint .ot-learn-arrow-shaft {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.88;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ot-learn-arrow-motion {
+    animation: ot-learn-arrow-nudge 2.4s ease-in-out infinite;
+  }
+  @keyframes ot-learn-arrow-nudge {
+    0%, 25%, 100% { transform: translate(0, 0); }
+    9% { transform: translate(var(--ot-arrow-x), var(--ot-arrow-y)); }
+    16% { transform: translate(calc(var(--ot-arrow-x) * -0.25), calc(var(--ot-arrow-y) * -0.25)); }
+  }
+  @keyframes ot-learn-piece-nudge {
+    0%, 28%, 100% { translate: 0 0; rotate: 0deg; scale: 1; }
+    8% { translate: var(--ot-hint-x) var(--ot-hint-y); rotate: -4deg; scale: 1.045; }
+    15% { translate: 0 0; rotate: 3deg; scale: 1; }
+    21% { rotate: -1.5deg; }
+  }
+}
+
 /* Match the Game Review board and sidebar proportions on desktop only. */
 @media (min-width: 1101px) {
   .ot-main {
