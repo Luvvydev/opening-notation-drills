@@ -1,4 +1,9 @@
 import * as ChessModule from 'chess.js';
+import { checkingFork, findLineTactic, findMateInOne, forcesMateInTwo, tacticalLabels } from './trainingTactics';
+
+import { getConversionPosition } from './weaknessInsights';
+
+export { findMateInOne } from './trainingTactics';
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const names = { n: 'knight', b: 'bishop', r: 'rook', q: 'queen', p: 'pawn', k: 'king' };
@@ -60,25 +65,39 @@ export function buildThreatReplay(move, previousMove, finalFen) {
 // forks are checking knight forks with a valuable, unrecapturable follow-up.
 const uci = m => m.from + m.to + (m.promotion || '');
 const score = (line, color) => (Number.isFinite(line?.mate) ? Math.sign(line.mate) * 10000 : line?.cp) * (color === 'b' ? -1 : 1);
-function checkingFork(game, candidate) {
-  if (candidate.piece !== 'n' || !candidate.san.includes('+')) return false;
-  const next = new Chess(game.fen());
-  next.move(candidate);
-  if (next.in_checkmate()) return false;
-  const replies = next.moves({ verbose: true });
-  return replies.length > 0 && replies.every(reply => {
-    next.move(reply);
-    const wins = next.moves({ verbose: true }).some(follow => {
-      if (follow.from !== candidate.to || !['r', 'q'].includes(follow.captured)) return false;
-      next.move(follow);
-      const safe = !next.moves({ verbose: true }).some(recapture => recapture.to === follow.to && recapture.captured);
-      next.undo();
-      return safe;
-    });
-    next.undo();
-    return wins;
-  });
+function checkingKnightFork(game, candidate) {
+  return candidate.piece === 'n' && checkingFork(game, candidate);
 }
+
+function findExpandedExercise(move) {
+  if (move.inBook || !['mistake', 'blunder', 'miss'].includes(move.classification)) return null;
+  const before = move.evaluationBefore?.lines?.[0];
+  const bestScore = score(before, move.color);
+  const loss = bestScore - score(move.evaluationAfter?.lines?.[0], move.color);
+  if (!Number.isFinite(loss) || loss < 150 || bestScore < -300) return null;
+  const game = new Chess(move.beforeFen);
+  const legal = game.moves({ verbose: true });
+  const best = legal.find(candidate => uci(candidate) === (before.firstMove || move.evaluationBefore.bestMove));
+  if (!best || uci(best) === move.uci) return null;
+  const played = legal.find(candidate => uci(candidate) === move.uci);
+  const mateTwo = before.mate === (move.color === 'b' ? -2 : 2) &&
+    !findMateInOne(game) && forcesMateInTwo(game, best);
+  const otherFork = !mateTwo && best.piece !== 'n' && checkingFork(game, best);
+  const kind = mateTwo ? 'mateTwo' : otherFork ? 'otherFork' : findLineTactic(game, best);
+  if (!kind) return null;
+  const matches = candidate => {
+    if (kind === 'mateTwo') return forcesMateInTwo(game, candidate) || candidate.san.endsWith('#');
+    if (kind === 'otherFork') return checkingFork(game, candidate);
+    return findLineTactic(game, candidate) === kind;
+  };
+  if (played && matches(played)) return null;
+  const strongMoves = new Set(move.evaluationBefore.lines
+    .filter(line => score(line, move.color) >= bestScore - 45).map(line => line.firstMove));
+  const answers = legal.filter(candidate => uci(candidate) === uci(best) ||
+    ((mateTwo || otherFork || strongMoves.has(uci(candidate))) && matches(candidate)));
+  return { kind, fen: game.fen(), answers: answers.map(uci), capture: uci(best), captureSan: best.san, target: best.from, loss };
+}
+
 export function findMissedExercise(move) {
   if (!move || move.inBook || !['mistake', 'blunder', 'miss'].includes(move.classification)) return null;
   const before = move.evaluationBefore?.lines?.[0], after = move.evaluationAfter?.lines?.[0];
@@ -90,10 +109,10 @@ export function findMissedExercise(move) {
     if (best && uci(best) !== move.uci) {
       const mates = game.moves({ verbose: true }).filter(m => m.san.endsWith('#'));
       if (mates.length && best.san.endsWith('#') && !game.moves({ verbose: true }).some(m => uci(m) === move.uci && m.san.endsWith('#'))) {
-        return { kind: 'mate', fen: game.fen(), answer: uci(best), answers: mates.map(uci), capture: uci(best), captureSan: best.san, target: best.from, loss };
+        return { kind: findLineTactic(game, best) || 'mate', fen: game.fen(), answer: uci(best), answers: mates.map(uci), capture: uci(best), captureSan: best.san, target: best.from, loss };
       }
-      if (checkingFork(game, best) && !game.moves({ verbose: true }).some(m => uci(m) === move.uci && checkingFork(game, m))) {
-        return { kind: 'fork', fen: game.fen(), answer: uci(best), answers: game.moves({ verbose: true }).filter(m => checkingFork(game, m)).map(uci), capture: uci(best), captureSan: best.san, target: best.from, loss };
+      if (checkingKnightFork(game, best) && !game.moves({ verbose: true }).some(m => uci(m) === move.uci && checkingKnightFork(game, m))) {
+        return { kind: 'fork', fen: game.fen(), answer: uci(best), answers: game.moves({ verbose: true }).filter(m => checkingKnightFork(game, m)).map(uci), capture: uci(best), captureSan: best.san, target: best.from, loss };
       }
     }
     const played = game.move({ from: move.uci.slice(0,2), to: move.uci.slice(2,4), promotion: move.uci[4] || undefined });
@@ -101,8 +120,23 @@ export function findMissedExercise(move) {
     const reply = game.moves({ verbose: true }).find(m => uci(m) === (after.firstMove || move.evaluationAfter.bestMove));
     if (!reply) return null;
     const mates = game.moves({ verbose: true }).filter(m => m.san.endsWith('#'));
-    const answers = reply.san.endsWith('#') ? mates : checkingFork(game, reply) ? game.moves({ verbose: true }).filter(m => checkingFork(game, m)) : [];
+    const answers = reply.san.endsWith('#') ? mates : checkingKnightFork(game, reply) ? game.moves({ verbose: true }).filter(m => checkingKnightFork(game, m)) : [];
     if (!answers.length) return null;
+    if (reply.san.endsWith('#')) {
+      game.undo();
+      const candidates = game.moves({ verbose: true }).filter(candidate => uci(candidate) !== move.uci);
+      const preventsMate = candidate => {
+        game.move(candidate);
+        const matingReply = findMateInOne(game);
+        game.undo();
+        return !matingReply;
+      };
+      const defense = best && uci(best) !== move.uci && preventsMate(best) ? best : candidates.find(preventsMate);
+      if (defense) {
+        return { kind: 'defense', fen: game.fen(), capture: uci(defense), captureSan: defense.san, target: defense.from, loss };
+      }
+      game.move(played);
+    }
     return { kind: 'opponent', fen: game.fen(), answer: uci(reply), answers: answers.map(uci), capture: uci(reply), captureSan: reply.san, target: reply.from, loss, motif: reply.san.endsWith('#') ? 'checkmate' : 'a winning knight fork' };
   } catch (_) { return null; }
 }
@@ -115,26 +149,38 @@ function missedReplay(move, previous) {
   } catch (_) { return null; }
 }
 
-export function buildThreatSession(analyzedGames) {
+export function buildThreatSession(analyzedGames, scanCache = new WeakMap()) {
   const puzzles = [];
   const seen = new Set();
   const affected = new Set();
+  const gameResults = [];
   (analyzedGames || []).forEach((entry, index) => {
     const data = entry.gameData;
     if (!data || !Array.isArray(data.moves)) return;
     const source = entry.sourceGame || {};
     const gameId = source.id || source.url || `game-${index}`;
     const color = data.orientation === 'black' ? 'b' : 'w';
+    let hanging = false;
     data.moves.forEach((move, moveIndex) => {
       if (move.color !== color) return;
-      const threat = findMaterialThreat(move) || findMissedExercise(move);
+      if (!scanCache.has(move)) {
+        const material = findMaterialThreat(move);
+        const threat = material || findMissedExercise(move) || findExpandedExercise(move);
+        scanCache.set(move, { material, threat });
+      }
+      const { material, threat } = scanCache.get(move);
+      if (material) hanging = true;
       if (!threat) return;
       affected.add(gameId);
       const key = threat.fen.split(' ').slice(0, 4).join(' ') + '|' + (threat.kind || 'hanging') + '|' + threat.target;
       if (seen.has(key)) return;
       seen.add(key);
-      puzzles.push({ id: `threat-${gameId}-${move.ply}`, gameId, beforeFen: threat.fen, replay: ['mate', 'fork'].includes(threat.kind) ? missedReplay(move, data.moves[moveIndex - 1]) : buildThreatReplay(move, data.moves[moveIndex - 1], threat.fen), color, sideLabel: color === 'w' ? 'White' : 'Black', threat, playedSan: move.san, turnNumber: move.turnNumber, opponentName: (color === 'w' ? source.black : source.white)?.name || 'Opponent', whiteName: source.white?.name || 'White', blackName: source.black?.name || 'Black', whiteRating: source.white?.rating || '', blackRating: source.black?.rating || '', classification: move.classification, lossLabel: (threat.loss / 100).toFixed(1), goalLabel: ({ mate: 'Find checkmate in one', fork: 'Find the winning knight fork', opponent: 'What is your opponent threatening?' })[threat.kind] || 'Which piece did you leave hanging?' });
+      const previousMove = data.moves[moveIndex - 1];
+      puzzles.push({ id: `threat-${gameId}-${move.ply}`, gameId, beforeFen: threat.fen, conversionPosition: getConversionPosition(move, previousMove), replay: threat.kind && threat.kind !== 'opponent' ? missedReplay(move, previousMove) : buildThreatReplay(move, previousMove, threat.fen), color, sideLabel: color === 'w' ? 'White' : 'Black', threat, playedSan: move.san, turnNumber: move.turnNumber, opponentName: (color === 'w' ? source.black : source.white)?.name || 'Opponent', whiteName: source.white?.name || 'White', blackName: source.black?.name || 'Black', whiteRating: source.white?.rating || '', blackRating: source.black?.rating || '', classification: move.classification, lossLabel: (threat.loss / 100).toFixed(1), goalLabel: ({ mate: 'Find checkmate in one', fork: 'Find the winning knight fork', defense: 'Stop checkmate in one', opponent: 'Play the opponent’s threat' })[threat.kind] || tacticalLabels[threat.kind] || 'Select your hanging piece' });
     });
+    if (data.moves.some(move => move.color === color && move.evaluationBefore?.lines?.length && move.evaluationAfter?.lines?.length)) {
+      gameResults.push({ id: gameId, playedAt: source.playedAt, speed: source.speedClass, rated: source.isRated, hanging });
+    }
   });
-  return { gamesAnalyzed: (analyzedGames || []).length, gamesAffected: affected.size, puzzles: puzzles.filter((puzzle, index) => puzzles.slice(0, index).filter(p => p.threat.kind === puzzle.threat.kind).length < 12) };
+  return { gameResults, gamesAnalyzed: (analyzedGames || []).length, gamesAffected: affected.size, puzzles: puzzles.filter((puzzle, index) => puzzles.slice(0, index).filter(p => p.threat.kind === puzzle.threat.kind).length < 12) };
 }

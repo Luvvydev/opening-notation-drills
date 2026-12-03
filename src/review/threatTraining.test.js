@@ -1,4 +1,5 @@
-import { findMaterialThreat, buildThreatSession, buildThreatReplay } from './threatTraining';
+import { Chess } from 'chess.js';
+import { findMaterialThreat, buildThreatSession, buildThreatReplay, findMateInOne } from './threatTraining';
 
 function example(overrides = {}) {
   return {
@@ -52,4 +53,32 @@ test('uses only the player move when opponent context is unavailable or invalid'
   expect(buildThreatReplay(move, null, finalFen).fens).toEqual([move.beforeFen, finalFen]);
   expect(buildThreatReplay(move, { color: 'b', ply: 0, uci: 'a7a8', beforeFen: 'invalid' }, finalFen).moves).toHaveLength(1);
   expect(buildThreatReplay(move, null, 'invalid')).toBeNull();
+});
+
+test('starts mate defense before the blunder and verifies each attempted move', () => {
+  const game = new Chess();
+  ['e4', 'e5', 'Bc4', 'Nc6'].forEach(san => game.move(san));
+  const previous = { color: 'w', ply: 5, uci: 'd1h5', beforeFen: game.fen() };
+  game.move('Qh5');
+  const beforeFen = game.fen();
+  const move = example({
+    beforeFen, uci: 'g8f6', san: 'Nf6', color: 'b', ply: 6,
+    evaluationBefore: { lines: [{ cp: 0, firstMove: 'g7g6' }] },
+    evaluationAfter: { lines: [{ mate: 1, firstMove: 'h5f7' }] },
+  });
+  const { puzzles: [puzzle] } = buildThreatSession([{ gameData: { orientation: 'black', moves: [previous, move] } }]);
+
+  expect(puzzle).toMatchObject({
+    beforeFen,
+    goalLabel: 'Stop checkmate in one',
+    threat: { kind: 'defense', capture: 'g7g6', target: 'g7' },
+    replay: { fens: [previous.beforeFen, beforeFen], moves: [{ san: 'Qh5' }] },
+  });
+  ['g6', 'Qe7', 'Nh6'].forEach(san => {
+    expect(game.move(san)).toBeTruthy();
+    expect(findMateInOne(game)).toBeUndefined();
+    game.undo();
+  });
+  expect(game.move('a6')).toBeTruthy();
+  expect(findMateInOne(game)).toMatchObject({ san: 'Qxf7#' });
 });

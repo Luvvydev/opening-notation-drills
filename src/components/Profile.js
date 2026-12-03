@@ -14,6 +14,7 @@ import { getActivityDays } from "../utils/activityDays";
 import { OPENING_CATALOG } from "../openings/openingCatalog";
 import { loadProgress, loadLearnProgress, getOpeningCompletionSummary } from "./openingTrainer/otStorage";
 import { getStreakState } from "../utils/streak";
+import { readWeaknessTrend } from "../review/weaknessInsights";
 
 const LS_SETTINGS_KEY = "notation_trainer_opening_settings_v1";
 const SECRET_UNLOCK_KEY = "chessdrills.secret_easteregg_v1";
@@ -832,6 +833,8 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
   };
 
   if (!user) return null;
+  let weaknessTrend = null;
+  try { weaknessTrend = readWeaknessTrend(window.localStorage, user.uid); } catch (_) { /* Storage may be blocked. */ }
 
   return (
     <>
@@ -1009,6 +1012,28 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
                   {profileError}
                 </div>
               ) : null}
+            </div>
+          )}
+
+          {weaknessTrend && (
+            <div className="activity-section">
+              <div className="profile-label">Material awareness</div>
+              <p>{weaknessTrend.username} on {weaknessTrend.source === "lichess" ? "Lichess" : "Chess.com"}. Games analyzed on this device.</p>
+              {weaknessTrend.sampleSize ? (
+                <>
+                  <p>{weaknessTrend.earlier - weaknessTrend.recent >= 2 ? "You're leaving pieces hanging less frequently." : "Games with a hanging piece mistake."} {weaknessTrend.rated ? "Rated" : "Unrated"} {weaknessTrend.speed}.</p>
+                  {[["Before practice", weaknessTrend.earlier], ["After practice", weaknessTrend.recent]].map(([label, count]) => (
+                    <div key={label}>
+                      <meter aria-label={`${label} games with a hanging piece mistake`} min={0} max={weaknessTrend.sampleSize} value={count} />{" "}
+                      {label} {count} of {weaknessTrend.sampleSize} ({Math.round(count * 100 / weaknessTrend.sampleSize)}%)
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <p>{weaknessTrend.trainedAt
+                  ? `Need 10 games of the same speed and rating type on each side of practice. Found ${weaknessTrend.earlierCount} before and ${weaknessTrend.recentCount} after.`
+                  : "Complete a hanging piece drill to start tracking."}</p>
+              )}
             </div>
           )}
 

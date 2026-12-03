@@ -1,0 +1,136 @@
+import React from 'react';
+import { cleanup, fireEvent, render, waitForElement } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import GameReview from './GameReview';
+
+jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({}) }));
+jest.mock('../firebase', () => ({ functions: {} }));
+jest.mock('./TopNav', () => () => null);
+jest.mock('chessboardjsx', () => () => null);
+jest.mock('../utils/trackEvent', () => ({ trackEvent: jest.fn(), getExperimentVariant: () => 'control' }));
+jest.mock('../review/stockfishWorker', () => ({
+  createReviewWorkerHandle: async (enginePath, multiPv) => ({ enginePath, multiPv }),
+  disposeReviewWorkerHandle: jest.fn(),
+}));
+
+const player = 'sample-player';
+const originalFetch = global.fetch;
+const base = `https://api.chess.com/pub/player/${player}/games/`;
+const now = new Date();
+const monthPath = offset => {
+  const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset));
+  return month.toISOString().slice(0, 7).replace('-', '/');
+};
+const response = (body, status = 200) => ({
+  status, ok: status < 400, json: async () => body,
+});
+const game = (opponent, endTime) => ({
+  uuid: opponent,
+  pgn: '[Result "1-0"]\n\n1. e4 e5 1-0',
+  end_time: endTime,
+  white: { username: player },
+  black: { username: opponent },
+});
+
+function loadGames() {
+  const view = render(<MemoryRouter><GameReview /></MemoryRouter>);
+  const field = view.getByPlaceholderText('Enter a Chess.com username');
+  fireEvent.change(field, { target: { value: player } });
+  fireEvent.submit(field.closest('form'));
+  return view;
+}
+
+beforeEach(() => {
+  jest.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  window.matchMedia = () => ({ matches: false, addListener: jest.fn(), removeListener: jest.fn() });
+});
+
+afterEach(() => {
+  cleanup();
+  jest.restoreAllMocks();
+  global.fetch = originalFetch;
+});
+
+test('renders available games before a slow month finishes and keeps them when it fails', async () => {
+  let finishPreviousMonth;
+  const previousMonth = new Promise(resolve => { finishPreviousMonth = resolve; });
+  global.fetch = jest.fn(async url => {
+    if (url === base + monthPath(0)) return response({ games: [game('latest-opponent', 300)] });
+    if (url === base + monthPath(-1)) return previousMonth;
+    if (url === base + 'archives') return response({ archives: [base + monthPath(-2)] });
+    if (url === base + monthPath(-2)) return response({ games: [game('older-opponent', 100)] });
+    return response({});
+  });
+
+  const view = loadGames();
+  await waitForElement(() => view.getByLabelText(`Review ${player} versus latest-opponent`));
+  expect(view.queryByText('Loading recent games…')).toBeNull();
+  expect(view.getByRole('button', { name: 'Load recent games' }).disabled).toBe(true);
+
+  finishPreviousMonth(response({}, 503));
+  await waitForElement(() => view.getByLabelText(`Review ${player} versus older-opponent`));
+  expect(view.getByLabelText(`Review ${player} versus latest-opponent`)).toBeTruthy();
+  expect(view.queryByText('Could not load games from Chess.com.')).toBeNull();
+});
+
+test('shows a retryable error when no archive responds', async () => {
+  global.fetch = jest.fn(async () => response({}, 503));
+  const view = loadGames();
+  await waitForElement(() => view.getByText('Could not load games from Chess.com.'));
+  expect(view.getByRole('button', { name: 'Load recent games' }).disabled).toBe(false);
+});
+
+test('ends a stalled lookup at its deadline while keeping the available games', async () => {
+  const setTimeout = window.setTimeout;
+  jest.spyOn(window, 'setTimeout').mockImplementation((callback, delay, ...args) =>
+    setTimeout(callback, delay === 12000 ? 50 : delay, ...args));
+  global.fetch = jest.fn(async (url, options) => {
+    if (url === base + monthPath(0)) return response({ games: [game('latest-opponent', 300)] });
+    if (url === base + monthPath(-1)) return new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new Error('Request cancelled')), { once: true });
+    });
+    return response({});
+  });
+
+  const view = loadGames();
+  await waitForElement(() => view.getByLabelText(`Review ${player} versus latest-opponent`));
+  await waitForElement(() => {
+    const button = view.getByRole('button', { name: 'Load recent games' });
+    if (button.disabled) throw new Error('Lookup is still running');
+    return button;
+  });
+  expect(view.queryByText('Could not load games from Chess.com.')).toBeNull();
+});
+
+test.each([
+  ['white', '1-0', 'Sample-Player'],
+  ['black', '1-0', 'opponent'],
+  ['black', '0-1', 'Sample-Player'],
+  ['white', '1/2-1/2', null],
+])('marks the searched %s player and the winner for %s', async (searchedSide, result, winner) => {
+  const white = searchedSide === 'white' ? 'Sample-Player' : 'opponent';
+  const black = searchedSide === 'black' ? 'Sample-Player' : 'opponent';
+  const entry = {
+    ...game('opponent', 300),
+    white: { username: white },
+    black: { username: black },
+    pgn: `[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n\n1. e4 e5 ${result}`,
+  };
+  global.fetch = jest.fn(async url => url === base + monthPath(0)
+    ? response({ games: [entry] }) : response({ archives: [] }));
+
+  const view = loadGames();
+  const row = await waitForElement(() => view.getByLabelText(`Review ${white} versus ${black}`));
+  fireEvent.click(row);
+  const searchedAvatar = await waitForElement(() => view.getByTitle('Searched account'));
+  expect(searchedAvatar.querySelector('.gr-score-avatar.is-searched')).toBeTruthy();
+  expect(searchedAvatar.closest('.gr-score-player').querySelector('.gr-score-name').textContent).toBe('Sample-Player');
+
+  const winnerBadge = view.container.querySelector('.gr-score-winner');
+  if (winner) {
+    expect(winnerBadge.getAttribute('aria-label')).toBe(`${winner} won`);
+    expect(searchedAvatar.contains(winnerBadge)).toBe(winner === 'Sample-Player');
+  } else {
+    expect(winnerBadge).toBeNull();
+  }
+});
