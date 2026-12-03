@@ -4686,3 +4686,10 @@
   margin-top: 3px;
   overflow-wrap: anywhere;
 }
+
+.gr-pack-rating-filter { margin-left: auto; min-width: 0; }
+.gr-pack-rating-filter select { width: auto; max-width: 100%; font-size: 0.76rem; padding: 0 7px; min-height: 28px; }
+.gr-puzzle-build-controls:has(select[aria-label="Rated game filter"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gr-puzzle-build-controls:has(select[aria-label="Rated game filter"]) .gr-puzzle-build-btn { grid-column: 1 / -1; }
+
+.gr-pack-builder-head:has(.gr-pack-rating-filter) { flex-direction: row; align-items: center; gap: 6px; }

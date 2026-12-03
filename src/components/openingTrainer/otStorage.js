@@ -79,6 +79,7 @@ export function saveProgress(progress) {
 export function loadSettings(DEFAULT_THEME) {
   const defaults = {
     showConfetti: true,
+    showLearnArrows: true,
     playSounds: true,
     allowTranspositions: false,
     boardTheme: DEFAULT_THEME,
@@ -93,6 +94,7 @@ export function loadSettings(DEFAULT_THEME) {
 
     return {
       showConfetti: parsed.showConfetti !== false,
+      showLearnArrows: parsed.showLearnArrows !== false,
       playSounds: parsed.playSounds !== false,
       allowTranspositions: parsed.allowTranspositions === true,
       boardTheme: parsed.boardTheme || DEFAULT_THEME,

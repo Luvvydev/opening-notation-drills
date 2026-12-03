@@ -1266,13 +1266,22 @@ saveCustomModal = () => {
   };
 
   renderHintArrowOverlay = (playerColor) => {
-    if (this.state.viewing || (!this.state.showHint && !this.state.solveArmed) || !this.state.hintFromSquare || !this.state.hintToSquare || this.state.completed) return null;
+    if (this.state.viewing || this.state.completed) return null;
+    const manual = this.state.showHint || this.state.solveArmed;
+    const auto = this.state.gameMode === "learn" && this.state.settings.showLearnArrows !== false;
+    const boardTurn = (this.state.fen || "").split(" ", 2)[1] || "w";
+    const line = this.getLine();
+    const preview = auto && boardTurn === playerColor && !this._openingMoveAnimations && !this.state.wrongAttempt
+      ? this.getExpectedMovePreview(line && line.moves[this.state.stepIndex]) : null;
+    const fromSquare = manual ? this.state.hintFromSquare : preview?.from;
+    const toSquare = manual ? this.state.hintToSquare : preview?.to;
+    if (!fromSquare || !toSquare) return null;
     if (this.state.isMobile && !this.state.mobileBoardSize) return null;
 
     const boardSize = this.getTrainingBoardWidth();
     const orientation = playerColor === "b" ? "black" : "white";
-    const from = this.getBoardSquareCenter(this.state.hintFromSquare, orientation, boardSize);
-    const to = this.getBoardSquareCenter(this.state.hintToSquare, orientation, boardSize);
+    const from = this.getBoardSquareCenter(fromSquare, orientation, boardSize);
+    const to = this.getBoardSquareCenter(toSquare, orientation, boardSize);
     if (!from || !to) return null;
 
     const markerId = `otHintArrow-${this.state.boardRenderToken || 0}-${this.state.stepIndex || 0}`;
@@ -2677,11 +2686,11 @@ tokenizeExplanation = (text) => {
   if (!text) return [];
 
   return String(text)
-    .split(/(\{\{.+?\}\})/)
+    .split(/((?:[KQRBN](?:[a-h]?[1-8]?x?)?\{\{square [a-h][1-8]\}\}(?:[+#])?)|\{\{.+?\}\})/)
     .filter((part) => part !== "")
     .map((part) => {
       const square = this.parseSquareLabel(part);
-      if (square) return { type: "square", square };
+      if (square) return { type: "square", square, label: part.replace(/\{\{square ([a-h][1-8])\}\}/i, "$1") };
 
       const piece = this.parsePieceLabel(part);
       if (piece) return { type: "piece", ...piece };
@@ -2697,7 +2706,7 @@ tokenizeExplanation = (text) => {
 
 getExplanationTokenText = (token) => {
   if (!token) return "";
-  if (token.type === "square") return token.square;
+  if (token.type === "square") return token.label || token.square;
   if (token.type !== "piece") return token.text || "";
 
   const roleShort = {
@@ -5440,6 +5449,11 @@ render() {
                     <span>Play Sounds</span>
                   </label>
 
+                  <label className="ot-settings-row">
+                    <input type="checkbox" checked={this.state.settings.showLearnArrows !== false} onChange={(e) => this.setSetting("showLearnArrows", e.target.checked)} />
+                    <span>Show arrows in Learn</span>
+                  </label>
+
                         <label className="ot-settings-row">
                           <input
                             type="checkbox"
@@ -5628,6 +5642,11 @@ render() {
                             onChange={(e) => this.setSetting("playSounds", !!e.target.checked)}
                           />
                           <span>Play Sounds</span>
+                        </label>
+
+                        <label className="ot-settings-row">
+                          <input type="checkbox" checked={this.state.settings.showLearnArrows !== false} onChange={(e) => this.setSetting("showLearnArrows", e.target.checked)} />
+                          <span>Show arrows in Learn</span>
                         </label>
 
                         <label className="ot-settings-row">

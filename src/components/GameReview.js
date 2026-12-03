@@ -24,6 +24,7 @@ import {
   faStepBackward,
   faStepForward,
   faUpload,
+  faArrowLeft,
   faUser,
 } from '@fortawesome/free-solid-svg-icons';
 import TopNav from './TopNav';
@@ -812,6 +813,7 @@ function formatChessComGames(games, limit = Infinity) {
         timeControl,
         speedClass: game.time_class || getSpeedClassFromSeconds(baseSeconds),
         sourceType: 'chesscom',
+        isRated: typeof game.rated === 'boolean' ? game.rated : null,
         rated: game.rated === true && (game.rules === 'chess' || !game.rules) && game.time_class !== 'daily',
         movesNb: movesNb ? movesNb * 2 : 0,
         white: {
@@ -885,6 +887,7 @@ async function getLichessUserRecentGames(username, signal, fairPlay = false) {
       timeControl: game.clock ? `${Math.floor((game.clock.initial || 0) / 60)}+${game.clock.increment || 0}` : 'Game',
       speedClass: game.speed || (game.clock ? getSpeedClassFromSeconds(game.clock.initial || 0) : 'game'),
       sourceType: 'lichess',
+      isRated: typeof game.rated === 'boolean' ? game.rated : null,
       rated: game.rated === true && game.variant === 'standard' && game.speed !== 'correspondence',
       movesNb: game.moves ? game.moves.split(' ').length : 0,
       white: {
@@ -1059,8 +1062,10 @@ function getGameSideForUsername(game, username) {
   return 'white';
 }
 
-function matchesPackFilters(game, username, sideFilter, speedFilter) {
+function matchesPackFilters(game, username, sideFilter, speedFilter, ratingFilter = 'all') {
   if (!game) return false;
+  if (ratingFilter === 'rated' && game.isRated !== true) return false;
+  if (ratingFilter === 'unrated' && game.isRated !== false) return false;
 
   if (sideFilter && sideFilter !== 'all') {
     const userSide = getGameSideForUsername(game, username);
@@ -2124,6 +2129,7 @@ function GameReview({ active = true }) {
   const [packBuilderOpen, setPackBuilderOpen] = useState(false);
   const [packSideFilter, setPackSideFilter] = useState('all');
   const [packSpeedFilter, setPackSpeedFilter] = useState('all');
+  const [packRatingFilter, setPackRatingFilter] = useState('all');
   const [packBuilding, setPackBuilding] = useState(false);
   const [packProgress, setPackProgress] = useState({ current: 0, total: 0, label: '' });
   const [, setPackSummary] = useState(null);
@@ -3264,7 +3270,7 @@ function GameReview({ active = true }) {
     }
 
     const selectedGames = remoteGames
-      .filter((game) => matchesPackFilters(game, username, packSideFilter, packSpeedFilter))
+      .filter((game) => matchesPackFilters(game, username, packSideFilter, packSpeedFilter, packRatingFilter))
       .slice(0, packBatchSize);
     const prioritizedGames = selectedGames
       .slice()
@@ -4288,6 +4294,7 @@ function GameReview({ active = true }) {
               </div>
               <div className="gr-workspace-heading-actions">
                 {isCompactPractice ? <span className="gr-session-count" aria-label={`Puzzle ${puzzleIndex + 1} of ${activePuzzleQueue.length}`}>{puzzleIndex + 1} / {activePuzzleQueue.length}</span> : null}
+                {hasLoadedGame && sidebarMode !== 'load' && sidebarMode !== 'play' && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title="Import another game" aria-label="Import another game" onClick={() => { setSidebarMode('load'); setOptionsOpen(false); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
                 <button type="button" className="gr-button gr-options-toggle" onClick={() => setOptionsOpen((value) => !value)} aria-expanded={optionsOpen} aria-controls="gr-workspace-options">Options</button>
               </div>
             </div>
@@ -4440,6 +4447,11 @@ function GameReview({ active = true }) {
                             ))}
                           </select>
                         </label>
+                        <label className="gr-puzzle-build-field"><span>Game type</span><select value={packRatingFilter} onChange={(event) => setPackRatingFilter(event.target.value)} aria-label="Rated game filter">
+                              <option value="all">Both</option>
+                              <option value="rated">Rated</option>
+                              <option value="unrated">Unrated</option>
+                            </select></label>
                         <button
                           type="button"
                           className="gr-button gr-button-primary gr-puzzle-build-btn"
@@ -4594,6 +4606,11 @@ function GameReview({ active = true }) {
                         <section className="gr-pack-builder">
                           <div className="gr-pack-builder-head">
                             <div className="gr-loader-summary-title">Mistake Pack</div>
+                            <label className="gr-compact-field gr-pack-rating-filter"><select value={packRatingFilter} onChange={(event) => setPackRatingFilter(event.target.value)} aria-label="Rated game filter">
+                              <option value="all">Both</option>
+                              <option value="rated">Rated</option>
+                              <option value="unrated">Unrated</option>
+                            </select></label>
                           </div>
 
                           <div className="gr-pack-builder-grid">
