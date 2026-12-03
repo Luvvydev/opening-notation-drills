@@ -32,6 +32,7 @@ import { OPENING_CATALOG } from '../openings/openingCatalog';
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from '../theme/boardThemes';
 import { TRAINING_SCENARIOS, getScenarioReply, getScenarioStartMoves, getRepertoireReply, getAggressiveRepertoireReply, supportsOpeningAttack } from '../data/aggressionTraining';
 import './GameReview.css';
+import { HintPieceMotion, hintArrowMotionStyle } from './HintMotion';
 import { startPieceMotion } from './pieceMotion';
 import { FAIR_PLAY_PROFILE_GAME_LIMIT, createFairPlayBatchAnalyzer, getFairPlayHistory, getFairPlayProfileScreening, getFairPlayReviewHighlights, getFairPlayReviewQueue, readFairPlayClocks, readFairPlayProfileGames, runFairPlayIndicator, saveFairPlayDepthCheck, saveFairPlayEvidence, saveFairPlayProfileGames, verifyFairPlayReviewMoves } from '../review/fairPlayIndicator';
 import EvaluationBar, { LiveEvaluationBar } from './EvaluationBar';
@@ -2171,6 +2172,7 @@ function GameReview({ active = true }) {
   const [explanationStep, setExplanationStep] = useState(0);
   const explanationRequestRef = useRef(0);
   const [puzzleHintOpen, setPuzzleHintOpen] = useState(false);
+  const [puzzleAutoNext, setPuzzleAutoNext] = useState(false);
   const [puzzleShowSolution, setPuzzleShowSolution] = useState(false);
   const [puzzleSelectedSquare, setPuzzleSelectedSquare] = useState(null);
   const [puzzleLegalTargets, setPuzzleLegalTargets] = useState([]);
@@ -2306,6 +2308,9 @@ function GameReview({ active = true }) {
   const explanationPosition = explanationSteps && explanationSteps[explanationStep];
   const explanationActive = Boolean(puzzleExplanation && currentPuzzle &&
     puzzleExplanation.key === puzzleReviewKey(currentPuzzle));
+  const puzzleControlsBusy = puzzleStatus === 'checking' || explanationLoading;
+  const puzzleHintAvailable = Boolean(currentPuzzle && !puzzleControlsBusy && !explanationActive && !puzzleShowSolution && puzzleStatus !== 'solved');
+  const animatedPuzzleHintSquare = isPuzzleMode && currentPuzzle && !explanationActive && !explanationLoading && !puzzleSelectedSquare && puzzleFen === currentPuzzle.beforeFen && ((puzzleShowSolution && puzzleStatus === 'revealed') || (puzzleHintOpen && puzzleHintAvailable)) ? currentPuzzle.bestMove?.slice(0, 2) : undefined;
   const showPracticeAttention = mistakePuzzleCount > 0 && !isPuzzleMode;
   const shellProgressStyle = { '--gr-top-progress': `${topProgressPercent}%` };
   const sidebarPanelStyle = { '--gr-sidebar-target-height': `${boardWidth}px` };
@@ -3677,17 +3682,22 @@ function GameReview({ active = true }) {
   }, [clearPlaySelection, getLegalTargetsForFen, handlePlayDrop, playOrientation, playResult, playSelectedSquare, playThinking]);
 
   const goToPreviousPuzzle = useCallback(() => {
-    if (!activePuzzleQueue.length) return;
+    if (!activePuzzleQueue.length || puzzleControlsBusy) return;
     setPuzzleIndex((value) => Math.max(0, value - 1));
-  }, [activePuzzleQueue.length]);
+  }, [activePuzzleQueue.length, puzzleControlsBusy]);
 
   const goToNextPuzzle = useCallback(() => {
-    if (!activePuzzleQueue.length) return;
+    if (!activePuzzleQueue.length || puzzleControlsBusy) return;
     setPuzzleIndex((value) => Math.min(activePuzzleQueue.length - 1, value + 1));
-  }, [activePuzzleQueue.length]);
+  }, [activePuzzleQueue.length, puzzleControlsBusy]);
+
+  const togglePuzzleHint = useCallback(() => {
+    if (!puzzleHintAvailable) return;
+    setPuzzleHintOpen((value) => !value);
+  }, [puzzleHintAvailable]);
 
   const handleRevealPuzzleSolution = useCallback(() => {
-    if (!currentPuzzle) return;
+    if (!currentPuzzle || puzzleControlsBusy || puzzleStatus === 'solved' || explanationActive) return;
 
     clearPuzzleSelection();
     setPuzzleFen(currentPuzzle.beforeFen);
@@ -3697,7 +3707,7 @@ function GameReview({ active = true }) {
     setPuzzleOutcome(currentPuzzle.id, 'failed');
     markPuzzleReviewed(currentPuzzle);
     setPuzzleFeedback(`Best move: ${currentPuzzle.bestSan}.`);
-  }, [clearPuzzleSelection, currentPuzzle, markPuzzleReviewed, setPuzzleOutcome]);
+  }, [clearPuzzleSelection, currentPuzzle, markPuzzleReviewed, setPuzzleOutcome, puzzleControlsBusy, puzzleStatus, explanationActive]);
 
   const handlePuzzleDrop = useCallback(async ({ sourceSquare, targetSquare, piece }) => {
     if (!currentPuzzle || puzzleStatus === 'checking' || puzzleStatus === 'solved') {
@@ -3882,7 +3892,7 @@ function GameReview({ active = true }) {
       puzzleAdvanceTimerRef.current = null;
     }
 
-    if (puzzleStatus !== 'solved' || !currentPuzzle || explanationLoading || explanationActive) {
+    if (!active || !isPuzzleMode || !puzzleAutoNext || puzzleStatus !== 'solved' || !currentPuzzle || explanationLoading || explanationActive) {
       return undefined;
     }
 
@@ -3893,7 +3903,7 @@ function GameReview({ active = true }) {
     puzzleAdvanceTimerRef.current = window.setTimeout(() => {
       goToNextPuzzle();
       puzzleAdvanceTimerRef.current = null;
-    }, 8000);
+    }, 850);
 
     return () => {
       if (puzzleAdvanceTimerRef.current) {
@@ -3901,7 +3911,7 @@ function GameReview({ active = true }) {
         puzzleAdvanceTimerRef.current = null;
       }
     };
-  }, [activePuzzleQueue.length, currentPuzzle, explanationActive, explanationLoading, goToNextPuzzle, puzzleIndex, puzzleStatus]);
+  }, [active, isPuzzleMode, puzzleAutoNext, activePuzzleQueue.length, currentPuzzle, explanationActive, explanationLoading, goToNextPuzzle, puzzleIndex, puzzleStatus]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -4081,6 +4091,21 @@ function GameReview({ active = true }) {
         return;
       }
 
+      if (isPuzzleMode) {
+        if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.code === 'Space' || event.key === ' ') {
+          event.preventDefault();
+          togglePuzzleHint();
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          goToPreviousPuzzle();
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          goToNextPuzzle();
+        }
+        return;
+      }
+
       const totalMoves = gameData && gameData.moves ? gameData.moves.length : 0;
       if (reviewVariation && !isPlayMode && !isPuzzleMode) {
         if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -4108,7 +4133,7 @@ function GameReview({ active = true }) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gameData, active, reviewVariation, isPlayMode, isPuzzleMode, exitReviewVariation]);
+  }, [gameData, active, reviewVariation, isPlayMode, isPuzzleMode, exitReviewVariation, togglePuzzleHint, goToPreviousPuzzle, goToNextPuzzle]);
 
   useEffect(() => {
     const headers = gameData && gameData.headers ? gameData.headers : null;
@@ -4200,7 +4225,8 @@ function GameReview({ active = true }) {
               <div className="gr-board-frame" ref={boardFrameRef}>
                 {!isPlayMode && !isPuzzleMode && hasLoadedGame && <EvaluationBar evaluation={displayedEvaluation} />}
                 {showPlayEvaluation && <LiveEvaluationBar fen={playFen} orientation={playOrientation} paused={playThinking} drawn={playResult === 'Game drawn.'} />}
-                <div className="gr-board-stack" style={{ width: `${boardWidth}px` }}>
+                <div className="gr-board-stack hint-motion-board" data-hint-piece={animatedPuzzleHintSquare} style={{ width: `${boardWidth}px` }}>
+                  {animatedPuzzleHintSquare && <HintPieceMotion square={animatedPuzzleHintSquare} />}
                   <ReviewPieceMotion gameData={gameData} currentPly={currentPly} fen={reviewBoardFen} orientation={effectiveBoardOrientation} enabled={!isPlayMode && !isPuzzleMode && !isReviewVariation} playBoardRef={isPlayMode && active ? playBoardRef : null}>
                   <Chessboard
                     key={`review-board-${isPlayMode ? playOrientation : effectiveBoardOrientation}${isPuzzleMode ? `-puzzle-${currentPuzzle?.id || puzzleIndex}` : ''}`}
@@ -4267,7 +4293,8 @@ function GameReview({ active = true }) {
                                 {!explanationActive && puzzleShowSolution && bestFrom && bestTo ? (
                                   <path
                                     d={bestPath}
-                                    className="gr-board-arrow-best-line"
+                                    className={`gr-board-arrow-best-line${puzzleStatus === 'revealed' && !explanationLoading ? ' shared-hint-arrow-motion' : ''}`}
+                                    style={hintArrowMotionStyle(bestFrom, bestTo, boardWidth / 8, isKnightArrow(bestArrow))}
                                     markerEnd={`url(#${puzzleBestMarkerId})`}
                                   />
                                 ) : null}
@@ -4704,11 +4731,11 @@ function GameReview({ active = true }) {
                       </section>
 
                       <div className="gr-puzzle-action-row">
-                        <button type="button" className="gr-button gr-button-secondary gr-puzzle-action-btn" onClick={() => setPuzzleHintOpen((value) => !value)} disabled={!currentPuzzle}>
+                        <button type="button" className="gr-button gr-button-secondary gr-puzzle-action-btn" onClick={togglePuzzleHint} disabled={!puzzleHintAvailable} aria-pressed={puzzleHintOpen} title="Hint (Space)">
                           <FontAwesomeIcon icon={faSearch} />
                           <span>{puzzleHintOpen ? 'Hide hint' : 'Hint'}</span>
                         </button>
-                        <button type="button" className="gr-button gr-button-secondary gr-puzzle-action-btn" onClick={handleRevealPuzzleSolution} disabled={!currentPuzzle}>
+                        <button type="button" className="gr-button gr-button-secondary gr-puzzle-action-btn" onClick={handleRevealPuzzleSolution} disabled={!currentPuzzle || puzzleControlsBusy || puzzleStatus === 'solved' || explanationActive}>
                           <FontAwesomeIcon icon={faPlay} />
                           <span>Solution</span>
                         </button>
@@ -4718,7 +4745,8 @@ function GameReview({ active = true }) {
                           type="button"
                           className="gr-button gr-puzzle-next-btn"
                           onClick={goToPreviousPuzzle}
-                          disabled={puzzleIndex <= 0}
+                          disabled={puzzleControlsBusy || puzzleIndex <= 0}
+                          title="Previous puzzle (Left arrow)"
                         >
                           <FontAwesomeIcon icon={faStepBackward} />
                           <span>Previous</span>
@@ -4728,12 +4756,15 @@ function GameReview({ active = true }) {
                           type="button"
                           className="gr-button gr-button-primary gr-puzzle-next-btn"
                           onClick={goToNextPuzzle}
-                          disabled={puzzleIndex >= activePuzzleQueue.length - 1}
+                          disabled={puzzleControlsBusy || puzzleIndex >= activePuzzleQueue.length - 1}
+                          title="Next puzzle (Right arrow)"
                         >
                           <span>Next</span>
                           <FontAwesomeIcon icon={faStepForward} />
                         </button>
                       </div>
+
+                      <button type="button" className="gr-button gr-button-secondary gr-puzzle-auto-next" aria-pressed={puzzleAutoNext} onClick={() => setPuzzleAutoNext((value) => !value)}>Auto next: {puzzleAutoNext ? 'On' : 'Off'}</button>
 
                       <div className="gr-puzzle-progress-cells" role="group" aria-label="Puzzle progress">
                         {activePuzzleQueue.map((puzzle, index) => {
@@ -4747,6 +4778,7 @@ function GameReview({ active = true }) {
                               aria-label={`Puzzle ${index + 1}: ${result || 'not completed'}`}
                               aria-current={isActive ? 'step' : undefined}
                               onClick={() => setPuzzleIndex(index)}
+                              disabled={puzzleControlsBusy}
                             />
                           );
                         })}

@@ -8,6 +8,7 @@ import TopNav from "./TopNav";
 import SEO from "./SEO";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import "./OpeningTrainer.css";
+import { HintPieceMotion, HintMoveArrow } from "./HintMotion";
 import { LiveEvaluationBar } from "./EvaluationBar";
 import { getStreakState, markLineCompletedTodayDetailed } from "../utils/streak";
 import { getActivityDays, markActivityToday, touchActivityToday } from "../utils/activityDays";
@@ -828,6 +829,18 @@ componentWillUnmount() {
     if (editable || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
     const key = e.key;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this.state.gameMode === "puzzles") {
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "Left", "Right", "Up", " ", "Spacebar"].includes(key) || e.code === "Space") {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (key === "ArrowLeft" || key === "Left") this.prevPuzzle();
+        else if (key === "ArrowRight" || key === "Right") this.nextPuzzle();
+        else if (key === "ArrowUp" || key === "Up") this.retryPuzzle();
+        else this.onPuzzleHintOrSolve();
+      }
+      return;
+    }
 
     if (key === "ArrowUp" || key === "Up") {
       e.preventDefault();
@@ -1286,8 +1299,8 @@ saveCustomModal = () => {
 
     const markerId = `otHintArrow-${this.state.boardRenderToken || 0}-${this.state.stepIndex || 0}`;
 
-    // Keep manual hints and other modes unchanged. Learn motion follows the legal preview.
-    if (auto && !manual && preview) {
+    // Animate revealed manual hints as well as automatic Learn previews.
+    if (manual || (auto && preview)) {
       const cell = boardSize / 8;
       const dx = to.x - from.x;
       const dy = to.y - from.y;
@@ -2120,9 +2133,8 @@ if (!nextId) nextId = nextLines[0] ? nextLines[0].id : "";
     });
   };
 
-  animateOpeningMove = (move, onLand) => {
-    const board = this._openingBoardRef.current;
-    if (!board || this.state.viewing ||
+  animateOpeningMove = (move, onLand, board = this._openingBoardRef.current) => {
+    if (!board || (this.state.gameMode !== "puzzles" && this.state.viewing) ||
         (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
       onLand();
       return;
@@ -3023,7 +3035,7 @@ onPuzzleModeSelect = (e) => {
 
 onPuzzleHintOrSolve = () => {
   if ((this.state.gameMode || 'learn') !== 'puzzles') return;
-  if (this.state.puzzleSolved || this.state.puzzleWrongAttempt) return;
+  if (this._openingMoveAnimations || this.state.puzzleSolved || this.state.puzzleWrongAttempt) return;
 
   const expected = this.state.puzzleSolution[this.state.puzzleMoveIndex];
   if (!expected) return;
@@ -3046,6 +3058,7 @@ onPuzzleHintOrSolve = () => {
 };
 
 loadPuzzleForOpening = (openingKey, opts) => {
+  this.cancelOpeningMoveMotion();
   if (this._autoNextTimer) clearTimeout(this._autoNextTimer);
   if (this._confettiTimer) clearTimeout(this._confettiTimer);
 
@@ -3149,7 +3162,7 @@ resetPuzzleProgress = () => {
 };
 
 tryPuzzleMove = (move) => {
-  if (!move || this.state.puzzleSolved || this.state.puzzleWrongAttempt) return;
+  if (!move || this._openingMoveAnimations || this.state.puzzleSolved || this.state.puzzleWrongAttempt) return;
   const expected = this.state.puzzleSolution[this.state.puzzleMoveIndex];
   if (!expected) return;
 
@@ -3178,9 +3191,11 @@ tryPuzzleMove = (move) => {
   let solved = nextIndex >= this.state.puzzleSolution.length;
   let status = solved ? "Solved." : "Good. Find the next move.";
 
+  let replyPlayed = null;
+  const playerFen = game.fen();
   if (!solved) {
     const reply = this.state.puzzleSolution[nextIndex];
-    const replyPlayed = game.move({
+    replyPlayed = game.move({
       from: String(reply || "").slice(0, 2),
       to: String(reply || "").slice(2, 4),
       promotion: String(reply || "").length > 4 ? String(reply || "").slice(4, 5).toLowerCase() : undefined
@@ -3190,6 +3205,7 @@ tryPuzzleMove = (move) => {
     status = solved ? "Solved." : "Keep going.";
   }
 
+  const finishMove = () => {
   this.playSfx(solved ? "capture" : "moveSelf");
 
   if (solved) {
@@ -3233,6 +3249,16 @@ tryPuzzleMove = (move) => {
     puzzleLegalTargets: [],
     puzzleHintArmed: false
   });
+  };
+  const board = this._puzzleBoardElement;
+  this.setState({ puzzleHintArmed: false, puzzleSelectedSquare: null, puzzleLegalTargets: [] }, () => {
+    this.animateOpeningMove(played, () => {
+      if (!replyPlayed) { finishMove(); return; }
+      this.setState({ puzzleFen: playerFen }, () => {
+        this.animateOpeningMove(replyPlayed, finishMove, board);
+      });
+    }, board);
+  });
 };
 
 onPuzzleDrop = ({ sourceSquare, targetSquare, piece }) => {
@@ -3251,7 +3277,7 @@ onPuzzleDrop = ({ sourceSquare, targetSquare, piece }) => {
 };
 
 onPuzzleSquareClick = (square) => {
-  if (this.state.puzzleWrongAttempt) return;
+  if (this._openingMoveAnimations || this.state.puzzleWrongAttempt || this.state.puzzleSolved) return;
   if (!square) return;
   const currentFen = this.state.puzzleFen || "start";
   const selected = this.state.puzzleSelectedSquare;
@@ -3364,19 +3390,21 @@ renderPuzzleMode = () => {
   }
 
   const orientation = (this.state.puzzlePlayerColor || "w") === "b" ? "black" : "white";
+  const puzzleHint = this.state.puzzleHintArmed && !this.state.puzzleSolved && !this.state.puzzleWrongAttempt ? this.state.puzzleSolution[this.state.puzzleMoveIndex] : null;
   const puzzleBoard = (
     <div className="ot-board ot-puzzle-board-frame" ref={this.setPuzzleBoardElement}>
-      <div className="ot-board-inner">
+      <div className="ot-board-inner ot-opening-board-motion hint-motion-board" data-hint-piece={puzzleHint ? puzzleHint.slice(0, 2) : undefined}>
+        <HintPieceMotion square={puzzleHint && puzzleHint.slice(0, 2)} />
         <BoardErrorBoundary onReset={this.resetBoardRender}>
           <Chessboard
             id="opening-puzzle-board"
             key={`puzzle:${this.state.puzzleRawId || "none"}:${this.state.boardRenderToken}`}
             width={boardWidth}
             position={this.state.puzzleFen || "start"}
-            transitionDuration={125}
+            transitionDuration={0}
             onDrop={this.onPuzzleDrop}
             allowDrag={({ piece }) => {
-              if (this.state.puzzleWrongAttempt || this.state.puzzleSolved) return false;
+              if (this._openingMoveAnimations || this.state.puzzleWrongAttempt || this.state.puzzleSolved) return false;
               const turn = this.state.puzzlePlayerColor || "w";
               return !!piece && piece[0].toLowerCase() === turn;
             }}
@@ -3389,6 +3417,7 @@ renderPuzzleMode = () => {
             {...BOARD_THEMES[this.state.settings.boardTheme || DEFAULT_THEME]}
           />
         </BoardErrorBoundary>
+        {puzzleHint && <HintMoveArrow move={puzzleHint} orientation={orientation} id="opening-puzzle-hint" />}
         {this.renderWrongMoveMarker(this.state.puzzleWrongAttempt?.to, orientation, boardWidth)}
       </div>
     </div>

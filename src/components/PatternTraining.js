@@ -8,6 +8,7 @@ import { preparePuzzle, moveMatchesUci, uciToMove } from "./openingTrainer/puzzl
 import { createPatternQueue, localTrainingDate, PATTERN_THEMES, patternProgress, savePatternProgress, updatePatternProgress } from "../training/patternProgress";
 import PATTERNS from "../data/patternPuzzles";
 import { LiveEvaluationBar } from "./EvaluationBar";
+import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const LEVELS = Object.keys(PATTERNS).map(Number);
@@ -16,7 +17,7 @@ const GUIDE = (process.env.PUBLIC_URL || "") + "/media/pattern-recognition-guide
 const GUIDE_VERSION = "?v=5";
 const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal" };
 
-function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, finish }) {
+function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish }) {
   const [id, sourceFen, moves, rating, tags] = raw;
   const puzzle = useMemo(() => preparePuzzle({ fen: sourceFen, moves: moves.split(" ") }), [sourceFen, moves]);
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
@@ -166,6 +167,34 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
   const orientation = (puzzle.playerColor === "w") !== flipped ? "white" : "black";
   const allowed = status === "playing";
   const complete = status === "solved" || status === "revealed";
+  useTrainingPieceMotion(frame, lastMove, fen, orientation);
+  function toggleHint() {
+    if (!allowed && status !== "missed") return;
+    if (!hint) assisted.current = true;
+    if (status === "missed") restart(true);
+    else setHint(!hint);
+  }
+  function advance() {
+    if (status === "playing") record(id, false);
+    next();
+  }
+  const nextRef = useRef(next);
+  nextRef.current = advance;
+  useEffect(() => {
+    if (!autoNext || status !== "solved") return undefined;
+    const timeout = window.setTimeout(() => nextRef.current(), 850);
+    return () => window.clearTimeout(timeout);
+  }, [autoNext, status]);
+  useEffect(() => {
+    const handler = (event) => {
+      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName)) return;
+      if (event.code === "Space" || event.key === " ") { event.preventDefault(); toggleHint(); }
+      else if (event.key === "ArrowRight" && status !== "reply") { event.preventDefault(); advance(); }
+      else if (event.key === "ArrowLeft" && status !== "reply") { event.preventDefault(); if (previous) previous(); }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  });
   const motif = tags.map((tag) => PATTERN_THEMES[tag]).filter(Boolean).join(", ");
   return <article className="training-position">
     {celebrating && <div className="training-celebration" aria-hidden="true">
@@ -178,7 +207,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
     <div className={`training-board-stage${showEval ? "" : " training-pattern-board"}`}>
       {showEval && <LiveEvaluationBar fen={fen} orientation={orientation} paused={status === "reply"} />}
       <div className="training-board-frame" ref={frame}>
-        {width > 0 && <div className="training-board" style={{ width }}>
+        {width > 0 && <div className="training-board hint-motion-board piece-motion-board" data-hint-piece={(hintSquare && !selected && allowed) ? hintSquare : undefined} style={{ width }}><HintPieceMotion square={hintSquare} enabled={Boolean(hintSquare && !selected && allowed)} />
           <Chessboard width={width} position={fen} orientation={orientation}
             {...(BOARD_THEMES[settings.boardTheme] || BOARD_THEMES[DEFAULT_THEME])} pieceTheme={PIECE_THEMES[settings.pieceTheme] || undefined}
             transitionDuration={0} arePiecesDraggable={allowed} squareStyles={squares}
@@ -191,6 +220,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
               if (piece && piece.color === puzzle.playerColor) setSelected(square);
               else if (selected) move(selected, square);
             }} />
+          {hintSquare && <HintMoveArrow move={expected} orientation={orientation} id="pattern-hint" />}
         </div>}
       </div>
     </div>
@@ -212,16 +242,15 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
           {complete && <small>{motif} · {rating} puzzle rating</small>}
         </p>}
         <div className="training-move-actions">
-          {(allowed || status === "missed") && <button aria-pressed={hint} onClick={() => {
-            if (!hint) assisted.current = true;
-            if (status === "missed") restart(true);
-            else setHint(!hint);
-          }}>Hint</button>}
+          {(allowed || status === "missed") && <button aria-pressed={hint} onClick={toggleHint}>Hint</button>}
           {(allowed || status === "missed") && <button className="training-action-secondary" onClick={showAnswer}>Show answer</button>}
           {(status === "missed" || status === "revealed") && <button className="training-action-secondary" onClick={() => restart()}>Try again</button>}
           {(complete || status === "missed") && <button className="training-next" onClick={next}>Next puzzle</button>}
         </div>
         <div className="pattern-utility">
+          <button type="button" className="training-action-secondary" onClick={previous} disabled={!previous || status === "reply"} aria-label="Previous puzzle">‹</button>
+          <button type="button" className="training-action-secondary" onClick={advance} disabled={status === "reply"} aria-label="Next puzzle">›</button>
+          <button type="button" className="training-action-secondary" aria-pressed={autoNext} onClick={toggleAutoNext}>Auto next: {autoNext ? "On" : "Off"}</button>
           <button type="button" className="training-action-secondary" aria-pressed={showEval} onClick={toggleEval}>Stockfish bar</button>
           <button className="training-action-secondary" aria-pressed={flipped} onClick={() => setFlipped(!flipped)}>Flip board</button>
           <button className="training-action-secondary" onClick={finish}>Finish session</button>
@@ -242,6 +271,7 @@ export default function PatternTraining({ uid, membershipLink }) {
   const [summary, setSummary] = useState(null);
   const [remaining, setRemaining] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [autoNext, setAutoNext] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const evalKey = "chessdrills.pattern.eval." + uid;
   const [showEval, setShowEval] = useState(() => {
@@ -306,7 +336,8 @@ export default function PatternTraining({ uid, membershipLink }) {
         try { window.localStorage.setItem(evalKey, String(!showEval)); } catch (_) {}
       }}
       timeLeft={remaining > 0 ? `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "Time is up"}
-      record={record} finish={finish} next={() => {
+      record={record} finish={finish} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
+      previous={session.index > 0 ? () => setSession((current) => ({ ...current, index: Math.max(0, current.index - 1) })) : null} next={() => {
         if (Date.now() >= session.deadline || session.index + 1 >= session.queue.length) finish();
         else setSession((current) => ({ ...current, index: current.index + 1 }));
       }} />;

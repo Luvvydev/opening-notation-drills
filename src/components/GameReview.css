@@ -4693,3 +4693,9 @@
 .gr-puzzle-build-controls:has(select[aria-label="Rated game filter"]) .gr-puzzle-build-btn { grid-column: 1 / -1; }
 
 .gr-pack-builder-head:has(.gr-pack-rating-filter) { flex-direction: row; align-items: center; gap: 6px; }
+
+.gr-page-refresh .gr-puzzle-auto-next { width: 100%; min-height: 36px; }
+.gr-page-refresh .gr-puzzle-auto-next[aria-pressed="true"] { border-color: #f4ca42; color: #f4ca42; }
+@media (max-width: 1100px) {
+  .gr-practice-active .gr-puzzle-auto-next { grid-column: 1 / -1; order: 8; }
+}

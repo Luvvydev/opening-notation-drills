@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { loadDueTraining, loadTrainingHistory, summarizeTraining, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
 import { trackEvent } from "../utils/trackEvent";
 import { LiveEvaluationBar } from "./EvaluationBar";
+import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
 import WorkspaceIcon from "./WorkspaceIcon";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
@@ -37,14 +38,14 @@ function MoveArrow({ move, orientation, id, correct }) {
   </svg>;
 }
 
-function SavedPosition({ item, onSaved, settings, playSound, index, total, completed, onNext }) {
+function SavedPosition({ item, onSaved, settings, playSound, index, total, completed, onNext, onPrevious, autoNext, toggleAutoNext, savedResult }) {
   const [fen, setFen] = useState(item.fen);
   const [selected, setSelected] = useState(null);
   const [hintShown, setHintShown] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(null);
-  const [recorded, setRecorded] = useState(null);
+  const [recorded, setRecorded] = useState(() => savedResult ? (savedResult.counted ? "saved" : "duplicate") : null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [resolved, setResolved] = useState(false);
   const [answerShown, setAnswerShown] = useState(false);
@@ -107,7 +108,7 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
     playSound(isCorrect ? (result.captured ? "capture" : "move") : "illegal");
     setMessage(isCorrect ? "Correct" : "Incorrect");
     setSelected(null); setResolved(true); setFen(board.fen());
-    if (!attempt) {
+    if (!attempt && !recorded) {
       const nextAttempt = { correct: isCorrect,
         attemptId: "attempt_" + Date.now() + "_" + Math.random().toString(36).slice(2, 10) };
       setAttempt(nextAttempt); save(nextAttempt);
@@ -129,7 +130,7 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
     setMessage("");
     locked.current = true;
     setResolved(true);
-    if (!attempt) {
+    if (!attempt && !recorded) {
       const nextAttempt = { correct: false, attemptId: "reveal_" + Date.now() + "_" + Math.random().toString(36).slice(2, 10) };
       setAttempt(nextAttempt); save(nextAttempt);
     }
@@ -148,12 +149,37 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
     setHintShown(withHint);
     if (prompt.current) prompt.current.focus();
   }
+  const orientation = game && game.turn() === "b" ? "black" : "white";
+  const motionMove = useMemo(() => lastMove ? { from: lastMove.slice(0, 2), to: lastMove.slice(2, 4) } : null, [lastMove]);
+  useTrainingPieceMotion(frame, motionMove, fen, orientation);
+  function toggleHint() {
+    if (!resolved || (wrongMove && !answerShown)) {
+      if (resolved) retryPosition(true);
+      else setHintShown((shown) => !shown);
+    }
+  }
+  const nextRef = useRef(onNext);
+  nextRef.current = onNext;
+  useEffect(() => {
+    if (!autoNext || !resolved || !recorded || wrongMove || answerShown || !lastMove || busy) return undefined;
+    const timeout = window.setTimeout(() => nextRef.current(), 850);
+    return () => window.clearTimeout(timeout);
+  }, [autoNext, resolved, recorded, wrongMove, answerShown, lastMove, busy]);
+  useEffect(() => {
+    const handler = (event) => {
+      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName)) return;
+      if (event.code === "Space" || event.key === " ") { event.preventDefault(); toggleHint(); }
+      else if (event.key === "ArrowRight") { event.preventDefault(); if (!busy && (!attempt || recorded)) onNext(); }
+      else if (event.key === "ArrowLeft") { event.preventDefault(); if (!busy && (!attempt || recorded) && onPrevious) onPrevious(); }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  });
   if (!game) return <section className="training-start">
     <h1>Daily training</h1>
     <p role="alert">This position could not be loaded.</p>
     <button onClick={onNext}>{index + 1 === total ? "Finish session" : "Next puzzle"}</button>
   </section>;
-  const orientation = game.turn() === "b" ? "black" : "white";
   const correct = answerShown || (lastMove && !wrongMove);
   const hintSquare = hintShown ? item.bestMove.slice(0, 2) : null;
   const pieceTheme = Object.prototype.hasOwnProperty.call(PIECE_THEMES, settings.pieceTheme) ? PIECE_THEMES[settings.pieceTheme] : undefined;
@@ -176,7 +202,7 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
   return <article className="training-position">
     <div className="training-board-stage">
       <LiveEvaluationBar fen={fen} orientation={orientation} />
-      <div ref={frame} className="training-board-frame">{width > 0 && <div className="training-board" style={{ width }}><Chessboard width={width} position={fen} orientation={orientation}
+      <div ref={frame} className="training-board-frame">{width > 0 && <div className="training-board hint-motion-board piece-motion-board" data-hint-piece={(hintSquare && !selected && !resolved) ? hintSquare : undefined} style={{ width }}><HintPieceMotion square={hintSquare} enabled={Boolean(hintSquare && !selected && !resolved)} /><Chessboard width={width} position={fen} orientation={orientation}
         {...(BOARD_THEMES[settings.boardTheme] || BOARD_THEMES[DEFAULT_THEME])} pieceTheme={pieceTheme || undefined}
         transitionDuration={0} arePiecesDraggable={!resolved} onDrop={({ sourceSquare, targetSquare }) => move(sourceSquare, targetSquare)}
         onSquareClick={(square) => {
@@ -186,6 +212,7 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
           if (piece && piece.color === game.turn()) setSelected(square);
           else if (selected) move(selected, square);
         }} onSquareRightClick={() => setSelected(null)} squareStyles={squareStyles} />
+        {hintSquare && <HintMoveArrow move={item.bestMove} orientation={orientation} id="mistakes-hint" />}
         {wrongMove && <MoveArrow move={wrongMove} orientation={orientation} id={"training-wrong-" + item.id} />}
         {lastMove && correct && <MoveArrow move={lastMove} orientation={orientation} correct id={"training-answer-" + item.id} />}
       </div>}</div>
@@ -210,12 +237,17 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
         {saveFailed && <p role="alert">Attempt could not be saved.</p>}
         <div className="training-move-actions">
           {(!resolved || (wrongMove && !answerShown)) && <button aria-pressed={hintShown}
-            onClick={() => resolved ? retryPosition(true) : setHintShown((shown) => !shown)}>Hint</button>}
+            onClick={toggleHint}>Hint</button>}
           {!resolved && <button className="training-action-secondary" onClick={reveal}>Show answer</button>}
           {attempt && !recorded && !busy && <button onClick={() => save(attempt)}>Retry saving attempt</button>}
           {resolved && wrongMove && !answerShown && <button className="training-action-secondary" onClick={showSolution}>Show solution</button>}
           {resolved && (wrongMove || answerShown) && <button className="training-action-secondary" onClick={() => retryPosition()}>Try again</button>}
           {recorded && <button className="training-next" onClick={onNext}>{label}<WorkspaceIcon name="arrow" /></button>}
+        </div>
+        <div className="pattern-utility">
+          <button type="button" className="training-action-secondary" onClick={onPrevious} disabled={!onPrevious || busy || Boolean(attempt && !recorded)} aria-label="Previous puzzle">‹</button>
+          <button type="button" className="training-action-secondary" onClick={onNext} disabled={busy || Boolean(attempt && !recorded)} aria-label="Next puzzle">›</button>
+          <button type="button" className="training-action-secondary" aria-pressed={autoNext} onClick={toggleAutoNext}>Auto next: {autoNext ? "On" : "Off"}</button>
         </div>
       </div>
     </div>
@@ -262,6 +294,7 @@ function DailyPractice({ uid }) {
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
   const [index, setIndex] = useState(0);
+  const [autoNext, setAutoNext] = useState(false);
   const [results, setResults] = useState({});
   const [settings, setSettings] = useState(() => loadSettings(DEFAULT_THEME));
   const sounds = useRef({});
@@ -341,12 +374,15 @@ function DailyPractice({ uid }) {
       <SavedPosition key={queue[index].id} item={queue[index]} index={index} total={queue.length}
         settings={settings} playSound={playSound} completed={completed}
         onNext={() => setIndex(index + 1)}
+        onPrevious={index > 0 ? () => setIndex(index - 1) : null}
+        savedResult={results[queue[index].id]} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
         onSaved={(id, correct, counted) => setResults((value) => ({ ...value, [id]: { correct, counted } }))} />
     </div> : <section className="training-start">
       <h1>Daily training</h1>
-      <h2 ref={nextFocus} tabIndex={-1}>{sessionComplete ? "Session complete" : "No puzzles due"}</h2>
+      <h2 ref={nextFocus} tabIndex={-1}>{sessionComplete ? (completed === queue.length ? "Session complete" : "End of puzzle queue") : "No puzzles due"}</h2>
       <p>{sessionComplete ? Object.values(results).filter((result) => result.correct).length + " of " + queue.length + " correct on the first try"
         : "Review a game to add mistakes automatically."}</p>
+      {sessionComplete && <button onClick={() => setIndex(Math.max(0, queue.length - 1))}>Previous puzzle</button>}
       <Link className="training-action" to="/my-games">Review a game <WorkspaceIcon name="arrow" /></Link>
     </section>}
   </>;

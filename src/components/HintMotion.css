@@ -1,0 +1,24 @@
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes shared-hint-piece-nudge {
+    0%, 28%, 100% { translate: 0 0; rotate: 0deg; scale: 1; }
+    8% { translate: 0 -5%; rotate: -4deg; scale: 1.045; }
+    15% { translate: 0 0; rotate: 3deg; scale: 1; }
+    21% { rotate: -1.5deg; }
+  }
+  .shared-hint-arrow-motion { animation: shared-hint-arrow-nudge 2.4s ease-in-out infinite; }
+  @keyframes shared-hint-arrow-nudge {
+    0%, 25%, 100% { transform: translate(0, 0); }
+    9% { transform: translate(var(--hint-arrow-x), var(--hint-arrow-y)); }
+    16% { transform: translate(calc(var(--hint-arrow-x) * -.25), calc(var(--hint-arrow-y) * -.25)); }
+  }
+}
+
+.shared-hint-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; color: rgba(80,170,255,.92); }
+@media (prefers-reduced-motion: no-preference) {
+  .shared-hint-svg-motion { transform-box: view-box; animation: shared-hint-svg-nudge 2.4s ease-in-out infinite; }
+  @keyframes shared-hint-svg-nudge {
+    0%, 25%, 100% { transform: translate(0,0); }
+    9% { transform: translate(calc(var(--hint-svg-x) * 12.5%), calc(var(--hint-svg-y) * 12.5%)); }
+    16% { transform: translate(calc(var(--hint-svg-x) * -3.125%), calc(var(--hint-svg-y) * -3.125%)); }
+  }
+}
