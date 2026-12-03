@@ -1537,15 +1537,26 @@ saveCustomModal = () => {
       this.game.reset();
     }
 
+    // Prepare the first playable position before mounting a fresh board.
+    // Black courses must not animate a scripted move while chessboardjsx is initializing.
+    let initialStep = 0;
+    let initialMove = null;
+    const playerColor = this.getPlayerColor();
+    while (line && initialStep < line.moves.length && this.game.turn() !== playerColor) {
+      const move = this.game.move(line.moves[initialStep]);
+      if (!move) break;
+      initialMove = { from: move.from, to: move.to };
+      initialStep += 1;
+    }
     const currentFen = this.game.fen();
 
     this.setState(
       (prev) => ({
         fen: currentFen,
         boardRenderToken: (prev.boardRenderToken || 0) + 1,
-        stepIndex: 0,
+        stepIndex: initialStep,
         viewing: false,
-        viewIndex: 0,
+        viewIndex: initialStep,
         viewFen: currentFen,
         completed: false,
         mistakeUnlocked: keepUnlocked ? prev.mistakeUnlocked : false,
@@ -1556,7 +1567,7 @@ saveCustomModal = () => {
         wrongAttemptCount: 0,
         showHint: false,
         hintToSquare: null,
-        lastMove: null,
+        lastMove: initialMove,
         selectedSquare: null,
         legalTargets: [],
         userHasPlayedThisLine: false,
@@ -4534,7 +4545,7 @@ render() {
     const coachExpected = line.moves[viewIndex] || null;
     const boardFen = this.state.viewing ? this.state.viewFen : this.state.fen;
     // History jumps can replace several pieces without an ordinary move transition.
-    const boardKey = this.state.viewing ? `history:${boardFen}` : `live:${this.state.boardRenderToken}`;
+    const boardKey = `${this.state.openingKey}:${this.getPlayerColor()}:${this.state.viewing ? `history:${boardFen}` : `live:${this.state.boardRenderToken}`}`;
     const boardWidth = this.getTrainingBoardWidth();
     const canViewBack = viewIndex > 0;
     const canViewForward = viewIndex < this.state.stepIndex;
@@ -5262,7 +5273,7 @@ render() {
               <div className="ot-mobile-board-wrap">
                 <div className="ot-board">
                   <div className="ot-board-inner ot-board-with-evaluation ot-opening-board-motion" ref={this._openingBoardRef}>
-                  <BoardErrorBoundary onReset={this.resetBoardRender}>
+                  <BoardErrorBoundary key={boardKey} onReset={this.resetBoardRender}>
                   <Chessboard
                     id="opening-trainer-board"
                     key={boardKey}
@@ -5523,7 +5534,7 @@ render() {
 </select>
             </div>
             <div className="ot-board-inner ot-board-with-evaluation ot-opening-board-motion" ref={this._openingBoardRef}>
-<BoardErrorBoundary onReset={this.resetBoardRender}>
+<BoardErrorBoundary key={boardKey} onReset={this.resetBoardRender}>
 <Chessboard
   id="opening-trainer-board"
   key={boardKey}
