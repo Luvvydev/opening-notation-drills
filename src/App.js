@@ -9,6 +9,7 @@ import ProtectedRoute from './auth/ProtectedRoute';
 import ReviewWorkspace from './components/ReviewWorkspace';
 import WorkspaceShell from './components/WorkspaceShell';
 
+import { schedulePagePreloads } from './utils/preloadPages';
 import { installCloudSync } from './utils/cloudSync';
 import { trackDay2Return, trackFirstVisit, trackMembershipMilestones } from './utils/trackEvent';
 
@@ -25,6 +26,23 @@ const InstallAppPage = lazy(() => import('./components/InstallAppPage'));
 const PaymentReturn = lazy(() => import('./components/PaymentReturn'));
 const TrainingPage = lazy(() => import('./components/TrainingPage'));
 const PublicProfile = lazy(() => import('./components/PublicProfile'));
+
+// Only warm main navigation routes; puzzle data and engine startup remain on demand.
+const mainPageLoaders = [
+  () => import('./components/Home'),
+  () => import('./components/TrainingPage'),
+  () => import('./components/GameReview'),
+  () => import('./components/OpeningTrainer'),
+  () => import('./components/Practice'),
+  () => import('./components/Leaderboards'),
+  () => import('./components/Profile'),
+  () => import('./components/About'),
+];
+
+function PagePreloadInstaller() {
+  useEffect(() => schedulePagePreloads(mainPageLoaders), []);
+  return null;
+}
 
 function CloudSyncInstaller() {
   const { user } = useAuth();
@@ -89,6 +107,7 @@ class App extends React.Component {
           <AuthProvider>
             <CloudSyncInstaller />
             <AnalyticsInstaller />
+            <PagePreloadInstaller />
             <StreakModal />
 
             <WorkspaceShell>
