@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { unstable_batchedUpdates } from 'react-dom';
+import { unstable_batchedUpdates, createPortal } from 'react-dom';
 import Chessboard from 'chessboardjsx';
 import { Link, useLocation } from 'react-router-dom';
 import { httpsCallable } from 'firebase/functions';
@@ -33,6 +33,7 @@ import { OPENING_CATALOG } from '../openings/openingCatalog';
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from '../theme/boardThemes';
 import { TRAINING_SCENARIOS, getScenarioReply, getScenarioStartMoves, getRepertoireReply, getAggressiveRepertoireReply, supportsOpeningAttack } from '../data/aggressionTraining';
 import './GameReview.css';
+import { getReviewTeaching, getReviewSkills, reviewColors } from '../review/reviewTeaching';
 import { estimateGameRatings } from '../review/gameRating';
 import { buildThreatSession, findMateInOne } from '../review/threatTraining';
 import { getConversionPosition, markWeaknessPractice, saveWeaknessHistory } from '../review/weaknessInsights';
@@ -1569,6 +1570,8 @@ function getMoveInsight(move, classification, match) {
         tone: 'mistake',
         bestSan,
       };
+    case 'miss':
+      return { title: `${san} misses an opportunity`, body: bestSan ? `The engine preferred ${bestSan}. Green shows the alternative from the position before your move.` : 'A chance to improve the position was missed.', tone: 'miss', bestSan };
     case 'blunder':
       return {
         title: `${san} is a blunder`,
@@ -1662,9 +1665,51 @@ function isKnightArrow(arrow) {
   return (fileDiff === 1 && rankDiff === 2) || (fileDiff === 2 && rankDiff === 1);
 }
 
-function BoardOverlay({ move, orientation, classification, boardSize }) {
+function ReviewSkillIcon({ skill, side, category }) {
+  const anchor = useRef(null);
+  const popup = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState(null);
+  const grade = { excellent: 'Excellent', good: 'Good', needs: 'Needs improvement', poor: 'Poor', none: 'Not enough data' }[skill.grade];
+  const subject = { Opening: 'opening moves', Tactics: 'positions with capture or check opportunities', Strategy: 'quiet middlegame moves', Endgame: 'endgame moves' }[category];
+  const description = skill.score === null ? `Too few ${subject} to assess this part of the game.` : {
+    excellent: `Very strong play in ${subject}.`, good: `Generally solid play in ${subject}.`,
+    needs: `Some important improvements were available in ${subject}.`, poor: `Significant improvements were available in ${subject}.`,
+  }[skill.grade];
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      if (!anchor.current || !popup.current) return;
+      const a = anchor.current.getBoundingClientRect();
+      const b = popup.current.getBoundingClientRect();
+      const above = a.top - b.height - 8;
+      setPosition({ left: Math.max(8, Math.min(window.innerWidth - b.width - 8, a.left + a.width / 2 - b.width / 2)), top: Math.max(8, Math.min(window.innerHeight - b.height - 8, above >= 8 ? above : a.bottom + 8)) });
+    };
+    const outside = e => { if (!anchor.current?.contains(e.target) && !popup.current?.contains(e.target)) setOpen(false); };
+    const escape = e => { if (e.key === 'Escape') setOpen(false); };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [open, skill, category]);
+  return <>
+    <button ref={anchor} type="button" className={`gr-review-skill-icon gr-review-skill-${skill.grade} gr-review-skill-${side}`} aria-label={`${side} ${category}: ${grade}. ${description}`} aria-expanded={open}
+      onPointerEnter={e => { if (e.pointerType === 'mouse') setOpen(true); }} onPointerLeave={e => { if (e.pointerType === 'mouse') setOpen(false); }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onClick={() => setOpen(true)}>
+      {{ excellent: '★', good: '✓', needs: '!', poor: '×', none: '·' }[skill.grade]}
+    </button>
+    {open && createPortal(<div ref={popup} className="gr-review-skill-popup" role="tooltip" style={{ left: position?.left ?? 8, top: position?.top ?? 8, visibility: position ? 'visible' : 'hidden' }}>
+      <strong>{category}: {grade}</strong><div>{description}</div>
+      <small>{skill.score === null ? `${skill.count} moves assessed` : `${skill.score}/100 · ${skill.count} moves assessed`}{category === 'Strategy' ? ' · Estimated from quiet moves' : ''}</small>
+    </div>, document.body)}
+  </>;
+}
+
+function BoardOverlay({ move, orientation, classification, boardSize, hideTeaching = false }) {
   const bestMarkerId = useMemo(() => `grArrowHeadBest-${Math.random().toString(36).slice(2, 9)}`, []);
 
+  const teaching = useMemo(() => getReviewTeaching(move), [move]);
   if (!move || !boardSize) return null;
 
   const playedArrow = getMoveArrow(move);
@@ -1674,7 +1719,7 @@ function BoardOverlay({ move, orientation, classification, boardSize }) {
   const bestTo = bestArrow ? getSquareCenter(bestArrow.to, orientation, boardSize) : null;
   const playedUci = playedArrow && playedArrow.uci ? String(playedArrow.uci).toLowerCase() : '';
   const bestUci = bestArrow && bestArrow.uci ? String(bestArrow.uci).toLowerCase() : '';
-  const showBestArrow = Boolean(bestFrom && bestTo && bestUci && bestUci !== playedUci && move.classification !== 'best' && move.classification !== 'book');
+  const showBestArrow = Boolean(bestFrom && bestTo && bestUci && bestUci !== playedUci && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(move.classification));
 
   if (!playedTo) return null;
 
@@ -1684,7 +1729,7 @@ function BoardOverlay({ move, orientation, classification, boardSize }) {
   const bestPath = showBestArrow && isKnightArrow(bestArrow)
     ? getKnightArrowPath(bestFrom, bestTo)
     : getArrowPath(bestFrom, bestTo);
-  const badgeText = move.classification === 'book'
+  const badgeText = move.classification === 'miss' ? '×' : move.classification === 'good' ? '✓' : move.classification === 'book'
     ? '📘'
     : move.classification === 'brilliant'
       ? '!!'
@@ -1707,15 +1752,31 @@ function BoardOverlay({ move, orientation, classification, boardSize }) {
       {showBestArrow ? (
         <svg viewBox={`0 0 ${boardSize} ${boardSize}`} className={`gr-board-arrow gr-board-arrow-review gr-board-arrow-${className}`}>
           <defs>
-            <marker id={bestMarkerId} markerWidth="15" markerHeight="15" refX="11" refY="7.5" orient="auto" markerUnits="userSpaceOnUse">
+            <marker id={bestMarkerId} markerWidth={cellSize * 0.32} markerHeight={cellSize * 0.32} viewBox="0 0 15 15" refX="11" refY="7.5" orient="auto" markerUnits="userSpaceOnUse">
               <path d="M0,0 L15,7.5 L0,15 z" className="gr-board-arrow-review-best-head" />
             </marker>
           </defs>
           <path
             d={bestPath}
             className="gr-board-arrow-review-best-path"
+            style={{ strokeWidth: cellSize * 0.115 }}
             markerEnd={`url(#${bestMarkerId})`}
           />
+        </svg>
+      ) : null}
+      {!hideTeaching && teaching?.arrows?.length ? (
+        <svg viewBox={`0 0 ${boardSize} ${boardSize}`} className="gr-board-arrow gr-teaching-arrows">
+          {teaching.arrows.map((arrow, index) => {
+            const from = getSquareCenter(arrow.from, orientation, boardSize);
+            const to = getSquareCenter(arrow.to, orientation, boardSize);
+            const color = arrow.tone === 'danger' ? '#ed5555' : '#f29c45';
+            const id = `${bestMarkerId}-teaching-${index}`;
+            return <g key={id}>
+              <defs><marker id={id} markerWidth={cellSize * 0.34} markerHeight={cellSize * 0.34} viewBox="0 0 15 15" refX="12" refY="7.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L15 7.5 L0 15 Z" style={{ fill: color }} /></marker></defs>
+              <rect x={to.x-cellSize/2+2} y={to.y-cellSize/2+2} width={cellSize-4} height={cellSize-4} rx={3} fill={color} fillOpacity={0.18} stroke={color} strokeWidth={2} strokeOpacity={0.65}/>
+              <path d={isKnightArrow(arrow) ? getKnightArrowPath(from, to) : getArrowPath(from, to)} style={{ fill: 'none', stroke: color, strokeWidth: cellSize * 0.11, strokeLinecap: 'round', strokeLinejoin: 'round' }} markerEnd={`url(#${id})`} opacity={0.82}/>
+            </g>;
+          })}
         </svg>
       ) : null}
       {classification ? (
@@ -1918,19 +1979,20 @@ function useReviewBoardState({
   const currentInsight = useMemo(() => getMoveInsight(currentMove, currentClassification, gameData && gameData.match), [currentMove, currentClassification, gameData]);
   const boardSquareStyles = useMemo(() => {
     if (!currentMove) return {};
+    const color = reviewColors[currentMove.classification] || '#d4b35e';
     const styles = {
-      [currentMove.from]: { backgroundColor: 'rgba(255, 208, 96, 0.24)' },
-      [currentMove.to]: { backgroundColor: currentMove.classification === 'best' ? 'rgba(136, 214, 82, 0.28)' : 'rgba(137, 97, 255, 0.20)' },
+      [currentMove.from]: { backgroundColor: `${color}55` },
+      [currentMove.to]: { backgroundColor: `${color}88` },
     };
 
-    if (currentMove.bestMove && currentMove.bestMove !== currentMove.uci && currentMove.classification !== 'best' && currentMove.classification !== 'book') {
+    if (currentMove.bestMove && currentMove.bestMove !== currentMove.uci && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(currentMove.classification)) {
       const bestFrom = currentMove.bestMove.slice(0, 2);
       const bestTo = currentMove.bestMove.slice(2, 4);
-      styles[bestFrom] = {
+      if (!styles[bestFrom]) styles[bestFrom] = {
         ...(styles[bestFrom] || {}),
         backgroundColor: 'rgba(108, 223, 154, 0.18)',
       };
-      styles[bestTo] = {
+      if (!styles[bestTo]) styles[bestTo] = {
         ...(styles[bestTo] || {}),
         backgroundColor: 'rgba(108, 223, 154, 0.28)',
       };
@@ -2436,6 +2498,10 @@ function GameReview({ active = true }) {
   const gameRatings = useMemo(() => hasFullReview
     ? estimateGameRatings(gameData?.moves, gameAnalysis.positions, playerSummary)
     : null, [hasFullReview, gameData, gameAnalysis, playerSummary]);
+  const reviewSkills = useMemo(() => hasFullReview ? getReviewSkills(gameData?.moves) : null, [hasFullReview, gameData]);
+  const reviewTeaching = useMemo(() => getReviewTeaching(currentMove), [currentMove]);
+  const [hiddenTeachingMove, setHiddenTeachingMove] = useState(null);
+  const teachingHidden = hiddenTeachingMove === currentMove;
   const saveStatus = trainingSave && trainingSave.game === gameData ? trainingSave.message : '';
   const saveBusy = Boolean(trainingSave && trainingSave.game === gameData && trainingSave.busy);
   // The existing component uses an explicit lint scope for its subsequent hooks.
@@ -3018,6 +3084,7 @@ function GameReview({ active = true }) {
               ...playedMove, ply: reviewVariation.originPly + reviewVariation.cursor,
               uci: moveToUci(playedMove), beforeFen, afterFen: variationFen,
               bestMove: bestMove ? moveToUci(bestMove) : '',
+              evaluationBefore: before, evaluationAfter: after,
             };
             reviewedMove.classification = classifyMove(before, after, reviewedMove);
             setVariationFeedback({ cursor: reviewVariation.cursor, move: reviewedMove, evaluationAfter: after });
@@ -4804,7 +4871,7 @@ function GameReview({ active = true }) {
                       </div>
                     ) : null
                   ) : (
-                    <BoardOverlay move={currentMove} orientation={effectiveBoardOrientation} classification={currentClassification} boardSize={boardWidth} />
+                    <BoardOverlay move={currentMove} orientation={effectiveBoardOrientation} classification={currentClassification} boardSize={boardWidth} hideTeaching={teachingHidden} />
                   )}
                 </div>
               </div>
@@ -5471,6 +5538,15 @@ function GameReview({ active = true }) {
                       </div>
                     )}
 
+                  {reviewSkills && <div className="gr-review-skills" aria-label="Game performance estimates">
+                    {['Opening', 'Tactics', 'Strategy', 'Endgame'].map(category => <div className="gr-review-skill-row" key={category}>
+                      {['white', 'black'].map(side => {
+                        const skill = reviewSkills[side][category];
+                        return <ReviewSkillIcon key={side} skill={skill} side={side} category={category} />;
+                      })}
+                      <span>{category}</span>
+                    </div>)}
+                  </div>}
                   </section>
                 </div>
               ) : (
@@ -5530,6 +5606,7 @@ function GameReview({ active = true }) {
                         <div className={`gr-insight-bubble gr-insight-bubble-${currentInsight.tone || 'neutral'}`}>
                           <div className="gr-insight-title">{currentInsight.title}</div>
                           <div className="gr-insight-body">{currentInsight.body}</div>
+                          {reviewTeaching && <div className="gr-teaching-note">{reviewTeaching.text}<button type="button" className="gr-teaching-action" aria-pressed={!teachingHidden} onClick={() => setHiddenTeachingMove(teachingHidden ? null : currentMove)}>{teachingHidden ? `Show ${reviewTeaching.action || 'idea'}` : `Hide ${reviewTeaching.action || 'idea'}`}</button></div>}
                         </div>
                       </div>
                     ) : null}

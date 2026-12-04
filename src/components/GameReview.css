@@ -4951,3 +4951,28 @@
   border-color: rgba(244, 202, 66, 0.75);
   background: rgba(244, 202, 66, 0.12);
 }
+
+/* Compact, board-aligned review teaching and per-game skill estimates. */
+.gr-board-overlay .gr-board-arrow { position: absolute; inset: 0; pointer-events: none; }
+.gr-board-overlay .gr-teaching-arrows { pointer-events: none; }
+.gr-board-corner-badge-miss { background: #ef6969; color: #fff; }
+.gr-board-corner-badge-good { background: #91a96d; color: #fff; }
+.gr-board-corner-badge-forced { background: #a0a6ad; color: #222; }
+.gr-teaching-note { font-size: 0.78rem; line-height: 1.4; margin-top: 5px; color: inherit; opacity: 0.92; }
+.gr-review-skills { padding: 8px 0 3px; display: grid; gap: 5px; }
+.gr-review-skill-row { display: grid; grid-template-columns: minmax(0, 1fr) 80px minmax(0, 1fr); align-items: center; text-align: center; min-height: 25px; font-size: 0.78rem; font-weight: 600; }
+.gr-review-skill-row > span { grid-column: 2; grid-row: 1; }
+.gr-review-skill-icon { grid-row: 1; justify-self: center; display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; padding: 0; border: 0; font-size: 15px; font-weight: 800; line-height: 1; color: #fff; cursor: help; position: relative; }
+.gr-review-skill-white { grid-column: 1; }
+.gr-review-skill-black { grid-column: 3; }
+.gr-review-skill-excellent { background: #81b64c; }
+.gr-review-skill-good { background: #819c68; }
+.gr-review-skill-needs { background: #c08b32; }
+.gr-review-skill-poor { background: #d75d59; }
+.gr-review-skill-none { background: #52575e; }
+/* Rendered through a portal so scrolling panels cannot clip the feedback. */
+.gr-review-skill-popup { position: fixed; z-index: 10000; box-sizing: border-box; width: max-content; max-width: min(240px, calc(100vw - 16px)); padding: 10px 12px; border: 1px solid #41464c; border-radius: 8px; background: #202329; color: #f4f4f4; box-shadow: 0 4px 16px #0005; font-size: 12px; line-height: 1.45; pointer-events: none; overflow-wrap: anywhere; }
+.gr-review-skill-popup strong { display: block; margin-bottom: 4px; font-size: 13px; }
+.gr-review-skill-popup small { display: block; margin-top: 6px; color: #b9bec6; font-size: 11px; }
+.gr-review-skill-icon:focus-visible { outline: 2px solid #f4ca42; outline-offset: 2px; }
+.gr-teaching-action { display: block; margin-top: 6px; padding: 4px 8px; border: 1px solid #f29c4566; border-radius: 5px; color: inherit; background: #f29c4514; font: inherit; cursor: pointer; }
