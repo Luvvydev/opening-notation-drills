@@ -1,5 +1,6 @@
 import React, { Component } from 'react';
 import Board from './Board';
+import VisualizationDrill from './VisualizationDrill';
 import Settings from './Settings';
 import TopNav from './TopNav';
 import SEO from './SEO';
@@ -12,8 +13,8 @@ const calcWidth = ({ screenWidth, screenHeight }) => {
   const available = main ? main.clientWidth : (screenWidth || screenHeight);
   // Keep the original compact sizing on mobile and tablets.
   const desktop = (screenWidth || window.innerWidth) > 1100;
-  const height = screenHeight || window.innerHeight;
-  const maxBoard = desktop ? Math.min(height - 145, available - 64) : Math.min(available - 32, 500);
+  const height = window.innerHeight || screenHeight;
+  const maxBoard = desktop ? Math.min(height - 300, available - 64) : Math.min(available - 32, 500);
   return Math.max(8, Math.floor(Math.max(8, maxBoard) / 8) * 8);
 }
 
@@ -24,6 +25,7 @@ class Practice extends Component {
     const settings = this.loadSettings();
     
     this.state = {
+      mode: 'notation',
       orientation: 'white',
       showNotation: false,
       disableSettings: false,
@@ -76,6 +78,18 @@ class Practice extends Component {
         />
         <TopNav active="about" title="Chess Notation Drills" />
         <div className="page-body">
+          <label className="notation-mode">
+            <span>Exercise</span>
+            <select value={this.state.mode} onChange={event => this.setState({ mode: event.target.value, disableSettings: false })}>
+              <option value="notation">Notation Practice</option>
+              <option value="coordinates">Find the Square</option>
+              <option value="colors">Square Colors</option>
+              <option value="knight">Knight Moves</option>
+              <option value="bishop">Bishop Diagonals</option>
+              <option value="rook">Rook Moves</option>
+            </select>
+          </label>
+          {this.state.mode === 'notation' ? (
           <Board
             callbackDisableSettings={this.callbackDisableSettings}
             orientation={this.state.orientation}
@@ -84,10 +98,22 @@ class Practice extends Component {
             timed={false}
             boardTheme={this.state.boardTheme}
           />
+          ) : (
+            <VisualizationDrill
+              key={this.state.mode}
+              mode={this.state.mode}
+              orientation={this.state.orientation}
+              showNotation={this.state.showNotation}
+              calcWidth={calcWidth}
+              boardTheme={this.state.boardTheme}
+            />
+          )}
+
+
 
           <Settings
             callbackSettings={this.callbackSettings}
-            style={{ marginTop: 15 }}
+            style={{ marginTop: 4 }}
             disabled={this.state.disableSettings}
           />
         </div>
