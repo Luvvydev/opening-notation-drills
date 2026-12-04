@@ -33,6 +33,7 @@ import { OPENING_CATALOG } from '../openings/openingCatalog';
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from '../theme/boardThemes';
 import { TRAINING_SCENARIOS, getScenarioReply, getScenarioStartMoves, getRepertoireReply, getAggressiveRepertoireReply, supportsOpeningAttack } from '../data/aggressionTraining';
 import './GameReview.css';
+import { estimateGameRatings } from '../review/gameRating';
 import { buildThreatSession, findMateInOne } from '../review/threatTraining';
 import { getConversionPosition, markWeaknessPractice, saveWeaknessHistory } from '../review/weaknessInsights';
 import { HintPieceMotion, hintArrowMotionStyle } from './HintMotion';
@@ -724,6 +725,15 @@ function parsePgn(rawText, orientationOverride) {
     const comments = new Map(game.get_comments().map(({ fen, comment }) => [fen, comment]));
     readFairPlayClocks(moves, comments, headers.TimeControl, headers).forEach((seconds, index) => {
       moves[index].fairPlaySeconds = seconds;
+      const comment = comments.get(moves[index].afterFen) || '';
+      const clock = /\[%clk\s+(\d+(?::\d{1,2}){0,2}(?:\.\d+)?)\s*\]/i.exec(comment);
+      if (clock) {
+        const parts = clock[1].split(':').map(Number);
+        const remaining = parts.reduce((total, part) => total * 60 + part, 0);
+        if (Number.isFinite(remaining) && parts.slice(1).every(part => part < 60)) {
+          moves[index].reviewClockSeconds = remaining;
+        }
+      }
     });
   }
 
@@ -1787,6 +1797,36 @@ function PlayerAvatar({ name, avatarUrl, className }) {
   );
 }
 
+// Replay recorded clocks only; never run a live timer during review.
+function getReviewClock(gameData, side, ply) {
+  const control = /^(\d+)(?:\+(\d+))?$/.exec(gameData?.headers?.TimeControl || '');
+  let remaining = control && Number(control[1]) > 0 ? Number(control[1]) : null;
+  const increment = control ? Number(control[2] || 0) : 0;
+  const moves = gameData?.moves || [];
+  for (let index = 0; index < Math.min(ply, moves.length); index += 1) {
+    const move = moves[index];
+    if (move.color !== side[0]) continue;
+    if (Number.isFinite(move.reviewClockSeconds)) remaining = move.reviewClockSeconds;
+    else if (remaining !== null && Number.isFinite(move.fairPlaySeconds) && move.fairPlaySeconds >= 0 && move.fairPlaySeconds <= remaining + 0.2) {
+      remaining = Math.max(0, remaining - move.fairPlaySeconds) + increment;
+    } else remaining = null;
+  }
+  if (remaining === null || !Number.isFinite(remaining)) return '--:--';
+  const seconds = Math.ceil(remaining);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function ReviewBoardPlayer({ player, avatarUrl, clock, placement, side }) {
+  return (
+    <div className={`gr-board-player gr-board-player-${placement}`}>
+      <PlayerAvatar name={player.name} avatarUrl={avatarUrl} className="gr-board-player-avatar" />
+      <span className="gr-board-player-name" title={player.name}>{player.name}</span>
+      {Number(player.rating) > 0 && <span className="gr-board-player-elo">({player.rating})</span>}
+      <span className="gr-board-player-clock" aria-label={`${side} remaining time: ${clock === '--:--' ? 'unavailable' : clock}`} title={clock === '--:--' ? 'Clock data unavailable' : 'Remaining time at this move'}>{clock}</span>
+    </div>
+  );
+}
+
 function OverviewAvatar({ name, avatarUrl, searched, won }) {
   return (
     <div className="gr-score-avatar-frame" title={searched ? 'Searched account' : undefined}>
@@ -2393,6 +2433,9 @@ function GameReview({ active = true }) {
   });
   const hasLoadedGame = Boolean(gameData && gameData.moves && gameData.moves.length);
   const hasFullReview = Boolean(gameAnalysis && gameAnalysis.positions && gameAnalysis.positions.length);
+  const gameRatings = useMemo(() => hasFullReview
+    ? estimateGameRatings(gameData?.moves, gameAnalysis.positions, playerSummary)
+    : null, [hasFullReview, gameData, gameAnalysis, playerSummary]);
   const saveStatus = trainingSave && trainingSave.game === gameData ? trainingSave.message : '';
   const saveBusy = Boolean(trainingSave && trainingSave.game === gameData && trainingSave.busy);
   // The existing component uses an explicit lint scope for its subsequent hooks.
@@ -4608,6 +4651,9 @@ function GameReview({ active = true }) {
       : currentPosition
         ? currentPosition.fen
         : 'start';
+  const showBoardPlayers = hasLoadedGame && !isPlayMode && !isPuzzleMode && (sidebarMode === 'overview' || sidebarMode === 'moves');
+  const bottomBoardSide = effectiveBoardOrientation === 'black' ? 'black' : 'white';
+  const topBoardSide = bottomBoardSide === 'white' ? 'black' : 'white';
   const turnLabel = reviewBoardFen.split(' ')[1] === 'b' ? 'Black to move' : 'White to move';
   const animatedHintSquare = isPlayMode ? playHintSquare : animatedPuzzleHintSquare;
   const BoardMotion = isThreatTraining && isPuzzleMode && currentPuzzle ? ThreatPieceMotion : ReviewPieceMotion;
@@ -4649,10 +4695,12 @@ function GameReview({ active = true }) {
 
           <section className="gr-stage-card gr-stage-card-board">
             <div className="gr-stage-board-only">
-              <div className="gr-board-frame" ref={boardFrameRef}>
+              <div className={`gr-board-frame${showBoardPlayers ? ' gr-board-with-players' : ''}`} ref={boardFrameRef}>
                 {!isPlayMode && !isPuzzleMode && hasLoadedGame && <EvaluationBar evaluation={displayedEvaluation} />}
                 {showPlayEvaluation && <LiveEvaluationBar fen={playFen} orientation={playOrientation} paused={playThinking} drawn={playResult === 'Game drawn.'} />}
                 <div className="gr-board-stack hint-motion-board" data-hint-piece={animatedHintSquare} style={{ width: `${boardWidth}px` }}>
+                  {showBoardPlayers && <ReviewBoardPlayer player={playerSummary[topBoardSide]} avatarUrl={playerVisuals[topBoardSide]} clock={getReviewClock(gameData, topBoardSide, currentPly)} placement="top" side={topBoardSide} />}
+                  {showBoardPlayers && <ReviewBoardPlayer player={playerSummary[bottomBoardSide]} avatarUrl={playerVisuals[bottomBoardSide]} clock={getReviewClock(gameData, bottomBoardSide, currentPly)} placement="bottom" side={bottomBoardSide} />}
                   {animatedHintSquare && <HintPieceMotion square={animatedHintSquare} />}
                   <BoardMotion key={isThreatTraining && isPuzzleMode ? currentPuzzle?.id : "review"} gameData={isThreatTraining && isPuzzleMode && currentPuzzle ? (threatReplay || currentPuzzle) : gameData} currentPly={isThreatTraining && isPuzzleMode ? threatReplayPly + (threatAnswer?.showReply ? 2 : threatAnswer ? 1 : 0) : currentPly} finalMove={threatBoardAnswer?.move} fen={reviewBoardFen} orientation={effectiveBoardOrientation} enabled={Boolean(isThreatTraining && isPuzzleMode && currentPuzzle) || (!isPlayMode && !isPuzzleMode && !isReviewVariation)} playBoardRef={isPlayMode && active ? playBoardRef : null} onMoveLanded={active && isThreatTraining && isPuzzleMode ? (move) => playSfx(getReviewMoveSoundKey(move, { orientation: effectiveBoardOrientation })) : undefined}>
                   <Chessboard
@@ -5120,7 +5168,7 @@ function GameReview({ active = true }) {
                               <span>{packBuilding ? 'Building...' : 'Create Mistake Pack'}</span>
                             </button>
                             <button type="button" className="gr-button gr-button-secondary gr-threat-entry" onClick={(event) => handleBuildPersonalPack(event, true)} disabled={!canCreateRecentPack}>Train your weaknesses</button>
-                            {isThreatTraining && threatSession && threatSession.puzzles.length > 0 && <button type="button" className="gr-button" onClick={() => setSidebarMode('puzzles')}>Resume weakness training</button>}
+                            {isThreatTraining && threatSession && threatSession.puzzles.length > 0 && <button type="button" className="gr-button gr-resume-weakness" onClick={() => setSidebarMode('puzzles')}><FontAwesomeIcon icon={faPlay} /><span>Resume weakness training</span></button>}
                             {trainingSource === 'pack' && packPuzzles.length ? (
                               <button type="button" className="gr-button" onClick={() => setSidebarMode('puzzles')} aria-label="Open Mistake Pack">
                                 <FontAwesomeIcon icon={faPlay} />
@@ -5379,6 +5427,27 @@ function GameReview({ active = true }) {
                         );
                       })}
                     </div>
+
+                    {hasFullReview && gameRatings && (
+                      <div className="gr-game-rating" aria-label="Estimated game ratings">
+                        <div className="gr-game-rating-title" tabIndex={0} aria-describedby="gr-game-rating-tooltip">Game Rating
+                          <span id="gr-game-rating-tooltip" className="gr-game-rating-tooltip" role="tooltip">This gives an estimate of a player's rating based on a single game.</span>
+                        </div>
+                        <div className="gr-game-rating-values">
+                          {['white', 'black'].map(side => {
+                            const estimate = gameRatings[side];
+                            const description = estimate
+                              ? `${side}: estimated ${estimate.rating} Elo, ${estimate.meaningfulMoves} meaningful moves${estimate.lowConfidence ? ', low confidence' : ''}`
+                              : `${side}: not enough meaningful moves`;
+                            const won = gameData?.result === (side === 'white' ? '1-0' : '0-1');
+                            return <div key={side} className={`gr-game-rating-player gr-game-rating-${side}${won ? ' is-winner' : ''}`} title={description} aria-label={description}>
+                              <span className="gr-game-rating-number">{estimate ? estimate.rating : '—'}</span>
+                              {estimate?.lowConfidence && <span className="gr-game-rating-confidence">Low confidence</span>}
+                            </div>;
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                   </section>
                 </div>
