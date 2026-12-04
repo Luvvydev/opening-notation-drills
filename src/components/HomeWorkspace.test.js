@@ -98,6 +98,10 @@ test('opening cards reserve space and mount their preview boards near the viewpo
     act(() => showThumbnail([{ isIntersecting: true }]));
     expect(thumbnails[0].querySelector('[data-testid="demo-board"]')).toBeTruthy();
     expect(screen.getAllByTestId('demo-board')).toHaveLength(1);
+    act(() => showThumbnail([{ isIntersecting: false }]));
+    expect(screen.queryAllByTestId('demo-board')).toHaveLength(0);
+    act(() => showThumbnail([{ isIntersecting: true }]));
+    expect(screen.getAllByTestId('demo-board')).toHaveLength(1);
     screen.unmount();
   } finally {
     window.IntersectionObserver = originalObserver;

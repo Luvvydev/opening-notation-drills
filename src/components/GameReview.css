@@ -4795,6 +4795,7 @@
   .gr-practice-active .gr-weakness-actions { grid-column: 1 / -1; order: 10; }
 }
 .gr-sidebar-view-load .gr-pack-actions .gr-threat-entry { flex: 1 1 100%; }
+.gr-sidebar-view-load .gr-pack-actions .gr-button[aria-label="Open Mistake Pack"] { flex: 1 1 100%; min-width: 0; }
 
 /* Keep the rated-game filter as a compact header control, not a full-width field. */
 .gr-page-refresh .gr-sidebar-view-load .gr-pack-builder-head .gr-pack-rating-filter {

@@ -76,3 +76,15 @@ export function disposeReviewWorkerHandle(handle) {
   try { handle.worker.postMessage('quit'); } catch (_) {}
   try { handle.worker.terminate(); } catch (_) {}
 }
+
+// A hidden workspace may release its warmed pool, but never interrupt an
+// existing review, verification pass or worker initialization.
+export function releaseIdleReviewPool(pool) {
+  if (pool.disposed) return true;
+  if (pool.activeRuns || pool.runPromise || (pool.initPromise && !pool.handles.length) ||
+      pool.handles.some((handle) => handle.busy || handle.listener)) return false;
+  pool.handles.forEach(disposeReviewWorkerHandle);
+  pool.handles = [];
+  pool.initPromise = null;
+  return true;
+}

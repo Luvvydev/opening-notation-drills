@@ -15,7 +15,7 @@ import { getActivityDays, markActivityToday, touchActivityToday } from "../utils
 import { X_SVG_DATA_URI, pickRandomLineId, countMovesForSide, countDoneMovesForSide, groupLines, detectCustomInputFormat, parseCustomLineInput, lineToSanText, lineToPgn, encodeSharedCustomLine, decodeSharedCustomLine, getLineStartFen } from "./openingTrainer/otUtils";
 import { getOrderedLineIds } from "../utils/lineIndex";
 import { pickNextPracticeLineId } from "./openingTrainer/practicePicker";
-import { getOpeningPuzzlePack, getOpeningPuzzleTagHints } from "./openingTrainer/openingPuzzleCatalog";
+import { getOpeningPuzzleTagHints } from "./openingTrainer/openingPuzzleTags";
 import { preparePuzzle, moveMatchesUci, getLegalTargets, getSquarePieceColor } from "./openingTrainer/puzzleUtils";
 import { getCoachConfig } from "./openingTrainer/coachConfig";
 
@@ -450,6 +450,7 @@ class OpeningTrainer extends Component {
       feedbackPreviewPosition: "before",
       prestigeJustUnlocked: false,
       puzzlePackSize: 0,
+      puzzleDataState: "",
       puzzleIndex: 0,
       puzzleRawId: "",
       puzzleSource: "",
@@ -618,6 +619,7 @@ this._countedSeenForRun = false;
   };
 
   componentDidMount() {
+    this._puzzleUnmounted = false;
     // keep chessboard width deterministic across renders
     if (typeof window !== "undefined") {
       window.addEventListener("resize", this._handleResize);
@@ -716,6 +718,8 @@ this._countedSeenForRun = false;
   }
 
 componentWillUnmount() {
+    this._puzzleLoadRequest = (this._puzzleLoadRequest || 0) + 1;
+    this._puzzleUnmounted = true;
     this.cancelOpeningMoveMotion();
     this.clearFeedbackPreviewTimers();
 
@@ -3000,7 +3004,7 @@ renderFeedbackPreviewPopover = (expectedSan) => {
 };
 
 getOpeningPuzzles = (openingKey) => {
-  return getOpeningPuzzlePack(openingKey || this.state.openingKey);
+  return this._openingPuzzleCatalog ? this._openingPuzzleCatalog.getOpeningPuzzlePack(openingKey || this.state.openingKey) : [];
 };
 
 getPuzzleProgressStorageKey = (openingKey) => `chessdrills:puzzleProgress:${openingKey || this.state.openingKey}`;
@@ -3058,6 +3062,22 @@ onPuzzleHintOrSolve = () => {
 };
 
 loadPuzzleForOpening = (openingKey, opts) => {
+  if (!this._openingPuzzleCatalog) {
+    const request = this._puzzleLoadRequest = (this._puzzleLoadRequest || 0) + 1;
+    if (this.state.puzzleDataState !== "loading") this.setState({ puzzleDataState: "loading" });
+    import("./openingTrainer/openingPuzzleCatalog").then((catalog) => {
+      if (this._puzzleUnmounted) return;
+      this._openingPuzzleCatalog = catalog;
+      if (request !== this._puzzleLoadRequest || this.state.gameMode !== "puzzles" || this.state.openingKey !== openingKey) return;
+      this.loadPuzzleForOpening(openingKey, opts);
+    }).catch(() => {
+      if (!this._puzzleUnmounted && request === this._puzzleLoadRequest && this.state.gameMode === "puzzles" && this.state.openingKey === openingKey) {
+        this.setState({ puzzleDataState: "error" });
+      }
+    });
+    return;
+  }
+  if (this.state.puzzleDataState) this.setState({ puzzleDataState: "" });
   this.cancelOpeningMoveMotion();
   if (this._autoNextTimer) clearTimeout(this._autoNextTimer);
   if (this._confettiTimer) clearTimeout(this._confettiTimer);
@@ -3511,7 +3531,7 @@ renderPuzzleMode = () => {
               </div>
             </div>
             <div className="ot-puzzle-mobile-count">
-              {hasPack ? `Puzzle ${currentPuzzleNumber} of ${this.state.puzzlePackSize}` : "No pack loaded"}
+              {hasPack ? `Puzzle ${currentPuzzleNumber} of ${this.state.puzzlePackSize}` : this.state.puzzleDataState === "loading" ? "Loading puzzles…" : "No pack loaded"}
             </div>
           </div>
 
@@ -3527,8 +3547,8 @@ renderPuzzleMode = () => {
             </div>
           ) : (
             <div className="ot-puzzle-mobile-statuswrap">
-              <div className="ot-puzzle-empty-title">No local pack available.</div>
-              <div className="ot-puzzle-empty-copy">Generate the pack, then reload this page.</div>
+              <div className="ot-puzzle-empty-title">{this.state.puzzleDataState === "loading" ? "Loading puzzles…" : this.state.puzzleDataState === "error" ? "Could not load puzzles." : "No local pack available."}</div>
+              <div className="ot-puzzle-empty-copy">{this.state.puzzleDataState === "loading" ? "" : this.state.puzzleDataState === "error" ? "Switch modes and try again." : "Generate the pack, then reload this page."}</div>
               {tags && tags.length ? (
                 <div className="ot-puzzle-tags ot-puzzle-tags-compact ot-puzzle-tags-mobile">
                   {tags.slice(0, 3).map((tag) => <span key={tag} className="ot-puzzle-tag">{tag}</span>)}
@@ -3593,7 +3613,7 @@ renderPuzzleMode = () => {
           <div className="ot-puzzle-header-main">
             <div className="ot-puzzle-heading">{openingLabel}</div>
             <div className="ot-puzzle-heading-meta">
-              {hasPack ? `Puzzle ${currentPuzzleNumber} of ${this.state.puzzlePackSize}` : "No pack loaded"}
+              {hasPack ? `Puzzle ${currentPuzzleNumber} of ${this.state.puzzlePackSize}` : this.state.puzzleDataState === "loading" ? "Loading puzzles…" : "No pack loaded"}
             </div>
           </div>
 
@@ -3678,8 +3698,8 @@ renderPuzzleMode = () => {
                   <div className="ot-puzzle-panel-head ot-puzzle-panel-head-minimal">
                     <div className="ot-puzzle-panel-title"><span role="img" aria-label="puzzles">🧩</span> Puzzles <span className="ot-puzzle-panel-inline-opening">{openingLabel}</span></div>
                   </div>
-                  <div className="ot-puzzle-empty-title">No local pack available.</div>
-                  <div className="ot-puzzle-empty-copy">Generate the pack, then reload this page.</div>
+                  <div className="ot-puzzle-empty-title">{this.state.puzzleDataState === "loading" ? "Loading puzzles…" : this.state.puzzleDataState === "error" ? "Could not load puzzles." : "No local pack available."}</div>
+                  <div className="ot-puzzle-empty-copy">{this.state.puzzleDataState === "loading" ? "" : this.state.puzzleDataState === "error" ? "Switch modes and try again." : "Generate the pack, then reload this page."}</div>
                   {tags && tags.length ? (
                     <div className="ot-puzzle-tags ot-puzzle-tags-compact ot-puzzle-tags-minimal">
                       {tags.slice(0, 4).map((tag) => <span key={tag} className="ot-puzzle-tag">{tag}</span>)}

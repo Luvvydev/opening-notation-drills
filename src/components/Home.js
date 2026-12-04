@@ -25,15 +25,13 @@ const OpeningThumbnail = React.memo(function OpeningThumbnail({ opening, boardTh
   const [visible, setVisible] = React.useState(() => typeof window.IntersectionObserver !== "function");
 
   React.useEffect(() => {
-    if (visible) return undefined;
+    if (typeof window.IntersectionObserver !== "function") return undefined;
     const observer = new window.IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      setVisible(true);
+      setVisible(entries.some((entry) => entry.isIntersecting));
     }, { rootMargin: "320px" });
     observer.observe(frame.current);
     return () => observer.disconnect();
-  }, [visible]);
+  }, []);
 
   return <div className="home-opening-thumb" ref={frame} aria-hidden="true">
     {visible && <Chessboard width={160} position={opening.position && opening.position !== "start" ? opening.position : _getPreviewFenForOpening(opening)} orientation={opening.orientation || "white"} showNotation={false} draggable={false} {...(BOARD_THEMES[boardTheme] || BOARD_THEMES[DEFAULT_THEME])} />}

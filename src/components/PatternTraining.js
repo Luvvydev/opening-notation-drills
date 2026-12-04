@@ -6,12 +6,12 @@ import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes"
 import { loadSettings } from "./openingTrainer/otStorage";
 import { preparePuzzle, moveMatchesUci, uciToMove } from "./openingTrainer/puzzleUtils";
 import { createPatternQueue, localTrainingDate, PATTERN_THEMES, patternProgress, savePatternProgress, updatePatternProgress } from "../training/patternProgress";
-import PATTERNS from "../data/patternPuzzles";
+import { PATTERN_LEVEL_THEMES } from "../data/patternPuzzleIndex";
 import { LiveEvaluationBar } from "./EvaluationBar";
 import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
-const LEVELS = Object.keys(PATTERNS).map(Number);
+const LEVELS = Object.keys(PATTERN_LEVEL_THEMES).map(Number);
 const SOURCE_URL = "https://database.lichess.org/#puzzles";
 const GUIDE = (process.env.PUBLIC_URL || "") + "/media/pattern-recognition-guide";
 const GUIDE_VERSION = "?v=5";
@@ -273,6 +273,10 @@ export default function PatternTraining({ uid, membershipLink }) {
   const [flipped, setFlipped] = useState(false);
   const [autoNext, setAutoNext] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [loadingPuzzles, setLoadingPuzzles] = useState(false);
+  const [puzzleLoadError, setPuzzleLoadError] = useState(false);
+  const startPending = useRef(false);
+  const mounted = useRef(true);
   const evalKey = "chessdrills.pattern.eval." + uid;
   const [showEval, setShowEval] = useState(() => {
     if (!canPractice) return false;
@@ -294,10 +298,29 @@ export default function PatternTraining({ uid, membershipLink }) {
   useEffect(() => { if (summary) summaryHeading.current.focus(); }, [summary]);
   useEffect(() => { if (guideOpen && guidePlayer.current) guidePlayer.current.focus(); }, [guideOpen]);
 
-  function start() {
-    if (!canPractice) return;
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  async function start() {
+    if (!canPractice || startPending.current) return;
+    startPending.current = true;
+    setLoadingPuzzles(true);
+    setPuzzleLoadError(false);
+    let patterns;
+    try {
+      patterns = (await import("../data/patternPuzzles")).default;
+    } catch (_) {
+      if (mounted.current) setPuzzleLoadError(true);
+      return;
+    } finally {
+      startPending.current = false;
+      if (mounted.current) setLoadingPuzzles(false);
+    }
+    if (!mounted.current) return;
     const latest = patternProgress(uid, LEVELS[0]);
-    const queue = createPatternQueue(PATTERNS[level], theme, latest.recent);
+    const queue = createPatternQueue(patterns[level], theme, latest.recent);
     if (!queue.length) return;
     ending.current = false;
     actions.current = {};
@@ -357,25 +380,26 @@ export default function PatternTraining({ uid, membershipLink }) {
         <p className="pattern-quick-start">Find the target. Check the reply.</p>
         <form className="pattern-form" onSubmit={(event) => { event.preventDefault(); start(); }}>
           <label>Difficulty
-            <select value={level} disabled={!canPractice} onChange={(event) => {
+            <select value={level} disabled={!canPractice || loadingPuzzles} onChange={(event) => {
               setLevel(Number(event.target.value));
               setTheme("mixed");
             }}>{LEVELS.map((value) => <option key={value} value={value}>{value} to {value + 99}</option>)}</select>
           </label>
           <label>Session length
-            <select value={minutes} disabled={!canPractice} onChange={(event) => setMinutes(Number(event.target.value))}>
+            <select value={minutes} disabled={!canPractice || loadingPuzzles} onChange={(event) => setMinutes(Number(event.target.value))}>
               <option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={20}>20 minutes</option>
             </select>
           </label>
           <label>Tactic
-            <select value={theme} disabled={!canPractice} onChange={(event) => setTheme(event.target.value)}>
-              {Object.entries(PATTERN_THEMES).filter(([key]) => key === "mixed" || PATTERNS[level].some((puzzle) => puzzle[4].includes(key)))
+            <select value={theme} disabled={!canPractice || loadingPuzzles} onChange={(event) => setTheme(event.target.value)}>
+              {Object.entries(PATTERN_THEMES).filter(([key]) => key === "mixed" || (PATTERN_LEVEL_THEMES[level] || []).includes(key))
                 .map(([key, name]) => <option key={key} value={key}>{name}</option>)}
             </select>
           </label>
-          {canPractice ? <button type="submit">Start practice</button> :
+          {canPractice ? <button type="submit" disabled={loadingPuzzles}>Start practice</button> :
             <Link className="training-action" to={membershipLink}>Unlock practice with Premium</Link>}
         </form>
+        {puzzleLoadError && <p role="alert">Could not load puzzles. Try again.</p>}
         <div className="pattern-setup-foot">
           {progress.days > 0 && <span>{practicedToday ? "Practiced today" : `${progress.days} ${progress.days === 1 ? "day" : "days"} practiced`}</span>}
           <a className="training-text-link" href={SOURCE_URL} target="_blank" rel="noopener noreferrer">Lichess puzzle data</a>

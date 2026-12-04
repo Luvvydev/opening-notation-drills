@@ -41,7 +41,7 @@ import { startPieceMotion } from './pieceMotion';
 import { FAIR_PLAY_PROFILE_GAME_LIMIT, createFairPlayBatchAnalyzer, getFairPlayHistory, getFairPlayProfileScreening, getFairPlayReviewHighlights, getFairPlayReviewQueue, readFairPlayClocks, readFairPlayProfileGames, runFairPlayIndicator, saveFairPlayDepthCheck, saveFairPlayEvidence, saveFairPlayProfileGames, verifyFairPlayReviewMoves } from '../review/fairPlayIndicator';
 import EvaluationBar, { LiveEvaluationBar } from './EvaluationBar';
 import { clamp, getPositionLabel, getPositionWinPercentage, getResultProperty, parseEvaluationResults, uciToMoveObject } from '../review/positionEvaluation';
-import { createReviewWorkerHandle, disposeReviewWorkerHandle, LEGACY_ENGINE_PATH, sendCommandsToWorker, WASM_ENGINE_PATH } from '../review/stockfishWorker';
+import { createReviewWorkerHandle, disposeReviewWorkerHandle, releaseIdleReviewPool, LEGACY_ENGINE_PATH, sendCommandsToWorker, WASM_ENGINE_PATH } from '../review/stockfishWorker';
 import { trackEvent, getExperimentVariant } from '../utils/trackEvent';
 import { buildSavedReview, TRAINING_POSITIONS_ADDED, trainingRequest } from '../training/workspace';
 import { isCriticalMove as classifyCriticalMove, getSacrificeCandidate as detectSacrificeCandidate } from '../review/tacticalClassification';
@@ -2426,7 +2426,7 @@ function GameReview({ active = true }) {
   const puzzleConfettiTimerRef = useRef(null);
   const copiedTimerRef = useRef(null);
   const isMountedRef = useRef(true);
-  const poolRef = useRef({ handles: [], initPromise: null, runPromise: null, disposed: false });
+  const poolRef = useRef({ handles: [], initPromise: null, runPromise: null, activeRuns: 0, disposed: false });
 
   const { currentPosition, currentMove, currentClassification, playerSummary, classificationCounts, currentInsight, boardSquareStyles, boardThemeStyles, pieceThemeUrl, playSquareStyles, puzzleSquareStyles } = useReviewBoardState({
     gameData, currentPly, reviewSettings, playLastMove, playDraggedSquare, playSelectedSquare, playLegalTargets, puzzleSelectedSquare, puzzleLegalTargets,
@@ -3092,10 +3092,11 @@ function GameReview({ active = true }) {
     setGameProgress(1);
     setStatusMessage('Analyzing positions with Stockfish. Move review will be ready when analysis finishes.');
 
+    const pool = poolRef.current;
+    pool.activeRuns += 1;
     try {
       const positions = gameData.positions;
       const evaluatedPositions = new Array(positions.length);
-      const pool = poolRef.current;
       const isCurrent = () => requestId === runRequestRef.current;
       let handles = null;
       let completed = 0;
@@ -3264,6 +3265,8 @@ function GameReview({ active = true }) {
       trackEvent('review_failed', { reason: 'engine_failure' }, null, { persist: false });
       setEngineError('Full game analysis failed.');
       setStatusMessage('Full game analysis failed.');
+    } finally {
+      pool.activeRuns -= 1;
     }
   }, [authorizeReview, currentPly, depth, ensureWorkerPool, evaluateFen, gameData, multiPv, stopPoolSearches]);
 
@@ -4486,6 +4489,18 @@ function GameReview({ active = true }) {
     }, 250);
     return () => window.clearTimeout(timerId);
   }, [active, ensureWorkerPool, isPlayMode]);
+
+  // Preserve all review data and ongoing searches when navigating away.
+  // Release only the idle warm-up pool after a short navigation grace period.
+  useEffect(() => {
+    if (active) return undefined;
+    let timerId;
+    const release = () => {
+      if (!releaseIdleReviewPool(poolRef.current)) timerId = window.setTimeout(release, 2000);
+    };
+    timerId = window.setTimeout(release, 2000);
+    return () => window.clearTimeout(timerId);
+  }, [active]);
 
   useEffect(() => {
     const node = boardFrameRef.current;

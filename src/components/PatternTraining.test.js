@@ -8,6 +8,7 @@ jest.mock("chessboardjsx", () => (props) => { mockBoard = props; return <div>Pat
 jest.mock("./EvaluationBar", () => ({
   LiveEvaluationBar: ({ orientation }) => <div role="progressbar" aria-label="White position evaluation" data-orientation={orientation} />
 }));
+jest.mock("../data/patternPuzzleIndex", () => ({ PATTERN_LEVEL_THEMES: { 500: ["fork"] } }));
 jest.mock("../data/patternPuzzles", () => ({
   500: [["fixture", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "e2e4 e7e5 g1f3 b8c6", 530, ["fork"]]]
 }));
@@ -21,7 +22,7 @@ afterEach(() => jest.restoreAllMocks());
 
 test("a live pattern session applies the setup and opponent moves, saves clean accuracy, and flips the view", async () => {
   const view = render(<MemoryRouter><PatternTraining uid="player" /></MemoryRouter>);
-  fireEvent.click(view.getByRole("button", { name: "Start practice" }));
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start practice" })); });
   expect(view.getByText("Black to move")).toBeTruthy();
   expect(mockBoard.position.split(" ")[1]).toBe("b");
   expect(mockBoard.orientation).toBe("black");
@@ -45,7 +46,7 @@ test("a live pattern session applies the setup and opponent moves, saves clean a
 
 test("a reveal stays assisted even when the player finishes on a replay", async () => {
   const view = render(<MemoryRouter><PatternTraining uid="player" /></MemoryRouter>);
-  fireEvent.click(view.getByRole("button", { name: "Start practice" }));
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start practice" })); });
   fireEvent.click(view.getByRole("button", { name: "Hint" }));
   expect(Object.keys(mockBoard.squareStyles)).toEqual(["e7"]);
   fireEvent.click(view.getByRole("button", { name: "Show answer" }));
@@ -57,9 +58,9 @@ test("a reveal stays assisted even when the player finishes on a replay", async 
   expect(view.getByText("0 of 1 solved on the first try without a hint")).toBeTruthy();
 });
 
-test("Stockfish is optional, left of the board, and remembers the choice", () => {
+test("Stockfish is optional, left of the board, and remembers the choice", async () => {
   const view = render(<MemoryRouter><PatternTraining uid="player" /></MemoryRouter>);
-  fireEvent.click(view.getByRole("button", { name: "Start practice" }));
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start practice" })); });
   const toggle = view.getByRole("button", { name: "Stockfish bar" });
   expect(view.queryByRole("progressbar", { name: "White position evaluation" })).toBeNull();
   fireEvent.click(toggle);
@@ -69,7 +70,7 @@ test("Stockfish is optional, left of the board, and remembers the choice", () =>
   fireEvent.click(view.getByRole("button", { name: "Flip board" }));
   expect(rail.getAttribute("data-orientation")).toBe("white");
   fireEvent.click(view.getByRole("button", { name: "Finish session" }));
-  fireEvent.click(view.getByRole("button", { name: "Start practice" }));
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start practice" })); });
   expect(view.getByRole("button", { name: "Stockfish bar" }).getAttribute("aria-pressed")).toBe("true");
 });
 
