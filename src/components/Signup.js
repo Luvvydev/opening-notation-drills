@@ -207,7 +207,6 @@ export default function Signup(props) {
             Already have an account? <Link to="/login">Sign in</Link>
           </div>
         </div>
-        {/* Keep the old overview media unmounted until its narration matches free access. */}
         <section className="signup-intro" aria-labelledby="signup-free-heading">
           <p className="signup-intro-eyebrow">OPENINGS AND YOUR OWN GAMES</p>
           <h2 id="signup-free-heading">Learn the moves.<br /><span>Practice what you miss.</span></h2>
@@ -221,82 +220,5 @@ export default function Signup(props) {
         </section>
       </main>
     </div>
-  );
-}
-
-// eslint-disable-next-line no-unused-vars
-function SignupIntro({ source }) {
-  const [watching, setWatching] = useState(false);
-  const [videoError, setVideoError] = useState(false);
-  const videoRef = useRef(null);
-  const trackedStart = useRef(false);
-  const trackedEnd = useRef(false);
-  const mediaBase = `${process.env.PUBLIC_URL || ""}/media/chessdrills-intro`;
-
-  useEffect(() => {
-    if (!watching || !videoRef.current) return;
-    videoRef.current.focus();
-    const playback = videoRef.current.play();
-    if (playback && playback.catch) playback.catch(() => {});
-  }, [watching]);
-
-  const onPlay = () => {
-    if (trackedStart.current) return;
-    trackedStart.current = true;
-    trackEvent("signup_video_start", { source }, null, { persist: false });
-  };
-
-  const onEnded = () => {
-    if (trackedEnd.current) return;
-    trackedEnd.current = true;
-    trackEvent("signup_video_complete", { source }, null, { persist: false });
-  };
-
-  return (
-    <section className="signup-intro" aria-labelledby="signup-intro-title">
-      <p className="signup-intro-eyebrow">YOUR GAME. YOUR NEXT MOVE.</p>
-      <h2 id="signup-intro-title">Stop missing the moves <span>that win games.</span></h2>
-      <p className="signup-intro-description">See how the mistakes from your own games become your next practice session.</p>
-
-      <div className="signup-video-frame">
-        {watching ? (
-          <video
-            ref={videoRef}
-            className="signup-video"
-            aria-label="How ChessDrills works"
-            controls
-            playsInline
-            preload="metadata"
-            poster={`${mediaBase}.jpg`}
-            src={`${mediaBase}.mp4`}
-            tabIndex={0}
-            onPlay={onPlay}
-            onEnded={onEnded}
-            onError={() => setVideoError(true)}
-          >
-            <track kind="captions" src={`${mediaBase}.vtt`} srcLang="en" label="English" />
-            <a href={`${mediaBase}.mp4`}>Watch the ChessDrills introduction</a>
-          </video>
-        ) : (
-          <button
-            className="signup-video-poster"
-            type="button"
-            onClick={() => setWatching(true)}
-            aria-label="Watch how ChessDrills works, 3 minutes 58 seconds"
-          >
-            <img src={`${mediaBase}.jpg`} alt="You missed this: a highlighted queen on a chessboard" width="1280" height="720" />
-            <span className="signup-video-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></span>
-            <span className="signup-video-label">Watch the training overview <span>3:58</span></span>
-          </button>
-        )}
-      </div>
-      {videoError && <p className="signup-video-error" role="status">The video could not load. <a href={`${mediaBase}.mp4`}>Open the video</a>, or continue with your account.</p>}
-
-      <ol className="signup-training-flow" aria-label="Your training routine">
-        <li><span>01</span><div><strong>Review your game</strong><p>Find the moves you missed.</p></div></li>
-        <li><span>02</span><div><strong>Practice your mistakes</strong><p>Play those positions yourself.</p></div></li>
-        <li><span>03</span><div><strong>Train your openings</strong><p>Recall the moves on the board.</p></div></li>
-      </ol>
-    </section>
   );
 }
