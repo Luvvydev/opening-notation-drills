@@ -14,7 +14,7 @@ const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const LEVELS = Object.keys(PATTERN_LEVEL_THEMES).map(Number);
 const SOURCE_URL = "https://database.lichess.org/#puzzles";
 const GUIDE = (process.env.PUBLIC_URL || "") + "/media/pattern-recognition-guide";
-const GUIDE_VERSION = "?v=5";
+const GUIDE_VERSION = "?v=6";
 const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal" };
 
 function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish }) {
@@ -412,11 +412,10 @@ export default function PatternTraining({ uid, membershipLink }) {
       <div className="pattern-guide">
         {guideOpen ? <video ref={guidePlayer} className="pattern-guide-video" tabIndex={0} controls autoPlay playsInline preload="metadata" poster={GUIDE + ".jpg" + GUIDE_VERSION} aria-label="How to train pattern recognition">
           <source src={GUIDE + ".mp4" + GUIDE_VERSION} type="video/mp4" />
-          <track src={GUIDE + ".vtt" + GUIDE_VERSION} kind="captions" label="English" srcLang="en" default />
           <a href={GUIDE + ".mp4" + GUIDE_VERSION}>Download the guide</a>
         </video> : <button className="pattern-guide-cover" type="button" onClick={() => setGuideOpen(true)}>
           <img src={GUIDE + ".jpg" + GUIDE_VERSION} alt="" />
-          <span className="pattern-guide-label"><span aria-hidden="true">▶︎</span> Why train this? <small>2 min 29 sec</small></span>
+          <span className="pattern-guide-label"><span aria-hidden="true">▶︎</span> Why train this? <small>2 min 7 sec</small></span>
         </button>}
       </div>
     </section>
