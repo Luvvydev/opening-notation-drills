@@ -2286,7 +2286,7 @@ function GameReview({ active = true }) {
   const [trainingSave, setTrainingSave] = useState(null);
   const saveRequestsRef = useRef(new WeakSet());
   const autoSaveAttemptedRef = useRef(null);
-  const [offerDismissed, setOfferDismissed] = useState(false);
+  const [offerDismissed, setOfferDismissed] = useState(true);
   const offerVariant = getExperimentVariant("review_pack_offer_v1");
   const authorizeReview = useCallback(async (parsed, action = 'review') => {
     // Free analysis and current-game puzzles do not depend on Firebase.
@@ -2391,7 +2391,7 @@ function GameReview({ active = true }) {
   const [explanationStep, setExplanationStep] = useState(0);
   const explanationRequestRef = useRef(0);
   const [puzzleHintOpen, setPuzzleHintOpen] = useState(false);
-  const [puzzleAutoNext, setPuzzleAutoNext] = useState(false);
+  const [puzzleAutoNext, setPuzzleAutoNext] = useState(true);
   const [puzzleShowSolution, setPuzzleShowSolution] = useState(false);
   const [puzzleSelectedSquare, setPuzzleSelectedSquare] = useState(null);
   const [puzzleLegalTargets, setPuzzleLegalTargets] = useState([]);
@@ -5328,8 +5328,15 @@ function GameReview({ active = true }) {
                   {(conversionPosition || (isThreatTraining && packPuzzles.length > 0)) && (
                     <div className="gr-inline-actions gr-weakness-actions">
                       {conversionPosition && (
-                        <button type="button" className="gr-button gr-button-secondary" disabled={puzzleControlsBusy} onClick={() => startConversion(conversionPosition)}
-                          title="Replay this position from before your mistake. Play your side against Stockfish and try to finish the win.">Convert a winning position</button>
+                        <button
+                          type="button"
+                          className="gr-button gr-button-secondary gr-conversion-btn"
+                          disabled={puzzleControlsBusy}
+                          onClick={() => startConversion(conversionPosition)}
+                          title="Play this position against Stockfish and see if you can finish the win."
+                        >
+                          Convert a winning position
+                        </button>
                       )}
                       {isThreatTraining && packPuzzles.length > 0 && <button type="button" className="gr-button gr-button-secondary" onClick={() => { setPuzzleIndex(0); setTrainingSource('pack'); }}>Back to Mistake Pack</button>}
                     </div>

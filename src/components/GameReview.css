@@ -4770,6 +4770,7 @@
 
 .gr-pack-builder-head:has(.gr-pack-rating-filter) { flex-direction: row; align-items: center; gap: 6px; }
 
+.gr-page-refresh .gr-conversion-btn { width: 100%; min-height: 36px; justify-content: center; text-align: center; line-height: 1.25; }
 .gr-page-refresh .gr-puzzle-auto-next { width: 100%; min-height: 36px; }
 .gr-page-refresh .gr-puzzle-auto-next[aria-pressed="true"] { border-color: #f4ca42; color: #f4ca42; }
 @media (max-width: 1100px) {

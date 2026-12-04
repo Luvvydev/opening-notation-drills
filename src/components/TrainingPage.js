@@ -294,7 +294,7 @@ function DailyPractice({ uid }) {
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
   const [index, setIndex] = useState(0);
-  const [autoNext, setAutoNext] = useState(false);
+  const [autoNext, setAutoNext] = useState(true);
   const [results, setResults] = useState({});
   const [settings, setSettings] = useState(() => loadSettings(DEFAULT_THEME));
   const sounds = useRef({});

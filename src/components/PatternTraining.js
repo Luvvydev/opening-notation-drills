@@ -271,7 +271,7 @@ export default function PatternTraining({ uid, membershipLink }) {
   const [summary, setSummary] = useState(null);
   const [remaining, setRemaining] = useState(0);
   const [flipped, setFlipped] = useState(false);
-  const [autoNext, setAutoNext] = useState(false);
+  const [autoNext, setAutoNext] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
   const evalKey = "chessdrills.pattern.eval." + uid;
   const [showEval, setShowEval] = useState(() => {
