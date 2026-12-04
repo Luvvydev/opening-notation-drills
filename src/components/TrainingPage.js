@@ -14,9 +14,6 @@ import "./TrainingPage.css";
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const PatternTraining = lazy(() => import("./PatternTraining"));
-// The position after the setup move in Lichess puzzle 030iQ.
-const SAMPLE_FORK_FEN = "4r3/ppp4k/8/8/4p1NP/8/P1P3PK/8 w - - 0 46";
-const SAMPLE_FORK_MOVE = { from: "g4", to: "f6" };
 const PATTERN_INTRO = "One game might give you one shot at spotting a fork. Ten minutes of easy puzzles can give you a dozen.";
 const TRAINING_MEMBERSHIP_LINK = { pathname: "/about", state: { from: "/training" } };
 
@@ -260,6 +257,7 @@ function TrainingHistory({ uid }) {
   const [reviews, setReviews] = useState(null);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(6);
   useEffect(() => {
     if (!requested) return undefined;
     let cancelled = false;
@@ -273,18 +271,26 @@ function TrainingHistory({ uid }) {
     setOpen(event.currentTarget.open);
     if (event.currentTarget.open) setRequested(true);
   }}>
-    <summary>Review history</summary>
+    <summary><span className="training-history-label"><WorkspaceIcon name="review" />Review history &amp; weaknesses</span><span className="training-history-chevron" aria-hidden="true" /></summary>
     {open && (error ? <p role="alert">Could not load history. <button onClick={() => setReload((value) => value + 1)}>Retry</button></p>
       : !reviews ? <p role="status">Loading history…</p>
       : !reviews.length ? <p>No saved reviews yet.</p>
       : <div className="training-history-grid">
-        <ul className="training-review-list" aria-label="Saved reviews">{reviews.slice(0, 30).map((review) => <li key={review.id}>
-          <WorkspaceIcon name="review" /><span><strong>{review.label}</strong><small>{new Date(review.analyzedAtMs).toLocaleDateString()} · {review.puzzleCount} positions found</small></span>
-        </li>)}</ul>
-        {themes.length > 0 && <section className="training-section">
-          <h2>Recurring themes</h2>
-          <ul className="training-theme-list">{themes.map(([theme, count]) => <li key={theme}><span>{theme}</span><span>{count} {count === 1 ? "game" : "games"}</span></li>)}</ul>
-        </section>}
+        <section className="training-history-panel">
+          <div className="training-history-panel-heading"><h2>Recent reviews</h2><span>{Math.min(visibleCount, reviews.length)} of {Math.min(30, reviews.length)}</span></div>
+          <ul className="training-review-list" aria-label="Saved reviews">{reviews.slice(0, visibleCount).map((review) => <li key={review.id}>
+            <WorkspaceIcon name="review" /><span className="training-review-copy"><strong>{review.label}</strong><small>{new Date(review.analyzedAtMs).toLocaleDateString()}</small></span>
+            <span className="training-review-count">{review.puzzleCount} {review.puzzleCount === 1 ? "position" : "positions"}</span>
+          </li>)}</ul>
+          {reviews.length > 6 && <button type="button" className="training-action-secondary training-history-more" onClick={() => setVisibleCount((count) => count >= Math.min(30, reviews.length) ? 6 : Math.min(30, count + 6))}>{visibleCount >= Math.min(30, reviews.length) ? "Show less" : "Show more reviews"}</button>}
+        </section>
+        <section className="training-history-panel">
+          <div className="training-history-panel-heading"><h2>Recurring weaknesses</h2></div>
+          <p className="training-history-scope">Across {reviews.length} saved {reviews.length === 1 ? "review" : "reviews"}. Older reviews may lack specific weakness labels.</p>
+          <ul className="training-theme-list">{themes.map(([theme, count]) => <li key={theme}><div className="training-theme-heading"><span>{theme}</span><span>{count} {count === 1 ? "game" : "games"}</span></div><div className="training-theme-track" aria-hidden="true"><span style={{ width: `${100 * count / reviews.length}%` }} /></div></li>)}</ul>
+          {!themes.length && <p className="training-history-scope">No specific weaknesses recorded yet. Review more games to build your history.</p>}
+          <Link className="training-action training-action-secondary training-weakness-link" to="/my-games">Train your weaknesses <WorkspaceIcon name="arrow" /></Link>
+        </section>
       </div>)}
   </details>;
 }
@@ -400,102 +406,6 @@ function TrainingPlaceholder() {
   </div>;
 }
 
-function TrainingSample({ signedIn }) {
-  const frame = useRef(null);
-  const prompt = useRef(null);
-  const [width, setWidth] = useState(0);
-  const [active, setActive] = useState(false);
-  const [selected, setSelected] = useState(null);
-  const [result, setResult] = useState(null);
-  const [feedback, setFeedback] = useState("");
-  const [fen, setFen] = useState(SAMPLE_FORK_FEN);
-  const game = useMemo(() => new Chess(fen), [fen]);
-  const canPlay = active && !result;
-
-  useLayoutEffect(() => {
-    const measure = () => setWidth(Math.floor(frame.current.clientWidth / 8) * 8 || 240);
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    if (observer) observer.observe(frame.current);
-    window.addEventListener("resize", measure);
-    return () => {
-      if (observer) observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, []);
-  useEffect(() => {
-    if (active) prompt.current.focus({ preventScroll: true });
-  }, [active]);
-
-  function solve(outcome) {
-    const position = new Chess(SAMPLE_FORK_FEN);
-    position.move(SAMPLE_FORK_MOVE);
-    setFen(position.fen());
-    setSelected(null);
-    setFeedback("");
-    setResult(outcome);
-  }
-
-  function play(from, to) {
-    if (!canPlay || !to || from === to) return;
-    if (from === SAMPLE_FORK_MOVE.from && to === SAMPLE_FORK_MOVE.to) {
-      solve("correct");
-      return;
-    }
-    setSelected(null);
-    setFeedback("Try again. Look for a knight check.");
-  }
-
-  const squares = {};
-  if (selected) {
-    squares[selected] = { backgroundColor: "rgba(244,197,66,.55)" };
-    game.moves({ square: selected, verbose: true }).forEach(({ to }) => {
-      squares[to] = { boxShadow: "inset 0 0 0 3px rgba(244,197,66,.65)" };
-    });
-  }
-  if (result) {
-    squares[SAMPLE_FORK_MOVE.from] = { backgroundColor: "rgba(244,197,66,.35)" };
-    squares[SAMPLE_FORK_MOVE.to] = { backgroundColor: "rgba(244,197,66,.55)" };
-  }
-
-  return <section className="training-track training-track-patterns">
-    <div className="training-track-copy">
-      <h2>Pattern recognition</h2>
-      <p>{PATTERN_INTRO}</p>
-      {active && <div className="training-sample-instructions" role="status" ref={prompt} tabIndex={-1}>
-        {result ? <p><strong>{result === "correct" ? "Correct." : "Nf6+."}</strong> The knight checks the king and attacks the rook on e8.</p> :
-          <p><strong>White to move.</strong> {feedback || "Fork the king and rook."}</p>}
-      </div>}
-      <div className="training-preview-actions">
-        {(signedIn || result) && <Link className="training-action" to={TRAINING_MEMBERSHIP_LINK}>
-          {signedIn ? "Unlock Daily Training" : "See Premium plans"} <WorkspaceIcon name="arrow" />
-        </Link>}
-        {!active && <button className={"training-action" + (signedIn ? " training-action-secondary" : "")} type="button" aria-controls="training-sample-board" onClick={() => setActive(true)}>
-          Try a puzzle <WorkspaceIcon name="arrow" />
-        </button>}
-        <Link className="training-action training-action-secondary" to="/training?mode=patterns">Watch the guide</Link>
-        {canPlay && <button className="training-action training-action-secondary" type="button" onClick={() => solve("revealed")}>Show answer</button>}
-      </div>
-    </div>
-    <div className="training-track-preview training-sample-preview" role="group" aria-label="Sample chess position" id="training-sample-board">
-      <div className="training-sample-frame" ref={frame}>
-        {width > 0 && <Chessboard width={width} position={fen} orientation="white" {...BOARD_THEMES[DEFAULT_THEME]}
-          transitionDuration={130} squareStyles={squares} draggable={canPlay}
-          allowDrag={({ piece }) => canPlay && piece.startsWith("w")}
-          onDrop={({ sourceSquare, targetSquare }) => play(sourceSquare, targetSquare)}
-          onSquareClick={(square) => {
-            if (!canPlay) return;
-            const piece = game.get(square);
-            if (square === selected) setSelected(null);
-            else if (piece && piece.color === "w") setSelected(square);
-            else if (selected) play(selected, square);
-          }}
-          onSquareRightClick={() => setSelected(null)} />}
-      </div>
-    </div>
-  </section>;
-}
-
 function TrainingHub({ preview = false, signedIn = false }) {
   const media = (process.env.PUBLIC_URL || "") + "/media/";
   return <>
@@ -503,13 +413,13 @@ function TrainingHub({ preview = false, signedIn = false }) {
       <h1>Daily training</h1>
     </header>
     <div className="training-track-grid">
-      {preview ? <TrainingSample signedIn={signedIn} /> : <section className="training-track training-track-patterns">
+      <section className="training-track training-track-patterns">
         <div className="training-track-copy">
           <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
           <h2>Pattern recognition</h2>
           <p>{PATTERN_INTRO}</p>
           <details className="training-track-explainer">
-            <summary>Why easy puzzles work</summary>
+            <summary>The secret to improvement</summary>
             <div>
               <p><strong>The secret to getting better faster? Go below your usual puzzle rating.</strong></p>
               <p>This is the actual secret. That's why I gated it behind Premium.</p>
@@ -517,15 +427,18 @@ function TrainingHub({ preview = false, signedIn = false }) {
               <p>Do that every day and you'll start seeing the fork before your opponent plays it. Then you start noticing pins and hanging pieces you used to play right past. <strong>That's what getting better at chess actually looks like.</strong></p>
             </div>
           </details>
-          <Link className="training-action" to="/training?mode=patterns">Start pattern recognition <WorkspaceIcon name="arrow" /></Link>
+          {preview ? <div className="training-preview-actions">
+            <Link className="training-action" to={TRAINING_MEMBERSHIP_LINK}>{signedIn ? "Unlock Daily Training" : "See Premium plans"} <WorkspaceIcon name="arrow" /></Link>
+            <Link className="training-action training-action-secondary" to="/training?mode=patterns">Watch the guide</Link>
+          </div> : <Link className="training-action" to="/training?mode=patterns">Start pattern recognition <WorkspaceIcon name="arrow" /></Link>}
         </div>
         <div className="training-track-preview" aria-hidden="true">
           <img src={media + "training-pattern-preview.webp"} alt="" width="384" height="384" />
         </div>
-      </section>}
+      </section>
       <section className="training-track training-track-mistakes">
         <div className="training-track-copy">
-          {!preview && <span className="training-panel-icon"><WorkspaceIcon name="review" /></span>}
+          <span className="training-panel-icon"><WorkspaceIcon name="review" /></span>
           <h2>Practice my mistakes</h2>
           <p>{preview ? "Replay the moves you missed. Premium saves key positions from Game Review and brings them back when they're due." : "Get another shot at the moves you missed in your own games."}</p>
           {preview ? <Link className="training-action training-action-secondary" to="/my-games">Review a game free <WorkspaceIcon name="arrow" /></Link> :
@@ -562,7 +475,7 @@ export default function TrainingPage() {
       {mode !== "patterns" && <TrainingHistory key={"history-" + user.uid} uid={user.uid} />}
     </div>;
   }
-  return <div className="training-page training-page-hub training-page-preview">
+  return <div className="training-page training-page-hub">
     <TrainingHub preview signedIn={Boolean(user)} />
     {user && <TrainingHistory key={"history-" + user.uid} uid={user.uid} />}
   </div>;

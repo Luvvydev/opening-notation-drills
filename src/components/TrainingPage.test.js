@@ -44,19 +44,9 @@ test("guests see the paid offer while review stays available without signup", ()
   expect(screen.getByRole("heading", { name: "Practice my mistakes" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Watch the guide" }).getAttribute("href")).toBe("/training?mode=patterns");
   expect(screen.getByRole("link", { name: "Review a game free" }).getAttribute("href")).toBe("/my-games");
-  expect(mockBoard.draggable).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Try a puzzle" }));
-  expect(mockBoard.draggable).toBe(true);
-  expect(screen.queryByRole("link", { name: "See Premium plans" })).toBeNull();
-  const original = mockBoard.position;
-  act(() => mockBoard.onDrop({ sourceSquare: "g4", targetSquare: "e3" }));
-  expect(screen.getByText(/Try again/)).toBeTruthy();
-  expect(mockBoard.position).toBe(original);
-  act(() => mockBoard.onDrop({ sourceSquare: "g4", targetSquare: "f6" }));
-  expect(screen.getByText("Correct.")).toBeTruthy();
-  expect(mockBoard.position).not.toBe(original);
-  expect(mockBoard.draggable).toBe(false);
+  expect(screen.queryByRole("button", { name: "Try a puzzle" })).toBeNull();
   expect(screen.getByRole("link", { name: "See Premium plans" }).getAttribute("href")).toBe("/about");
+  expect(screen.container.querySelector('.training-track-patterns img').getAttribute('src')).toContain('training-pattern-preview.webp');
   expect(loadDueTraining).not.toHaveBeenCalled();
   expect(loadTrainingHistory).not.toHaveBeenCalled();
   expect(trainingRequest).not.toHaveBeenCalled();
@@ -91,11 +81,9 @@ test("expired accounts retain history without enabling saved puzzle writes", asy
   useAuth.mockReturnValue({ user: { uid: "expired" }, userDoc: {}, membershipActive: false });
   const screen = render(<MemoryRouter initialEntries={["/training?mode=mistakes"]}><TrainingPage /></MemoryRouter>);
   expect(screen.getByRole("link", { name: "Unlock Daily Training" }).getAttribute("href")).toBe("/about");
-  fireEvent.click(screen.getByRole("button", { name: "Try a puzzle" }));
-  fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
-  expect(screen.getByText("Nf6+.")).toBeTruthy();
-  expect(mockBoard.draggable).toBe(false);
-  const history = screen.getByText("Review history").parentElement;
+  expect(screen.queryByRole("button", { name: "Try a puzzle" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show answer" })).toBeNull();
+  const history = screen.getByText("Review history & weaknesses").closest("details");
   expect(loadTrainingHistory).not.toHaveBeenCalled();
   history.open = true;
   fireEvent(history, new Event("toggle"));
@@ -111,8 +99,8 @@ test("new members see one useful starter panel instead of empty statistics and h
   const screen = render(<MemoryRouter initialEntries={["/training?mode=mistakes"]}><TrainingPage /></MemoryRouter>);
   await waitForElement(() => screen.getByRole("heading", { name: "No puzzles due" }));
   expect(screen.queryByLabelText("Training progress")).toBeNull();
-  expect(screen.queryByRole("heading", { name: "Recurring themes" })).toBeNull();
-  expect(screen.queryByRole("heading", { name: "Review history" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Recurring weaknesses" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Review history & weaknesses" })).toBeNull();
   expect(screen.queryByText(/Stored limits:/)).toBeNull();
   expect(screen.getAllByRole("link", { name: /Review a game/ }).length).toBeGreaterThan(0);
 });
@@ -376,4 +364,23 @@ test("Premium Daily Training opens with both tracks before loading saved positio
   expect(screen.getByRole("link", { name: /Start pattern recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
   expect(screen.getByRole("link", { name: /Practice my mistakes/ }).getAttribute("href")).toBe("/training?mode=mistakes");
   expect(loadDueTraining).not.toHaveBeenCalled();
+});
+
+
+test("review history starts with six rows and expands without changing recurring theme counts", async () => {
+  loadTrainingHistory.mockResolvedValue(Array.from({ length: 8 }, (_, i) => ({
+    id: String(i), label: `Review ${i + 1}`, analyzedAtMs: 1, puzzleCount: 2, themes: ["Missed capture"]
+  })));
+  const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
+  const history = screen.getByText("Review history & weaknesses").closest("details");
+  expect(loadTrainingHistory).not.toHaveBeenCalled();
+  history.open = true;
+  fireEvent(history, new Event("toggle"));
+  await waitForElement(() => screen.getByText("6 of 8"));
+  expect(screen.getByLabelText("Saved reviews").children.length).toBe(6);
+  expect(screen.getByText("8 games")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
+  expect(screen.getByLabelText("Saved reviews").children.length).toBe(8);
+  fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+  expect(screen.getByLabelText("Saved reviews").children.length).toBe(6);
 });

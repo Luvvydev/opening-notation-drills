@@ -158,7 +158,7 @@ const DEFAULT_PLAY_TIME = 500;
 const BOARD_TRANSITION_MS = 125;
 const SCRIPTED_PLAY_REPLY_DELAY_MS = 70;
 const PLAY_EVALUATION_KEY = 'chessdrills_play_evaluation_bar';
-const DEFAULT_PACK_BATCH = 10;
+const DEFAULT_PACK_BATCH = 30;
 const PACK_BATCH_OPTIONS = [10, 20, 30, 50, 75, 100];
 const RECENT_PACK_GAME_LIMIT = PACK_BATCH_OPTIONS[PACK_BATCH_OPTIONS.length - 1];
 const THREAT_REPLAY_DELAY_MS = 560;
@@ -1193,7 +1193,7 @@ function matchesPackFilters(game, username, sideFilter, speedFilter, ratingFilte
 }
 
 function getPackThemeLabel(puzzle) {
-  if (!puzzle) return 'Missed stronger move';
+  if (!puzzle) return 'Other mistakes';
 
   const bestSan = String(puzzle.bestSan || '');
   const playedSan = String(puzzle.playedSan || '');
@@ -1206,7 +1206,7 @@ function getPackThemeLabel(puzzle) {
   if (/^[NBRQ]/.test(bestSan) && /^[a-h]/.test(playedSan)) return 'Slow pawn move';
   if (playedSan.indexOf('x') !== -1 && bestSan.indexOf('x') === -1) return 'Bad recapture';
   if (puzzle.classification === 'blunder') return 'Big tactical miss';
-  return 'Missed stronger move';
+  return 'Other mistakes';
 }
 
 function getPackPuzzleSignature(puzzle) {
@@ -1337,7 +1337,7 @@ function buildPersonalPack(analyzedGames) {
 
   const deduped = Array.from(strongestBySignature.values());
   const themeCounts = deduped.reduce((acc, puzzle) => {
-    const key = puzzle.themeLabel || 'Missed stronger move';
+    const key = puzzle.themeLabel || 'Other mistakes';
     acc[key] = (acc[key] || 0) + 1;
     return acc;
   }, {});

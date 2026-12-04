@@ -46,3 +46,17 @@ test.each([
     [["dueAtMs"], 5], [["dueAtMs", "desc"], 5]
   ]);
 });
+
+
+test("saved reviews use the same hanging-piece detector as Weakness Training", () => {
+  const move = { ply: 1, color: "w", uci: "b1c3", classification: "blunder",
+    beforeFen: "r3k3/8/8/8/8/8/8/RN2K3 w - - 0 1",
+    evaluationBefore: { lines: [{ cp: 0 }] },
+    evaluationAfter: { lines: [{ cp: -400, firstMove: "a8a1" }] } };
+  const puzzle = { ply: 1, beforeFen: move.beforeFen, bestMove: "a1a8", classification: "blunder" };
+  expect(buildSavedReview({ moves: [move] }, [puzzle], 12, 3).items[0].theme).toBe("Hanging pieces");
+});
+
+test("generic mistakes do not appear as recurring weaknesses", () => {
+  expect(summarizeTraining([{ themes: ["Missed stronger move", "Forcing move", "Other mistakes", "Hanging pieces", "Hanging pieces"] }], []).themes).toEqual([["Hanging pieces", 1]]);
+});

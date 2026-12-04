@@ -149,6 +149,21 @@ function missedReplay(move, previous) {
   } catch (_) { return null; }
 }
 
+// Shared classification for Weakness Training and saved review themes.
+export function detectTrainingThreat(move) {
+  if (!move || !move.beforeFen || !move.uci) return { material: null, threat: null };
+  const material = findMaterialThreat(move);
+  return { material, threat: material || findMissedExercise(move) || findExpandedExercise(move) };
+}
+
+export function getTrainingWeaknessLabel(threat) {
+  if (!threat) return null;
+  if (threat.kind === 'opponent') return threat.motif === 'checkmate' ? 'Allowing mate in one' : 'Allowing knight forks';
+  return ({ mate: 'Missing mate in one', fork: 'Missing knight forks', defense: 'Allowing mate in one',
+    backRank: 'Missing back rank mates', mateTwo: 'Missing mate in two', otherFork: 'Missing forks',
+    skewer: 'Missing skewers', discovered: 'Missing discovered checks' })[threat.kind] || (!threat.kind ? 'Hanging pieces' : null);
+}
+
 export function buildThreatSession(analyzedGames, scanCache = new WeakMap()) {
   const puzzles = [];
   const seen = new Set();
@@ -164,9 +179,7 @@ export function buildThreatSession(analyzedGames, scanCache = new WeakMap()) {
     data.moves.forEach((move, moveIndex) => {
       if (move.color !== color) return;
       if (!scanCache.has(move)) {
-        const material = findMaterialThreat(move);
-        const threat = material || findMissedExercise(move) || findExpandedExercise(move);
-        scanCache.set(move, { material, threat });
+        scanCache.set(move, detectTrainingThreat(move));
       }
       const { material, threat } = scanCache.get(move);
       if (material) hanging = true;

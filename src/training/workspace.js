@@ -1,6 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import { collection, getDocsFromServer, limit, orderBy, query, where } from "firebase/firestore";
 import { db, functions } from "../firebase";
+import { detectTrainingThreat, getTrainingWeaknessLabel } from "../review/threatTraining";
 
 export const TRAINING_POSITIONS_ADDED = "chessdrills:training-positions-added";
 
@@ -31,6 +32,7 @@ export async function loadTrainingHistory(uid) {
 
 export function buildSavedReview(game, puzzles, depth, multiPv, itemLimit = 12) {
   const headers = game.headers || {};
+  const movesByPly = new Map(game.moves.map(move => [move.ply, move]));
   return {
     gameKey: game.moves.map((move) => move.uci).join(" "),
     startFen: game.positions && game.positions[0] ? game.positions[0].fen : "",
@@ -41,7 +43,7 @@ export function buildSavedReview(game, puzzles, depth, multiPv, itemLimit = 12) 
     items: puzzles.slice(0, itemLimit).map((puzzle) => ({
       fen: puzzle.beforeFen, bestMove: puzzle.bestMove,
       severity: puzzle.classification, opening: puzzle.openingTitle || "",
-      theme: puzzle.isCapture ? "Missed capture" : puzzle.isForcingBest ? "Forcing move" : "Missed stronger move"
+      theme: getTrainingWeaknessLabel(detectTrainingThreat(movesByPly.get(puzzle.ply)).threat) || "Other mistakes"
     }))
   };
 }
@@ -55,7 +57,10 @@ export function dueTrainingItems(items, now = Date.now()) {
 
 export function summarizeTraining(reviews, items) {
   const counts = {};
-  reviews.forEach((review) => new Set(review.themes || []).forEach((theme) => { counts[theme] = (counts[theme] || 0) + 1; }));
+  const unclassified = new Set(["Missed stronger move", "Other mistakes", "Forcing move"]);
+  reviews.forEach((review) => new Set(review.themes || []).forEach((theme) => {
+    if (!unclassified.has(theme)) counts[theme] = (counts[theme] || 0) + 1;
+  }));
   return { themes: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 4),
     attempts: items.reduce((sum, item) => sum + (Number(item.attempts) || 0), 0),
     successes: items.reduce((sum, item) => sum + (Number(item.successes) || 0), 0) };
