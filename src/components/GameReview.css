@@ -4976,3 +4976,24 @@
 .gr-review-skill-popup small { display: block; margin-top: 6px; color: #b9bec6; font-size: 11px; }
 .gr-review-skill-icon:focus-visible { outline: 2px solid #f4ca42; outline-offset: 2px; }
 .gr-teaching-action { display: block; margin-top: 6px; padding: 4px 8px; border: 1px solid #f29c4566; border-radius: 5px; color: inherit; background: #f29c4514; font: inherit; cursor: pointer; }
+
+/* Profile shortcut: highlight the next action only when games are ready. */
+.gr-weakness-guide-note {
+  flex: 1 1 100%;
+  color: #d9bd77;
+  font-size: 11px;
+  text-align: center;
+}
+.gr-pack-actions .gr-threat-entry.gr-weakness-guide-ready:not(:disabled) {
+  border-color: #f4ca51;
+  color: #f4ca51;
+  box-shadow: 0 0 0 2px rgba(244, 202, 81, .18);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gr-pack-actions .gr-threat-entry.gr-weakness-guide-ready:not(:disabled) {
+    animation: gr-weakness-guide-pulse 1.6s ease-in-out 3;
+  }
+  @keyframes gr-weakness-guide-pulse {
+    50% { box-shadow: 0 0 0 4px rgba(244, 202, 81, .25), 0 0 12px rgba(244, 202, 81, .3); }
+  }
+}

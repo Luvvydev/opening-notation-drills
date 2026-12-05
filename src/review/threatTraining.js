@@ -1,7 +1,7 @@
 import * as ChessModule from 'chess.js';
 import { checkingFork, findLineTactic, findMateInOne, forcesMateInTwo, tacticalLabels } from './trainingTactics';
 
-import { getConversionPosition } from './weaknessInsights';
+import { getConversionPosition, weaknessCategories, weaknessKeyForThreat } from './weaknessInsights';
 
 export { findMateInOne } from './trainingTactics';
 
@@ -164,7 +164,7 @@ export function getTrainingWeaknessLabel(threat) {
     skewer: 'Missing skewers', discovered: 'Missing discovered checks' })[threat.kind] || (!threat.kind ? 'Hanging pieces' : null);
 }
 
-export function buildThreatSession(analyzedGames, scanCache = new WeakMap()) {
+export function buildThreatSession(analyzedGames, scanCache = new WeakMap(), focusCategory = null) {
   const puzzles = [];
   const seen = new Set();
   const affected = new Set();
@@ -176,23 +176,45 @@ export function buildThreatSession(analyzedGames, scanCache = new WeakMap()) {
     const gameId = source.id || source.url || `game-${index}`;
     const color = data.orientation === 'black' ? 'b' : 'w';
     let hanging = false;
+    const detected = {};
+    const ownMoves = data.moves.filter(move => move.color === color);
+    const complete = ownMoves.length > 0 && ownMoves.every(move => move.evaluationBefore?.lines?.length && move.evaluationAfter?.lines?.length);
+    if (complete) weaknessCategories.forEach(({ key }) => { if (key !== 'hanging') detected[key] = false; });
     data.moves.forEach((move, moveIndex) => {
       if (move.color !== color) return;
       if (!scanCache.has(move)) {
         scanCache.set(move, detectTrainingThreat(move));
       }
-      const { material, threat } = scanCache.get(move);
+      const { material, threat: detectedThreat } = scanCache.get(move);
+      let threat = detectedThreat;
       if (material) hanging = true;
-      if (!threat) return;
+      const category = weaknessKeyForThreat(threat);
+      if (category && category !== 'hanging') detected[category] = true;
+      const previousMove = data.moves[moveIndex - 1];
+      const conversionPosition = getConversionPosition(move, previousMove);
+      if (conversionPosition) detected.conversion = true;
+      if (focusCategory === 'conversion') {
+        if (!conversionPosition) return;
+        try {
+          const game = new Chess(conversionPosition.fen);
+          const lines = move.evaluationBefore.lines;
+          const best = lines[0].firstMove || move.evaluationBefore.bestMove;
+          const legal = game.moves({ verbose: true });
+          const answer = legal.find(candidate => uci(candidate) === best);
+          if (!answer || best === move.uci) return;
+          const alternatives = new Set(lines.filter(line => score(line, color) >= Math.max(300, score(lines[0], color) - 45)).map(line => line.firstMove));
+          threat = { kind: 'conversion', fen: game.fen(), target: answer.from, capture: best, captureSan: answer.san, answers: legal.filter(candidate => uci(candidate) === best || alternatives.has(uci(candidate))).map(uci), loss: score(lines[0], color) - score(move.evaluationAfter.lines[0], color) };
+        } catch (_) { return; }
+      }
+      if (!threat || (focusCategory && weaknessKeyForThreat(threat) !== focusCategory)) return;
       affected.add(gameId);
       const key = threat.fen.split(' ').slice(0, 4).join(' ') + '|' + (threat.kind || 'hanging') + '|' + threat.target;
       if (seen.has(key)) return;
       seen.add(key);
-      const previousMove = data.moves[moveIndex - 1];
-      puzzles.push({ id: `threat-${gameId}-${move.ply}`, gameId, beforeFen: threat.fen, conversionPosition: getConversionPosition(move, previousMove), replay: threat.kind && threat.kind !== 'opponent' ? missedReplay(move, previousMove) : buildThreatReplay(move, previousMove, threat.fen), color, sideLabel: color === 'w' ? 'White' : 'Black', threat, playedSan: move.san, turnNumber: move.turnNumber, opponentName: (color === 'w' ? source.black : source.white)?.name || 'Opponent', whiteName: source.white?.name || 'White', blackName: source.black?.name || 'Black', whiteRating: source.white?.rating || '', blackRating: source.black?.rating || '', classification: move.classification, lossLabel: (threat.loss / 100).toFixed(1), goalLabel: ({ mate: 'Find checkmate in one', fork: 'Find the winning knight fork', defense: 'Stop checkmate in one', opponent: 'Play the opponent’s threat' })[threat.kind] || tacticalLabels[threat.kind] || 'Select your hanging piece' });
+      puzzles.push({ id: `threat-${gameId}-${move.ply}`, gameId, beforeFen: threat.fen, conversionPosition, replay: threat.kind && threat.kind !== 'opponent' ? missedReplay(move, previousMove) : buildThreatReplay(move, previousMove, threat.fen), color, sideLabel: color === 'w' ? 'White' : 'Black', threat, playedSan: move.san, turnNumber: move.turnNumber, opponentName: (color === 'w' ? source.black : source.white)?.name || 'Opponent', whiteName: source.white?.name || 'White', blackName: source.black?.name || 'Black', whiteRating: source.white?.rating || '', blackRating: source.black?.rating || '', classification: move.classification, lossLabel: (threat.loss / 100).toFixed(1), goalLabel: ({ conversion: 'Find the move that keeps your advantage', mate: 'Find checkmate in one', fork: 'Find the winning knight fork', defense: 'Stop checkmate in one', opponent: 'Play the opponent’s threat' })[threat.kind] || tacticalLabels[threat.kind] || 'Select your hanging piece' });
     });
     if (data.moves.some(move => move.color === color && move.evaluationBefore?.lines?.length && move.evaluationAfter?.lines?.length)) {
-      gameResults.push({ id: gameId, playedAt: source.playedAt, speed: source.speedClass, rated: source.isRated, hanging });
+      gameResults.push({ id: gameId, playedAt: source.playedAt, speed: source.speedClass, rated: source.isRated, hanging, ...(complete ? detected : {}) });
     }
   });
   return { gameResults, gamesAnalyzed: (analyzedGames || []).length, gamesAffected: affected.size, puzzles: puzzles.filter((puzzle, index) => puzzles.slice(0, index).filter(p => p.threat.kind === puzzle.threat.kind).length < 12) };

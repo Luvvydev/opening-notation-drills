@@ -14,7 +14,7 @@ import { getActivityDays } from "../utils/activityDays";
 import { OPENING_CATALOG } from "../openings/openingCatalog";
 import { loadProgress, loadLearnProgress, getOpeningCompletionSummary } from "./openingTrainer/otStorage";
 import { getStreakState } from "../utils/streak";
-import { readWeaknessTrend } from "../review/weaknessInsights";
+import { readWeaknessAccounts, readWeaknessTrend } from "../review/weaknessInsights";
 
 const LS_SETTINGS_KEY = "notation_trainer_opening_settings_v1";
 const SECRET_UNLOCK_KEY = "chessdrills.secret_easteregg_v1";
@@ -245,6 +245,9 @@ export default function Profile() {
   const [username, setUsername] = useState("");
   const [userData, setUserData] = useState(null);
   const [activityTick, setActivityTick] = useState(0);
+  const [weaknessAccount, setWeaknessAccount] = useState("all");
+  const [weaknessGroup, setWeaknessGroup] = useState("all");
+  const [showBoardPreview, setShowBoardPreview] = useState(true);
   const [profileError, setProfileError] = useState("");
   const [membershipActionError, setMembershipActionError] = useState("");
   const [membershipActionMessage, setMembershipActionMessage] = useState("");
@@ -282,7 +285,7 @@ export default function Profile() {
     const update = () => {
       const w = el.getBoundingClientRect().width;
       if (!w || Number.isNaN(w)) return;
-      const next = Math.max(220, Math.min(360, Math.floor(w)));
+      const next = Math.max(1, Math.min(360, Math.floor(w)));
       setPreviewWidth(next);
     };
 
@@ -300,7 +303,7 @@ export default function Profile() {
       if (ro) ro.disconnect();
       else window.removeEventListener("resize", update);
     };
-  }, []);
+  }, [showBoardPreview]);
 
 
   const usernameInputRef = useRef(null);
@@ -309,11 +312,17 @@ export default function Profile() {
 
   useEffect(() => {
     const refresh = () => setActivityTick((x) => x + 1);
+    window.addEventListener("weakness:updated", refresh);
+    window.addEventListener("storage", refresh);
+    window.addEventListener("focus", refresh);
     window.addEventListener("activity:updated", refresh);
     window.addEventListener("progress:updated", refresh);
     window.addEventListener("learnprogress:updated", refresh);
     window.addEventListener("streak:updated", refresh);
     return () => {
+      window.removeEventListener("weakness:updated", refresh);
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("focus", refresh);
       window.removeEventListener("activity:updated", refresh);
       window.removeEventListener("progress:updated", refresh);
       window.removeEventListener("learnprogress:updated", refresh);
@@ -833,8 +842,19 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
   };
 
   if (!user) return null;
+  return renderProfile();
+
+  // Keep the conditional view separate from the hook execution path.
+  function renderProfile() {
   let weaknessTrend = null;
-  try { weaknessTrend = readWeaknessTrend(window.localStorage, user.uid); } catch (_) { /* Storage may be blocked. */ }
+  let weaknessAccounts = [];
+  let weaknessStorageUnavailable = false;
+  try {
+    weaknessAccounts = readWeaknessAccounts(window.localStorage, user.uid);
+    weaknessTrend = readWeaknessTrend(window.localStorage, user.uid, weaknessAccount, weaknessGroup);
+  } catch (_) { weaknessStorageUnavailable = true; }
+
+  const trainingFocus = weaknessTrend?.recommendation;
 
   return (
     <>
@@ -842,7 +862,9 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
 
       <div className="profile-wrap">
         <div className="profile-card">
-          <h1 style={{ textAlign: "center" }}>Profile</h1>
+          <h1>Profile</h1>
+          <section className="profile-overview">
+          <div className="profile-page-heading">
 
 
 
@@ -866,7 +888,7 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
               width: 72,
               height: 72,
               borderRadius: 999,
-              margin: "10px auto 16px",
+              margin: 0,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -894,7 +916,15 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
               (displayName || username || "?").trim().slice(0, 1).toUpperCase()
             )}
           </div>
+          <div className="profile-hero-name">
+            <h2>{displayName || username || "Player"}</h2>
+            <div className="profile-hero-handle">@{username}</div>
+            <div className="profile-hero-membership">{membershipTier === "lifetime" ? "Lifetime Member" : hasPaidMembership ? "Premium Member" : trialActive ? "Premium Trial" : "Free Member"}</div>
+          </div>
+          </div>
 
+          <details className="profile-account-settings" open={editingUsername || editingDisplayName ? true : undefined}>
+            <summary>Account details</summary>
           <div className="profile-toprow">
             <div>
               <div className="profile-label">Username</div>
@@ -950,49 +980,6 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
             </div>
           </div>
 
-          <div className="profile-identity-strip">
-            <div className="profile-identity-card">
-              <div className="profile-identity-label">Current streak</div>
-              <div className="profile-identity-value">{trainingSnapshot.streakCurrent || 0}</div>
-            </div>
-            <div className="profile-identity-card">
-              <div className="profile-identity-label">Lines learned</div>
-              <div className="profile-identity-value">{trainingSnapshot.linesLearned || 0}</div>
-            </div>
-            <div className="profile-identity-card">
-              <div className="profile-identity-label">Openings cleared</div>
-              <div className="profile-identity-value">{trainingSnapshot.openingsCompleted || 0}</div>
-            </div>
-            <div className="profile-identity-card">
-              <div className="profile-identity-label">Prestige</div>
-              <div className="profile-identity-value">{trainingSnapshot.totalPrestige || 0}</div>
-            </div>
-          </div>
-
-          <div className="profile-focus-card">
-            <div className="profile-focus-copy">
-              <div className="profile-focus-eyebrow">Public profile</div>
-              <div className="profile-focus-title">{publicProfileHref ? "Your public page is ready" : "Set a username to unlock your public page"}</div>
-              <div className="profile-focus-sub">
-                {publicProfileHref
-                  ? "Open your public profile to see the page other players can visit."
-                  : "Choose a username in your profile settings and your public page link will appear here."}
-              </div>
-            </div>
-
-            <div className="profile-focus-actions">
-              {publicProfileHref ? (
-                <Link className="profile-focus-btn profile-focus-btn-primary" to={publicProfileHref}>
-                  View public profile
-                </Link>
-              ) : null}
-
-              <Link className="profile-focus-btn" to="/leaderboards">
-                Open leaderboards
-              </Link>
-            </div>
-          </div>
-
           {(editingUsername || editingDisplayName) && (
             <div style={{ marginTop: 16 }}>
               <button onClick={saveProfile}>Save profile</button>
@@ -1015,27 +1002,82 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
             </div>
           )}
 
-          {weaknessTrend && (
-            <div className="activity-section">
-              <div className="profile-label">Material awareness</div>
-              <p>{weaknessTrend.username} on {weaknessTrend.source === "lichess" ? "Lichess" : "Chess.com"}. Games analyzed on this device.</p>
-              {weaknessTrend.sampleSize ? (
-                <>
-                  <p>{weaknessTrend.earlier - weaknessTrend.recent >= 2 ? "You're leaving pieces hanging less frequently." : "Games with a hanging piece mistake."} {weaknessTrend.rated ? "Rated" : "Unrated"} {weaknessTrend.speed}.</p>
-                  {[["Before practice", weaknessTrend.earlier], ["After practice", weaknessTrend.recent]].map(([label, count]) => (
-                    <div key={label}>
-                      <meter aria-label={`${label} games with a hanging piece mistake`} min={0} max={weaknessTrend.sampleSize} value={count} />{" "}
-                      {label} {count} of {weaknessTrend.sampleSize} ({Math.round(count * 100 / weaknessTrend.sampleSize)}%)
-                    </div>
-                  ))}
-                </>
-              ) : (
-                <p>{weaknessTrend.trainedAt
-                  ? `Need 10 games of the same speed and rating type on each side of practice. Found ${weaknessTrend.earlierCount} before and ${weaknessTrend.recentCount} after.`
-                  : "Complete a hanging piece drill to start tracking."}</p>
-              )}
+          </details>
+
+          <div className="profile-identity-strip">
+            <div className="profile-identity-card">
+              <div className="profile-identity-label">Current streak</div>
+              <div className="profile-identity-value">{trainingSnapshot.streakCurrent || 0}</div>
             </div>
-          )}
+            <div className="profile-identity-card">
+              <div className="profile-identity-label">Lines learned</div>
+              <div className="profile-identity-value">{trainingSnapshot.linesLearned || 0}</div>
+            </div>
+            <div className="profile-identity-card">
+              <div className="profile-identity-label">Openings cleared</div>
+              <div className="profile-identity-value">{trainingSnapshot.openingsCompleted || 0}</div>
+            </div>
+            <div className="profile-identity-card">
+              <div className="profile-identity-label">Prestige</div>
+              <div className="profile-identity-value">{trainingSnapshot.totalPrestige || 0}</div>
+            </div>
+          </div>
+
+          <div className="profile-focus-card">
+            <div className="profile-focus-copy">
+              <div className="profile-focus-eyebrow">Public profile</div>
+              <div className="profile-focus-title">{publicProfileHref ? `@${username}` : "Set a username"}</div>
+
+            </div>
+
+            <div className="profile-focus-actions">
+              {publicProfileHref ? (
+                <Link className="profile-focus-btn profile-focus-btn-primary" to={publicProfileHref}>
+                  View public profile
+                </Link>
+              ) : null}
+
+              <Link className="profile-focus-btn" to="/leaderboards">
+                Open leaderboards
+              </Link>
+            </div>
+          </div>
+
+          </section>
+
+          <section className="profile-weakness-card" aria-label="Weakness tracking">
+            <div className="profile-weakness-header">
+              <h2>Training focus</h2>
+              {weaknessTrend && <div className="profile-weakness-filters">
+                <select aria-label="Chess account" className="profile-select" value={weaknessTrend.accountKey} onChange={e => { setWeaknessAccount(e.target.value); setWeaknessGroup("all"); }}>
+                  <option value="all">All accounts</option>
+                  {weaknessAccounts.map(account => <option key={account.key} value={account.key}>{account.username} · {account.source === "lichess" ? "Lichess" : "Chess.com"}</option>)}
+                </select>
+                <select aria-label="Game type" className="profile-select" value={weaknessTrend.groupKey} onChange={e => setWeaknessGroup(e.target.value)}>
+                  <option value="all">All games</option>
+                  {weaknessTrend.groups.map(group => <option key={group.key} value={group.key}>{group.rated ? "Rated" : "Unrated"} {group.speed}</option>)}
+                </select>
+              </div>}
+            </div>
+            <div className="profile-training-focus">
+              <div className="profile-training-copy">
+                <h3>{trainingFocus ? trainingFocus.title : weaknessTrend ? "Keep practicing" : "Find your weaknesses"}</h3>
+                <p>{trainingFocus ? trainingFocus.tip : weaknessTrend ? "No tracked weaknesses detected in this sample. Analyze more games to learn more." : weaknessStorageUnavailable ? "Browser storage is unavailable." : "Analyze recent games to find positions to practice."}</p>
+                {trainingFocus && <small>{trainingFocus.count} of {trainingFocus.analyzed} analyzed games contained {trainingFocus.label}.{trainingFocus.analyzed < 5 ? " Small sample." : ""}</small>}
+              </div>
+              <Link className="profile-focus-btn profile-training-action" to={trainingFocus ? `/my-games?focus=weakness&category=${trainingFocus.key}` : "/my-games"}>{trainingFocus ? "Practice weaknesses" : "Analyze games"} →</Link>
+            </div>
+            {weaknessTrend && <details className="profile-training-details">
+              <summary>Progress details</summary>
+              {weaknessTrend.weaknesses.filter(item => item.count > 0).map(item => <div className="profile-weakness-meter" key={item.key}><div><span>{item.label}</span><span>{item.count} of {item.analyzed} games</span></div></div>)}
+              <p>Material awareness progress</p>
+              {weaknessTrend.sampleSize ? <div className="profile-weakness-comparison">
+                <strong>{weaknessTrend.earlier - weaknessTrend.recent >= 2 ? "You're leaving pieces hanging less frequently." : weaknessTrend.recent - weaknessTrend.earlier >= 2 ? "You're leaving pieces hanging more frequently." : "Your material awareness is about the same."}</strong>
+                {[["Before training", weaknessTrend.earlier], ["Recent games", weaknessTrend.recent]].map(([label, count]) => <div className="profile-weakness-meter" key={label}><div><span>{label}</span><span>{count} of {weaknessTrend.sampleSize}</span></div><meter min={0} max={weaknessTrend.sampleSize} value={count} aria-label={label} /></div>)}
+              </div> : weaknessTrend.accountKey === "all" || weaknessTrend.groupKey === "all" ? <p>Select an account and game type to compare like-for-like progress.</p> : weaknessTrend.trainedAt ? <p>{Math.max(0, 10 - weaknessTrend.recentCount)} more games after training and {Math.max(0, 10 - weaknessTrend.earlierCount)} before training needed.</p> : <p>Practice hanging pieces to start tracking improvement.</p>}
+              <small className="profile-weakness-note">Saved on this browser. Analyzed games only.</small>
+            </details>}
+          </section>
 
           <div className="activity-section">
             <div className="profile-label">Your Activity</div>
@@ -1066,7 +1108,7 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
                 merged[k] = Math.max(a, b);
               });
 
-              const { columns, monthLabels, widthPx } = buildHeatmap(merged, 53);
+              const { columns, monthLabels } = buildHeatmap(merged, 53);
               const any = columns.some((col) => col.cells.some((c) => c.level > 0));
               const dowLabels = ["", "Mon", "", "Wed", "", "Fri", ""]; // GitHub-style labels
 
@@ -1083,12 +1125,12 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
                       </div>
 
                       <div>
-                        <div className="activity-months" style={{ width: widthPx }}>
+                        <div className="activity-months">
                           {monthLabels.map((m) => (
                             <div
                               key={m.weekIndex + ":" + m.label}
                               className="activity-month"
-                              style={{ left: m.leftPx }}
+                              style={{ left: `calc(${m.weekIndex / columns.length * 100}% + ${m.weekIndex / columns.length * 3}px)` }}
                             >
                               {m.label}
                             </div>
@@ -1114,7 +1156,7 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
                   )}
 
                   <div className="activity-note">
-                    Each square represents a day. Lighter colors indicate more activity.
+                    Daily training activity
                   </div>
                       </div>
                     </div>
@@ -1124,9 +1166,7 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
             })()}
           </div>
 
-          <div className="profile-divider" />
-
-          <div className="profile-section">
+          <div className="profile-section profile-appearance">
             <div
               className="profile-section-title"
               onMouseDown={beginLongPress}
@@ -1139,6 +1179,8 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
               Board Appearance
             </div>
 
+            <div className={`profile-appearance-layout${showBoardPreview ? " has-preview" : ""}`}>
+            <div className="profile-appearance-controls">
             <div className="profile-setting-row">
               <div className="profile-setting-label">Board Color</div>
               <select
@@ -1181,7 +1223,9 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
               </div>
             ) : null}
 
-            <div className="profile-board-preview" ref={boardPreviewRef}>
+            <button type="button" className="profile-preview-toggle" aria-expanded={showBoardPreview} onClick={() => setShowBoardPreview(value => !value)}>{showBoardPreview ? "Hide board preview" : "Show board preview"}</button>
+            </div>
+            {showBoardPreview && <div className="profile-board-preview" ref={boardPreviewRef}>
               <Chessboard
                 width={previewWidth}
                 position="start"
@@ -1189,8 +1233,10 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
                 pieceTheme={(PIECE_THEMES && PIECE_THEMES[pieceTheme || "default"]) || undefined}
                 {...BOARD_THEMES[boardTheme || DEFAULT_THEME]}
               />
-            </div>
+            </div>}
 
+            </div>
+          </div>
             <div className="profile-membership-tools">
               <div className="profile-membership-title">Membership</div>
 
@@ -1267,9 +1313,9 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
               )
             }
             </div>
-          </div>
         </div>
       </div>
     </>
   );
+  }
 }

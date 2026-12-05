@@ -36,7 +36,7 @@ import './GameReview.css';
 import { getReviewTeaching, getReviewSkills, reviewColors } from '../review/reviewTeaching';
 import { estimateGameRatings } from '../review/gameRating';
 import { buildThreatSession, findMateInOne } from '../review/threatTraining';
-import { getConversionPosition, markWeaknessPractice, saveWeaknessHistory } from '../review/weaknessInsights';
+import { getConversionPosition, markWeaknessPractice, saveWeaknessHistory, weaknessCategories } from '../review/weaknessInsights';
 import { HintPieceMotion, hintArrowMotionStyle } from './HintMotion';
 import { startPieceMotion } from './pieceMotion';
 import { FAIR_PLAY_PROFILE_GAME_LIMIT, createFairPlayBatchAnalyzer, getFairPlayHistory, getFairPlayProfileScreening, getFairPlayReviewHighlights, getFairPlayReviewQueue, readFairPlayClocks, readFairPlayProfileGames, runFairPlayIndicator, saveFairPlayDepthCheck, saveFairPlayEvidence, saveFairPlayProfileGames, verifyFairPlayReviewMoves } from '../review/fairPlayIndicator';
@@ -2343,6 +2343,8 @@ function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
 
 function GameReview({ active = true }) {
   const location = useLocation();
+  const weaknessGuide = new URLSearchParams(location.search).get('focus') === 'weakness';
+  const guidedWeakness = weaknessGuide ? weaknessCategories.find(item => item.key === new URLSearchParams(location.search).get('category')) : null;
   const { user, membershipActive, userDocLoading } = useAuth();
   const [accessMessage, setAccessMessage] = useState('');
   const [trainingSave, setTrainingSave] = useState(null);
@@ -2534,13 +2536,16 @@ function GameReview({ active = true }) {
     if (routeModeKey.current === key) return;
     routeModeKey.current = key;
     const mode = new URLSearchParams(location.search).get('mode');
-    if (mode === 'play') setSidebarMode('play');
+    if (weaknessGuide) {
+      setPackBuilderOpen(true);
+      setSidebarMode('load');
+    } else if (mode === 'play') setSidebarMode('play');
     else if (mode === 'puzzles') {
       setPackBuilderOpen(true);
       setSidebarMode(hasLoadedGame || activePuzzleQueue.length ? 'puzzles' : 'load');
       if (!hasLoadedGame && !activePuzzleQueue.length) setStatusMessage('Import a game to practice its mistakes, or create a pack from recent games.');
     } else setSidebarMode(canOpenSingleGameViews ? 'overview' : 'load');
-  }, [active, location.key, location.pathname, location.search, hasLoadedGame, activePuzzleQueue.length, canOpenSingleGameViews]);
+  }, [active, location.key, location.pathname, location.search, hasLoadedGame, activePuzzleQueue.length, canOpenSingleGameViews, weaknessGuide]);
 
   useEffect(() => {
     if (!active) return;
@@ -3613,7 +3618,7 @@ function GameReview({ active = true }) {
     }
   }, [authorizeReview, queueAutoReview, remoteUsername, resetReviewStateFromParsed]);
 
-  const handleBuildPersonalPack = async (event, threatOnly = false) => {
+  const handleBuildPersonalPack = async (event, threatOnly = false, focusCategory = null) => {
     if (packBuilding) return;
     const username = remoteUsername.trim();
     if (!username) {
@@ -3743,9 +3748,15 @@ function GameReview({ active = true }) {
           },
         };
         analyzedGames.push(analyzedGame);
+        // Keep completed games even if the player leaves before the full scan finishes.
+        if (user?.uid && remoteGame[nextOrientation]?.name?.trim().toLowerCase() === username.toLowerCase()) {
+          const completed = buildThreatSession([analyzedGame], threatScanCache);
+          try { saveWeaknessHistory(window.localStorage, user.uid, source, username, completed.gameResults); } catch (_) { /* Storage may be blocked. */ }
+        }
+
 
         if (threatOnly) {
-          const partialSession = buildThreatSession(analyzedGames, threatScanCache);
+          const partialSession = buildThreatSession(analyzedGames, threatScanCache, threatOnly ? focusCategory : null);
           // Append only: keep existing puzzle objects so the active replay and answer never reset.
           const seen = new Set(visibleThreatQueue.map((puzzle) => puzzle.id));
           visibleThreatQueue = [...visibleThreatQueue, ...partialSession.puzzles.filter((puzzle) => !seen.has(puzzle.id))];
@@ -3820,18 +3831,16 @@ function GameReview({ active = true }) {
         return;
       }
 
-      const session = buildThreatSession(analyzedGames, threatScanCache);
+      const session = buildThreatSession(analyzedGames, threatScanCache, threatOnly ? focusCategory : null);
       setThreatSession({ ...session, scannedAccount, puzzles: threatOnly ? visibleThreatQueue : session.puzzles });
-      if (user?.uid) {
-        try { saveWeaknessHistory(window.localStorage, user.uid, source, username, session.gameResults); } catch (_) { /* Storage may be blocked. */ }
-      }
+      // Completed games have already been saved incrementally above.
       if (threatOnly) {
         if (!revealedSeedQueue) {
           setTrainingSource('threat');
           setSidebarMode('puzzles');
         }
         setEngineState('ready');
-        setStatusMessage(session.puzzles.length ? 'Weakness training ready.' : 'No clear training positions found.');
+        setStatusMessage(visibleThreatQueue.length ? 'Weakness training ready.' : 'No matching training positions found.');
         return;
       }
       const finalPack = buildPersonalPack(analyzedGames);
@@ -4887,7 +4896,7 @@ function GameReview({ active = true }) {
               </div>
               <div className="gr-workspace-heading-actions">
                 {isCompactPractice ? <span className="gr-session-count" aria-label={`Puzzle ${puzzleIndex + 1} of ${activePuzzleQueue.length}`}>{puzzleIndex + 1} / {activePuzzleQueue.length}</span> : null}
-                {(hasLoadedGame || isThreatTraining) && sidebarMode !== 'load' && sidebarMode !== 'play' && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title="Import another game" aria-label="Import another game" onClick={() => { setSidebarMode('load'); setOptionsOpen(false); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
+                {(hasLoadedGame || isMultiGameTraining) && sidebarMode !== 'load' && sidebarMode !== 'play' && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title="Import another game" aria-label="Import another game" onClick={() => { setSidebarMode('load'); setOptionsOpen(false); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
                 {isConversionMode && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title="Back to mistake training" aria-label="Back to mistake training" onClick={() => { closeEngineBoard(); setSidebarMode('puzzles'); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
                 <button type="button" className="gr-button gr-options-toggle" onClick={() => setOptionsOpen((value) => !value)} aria-expanded={optionsOpen} aria-controls="gr-workspace-options">Options</button>
               </div>
@@ -5251,7 +5260,11 @@ function GameReview({ active = true }) {
                               <FontAwesomeIcon icon={packBuilding ? faSpinner : faChessKnight} spin={packBuilding} />
                               <span>{packBuilding ? 'Building...' : 'Create Mistake Pack'}</span>
                             </button>
-                            <button type="button" className="gr-button gr-button-secondary gr-threat-entry" onClick={(event) => handleBuildPersonalPack(event, true)} disabled={!canCreateRecentPack}>Train your weaknesses</button>
+                            {weaknessGuide && !canCreateRecentPack && !packBuilding && (
+                              <span className="gr-weakness-guide-note" role="status">{remoteLoading ? 'Loading your games…' : 'Load your games to start weakness training.'}</span>
+                            )}
+                            {guidedWeakness && canCreateRecentPack && !packBuilding && <span className="gr-weakness-guide-note">Focus: {guidedWeakness.title}</span>}
+                            <button type="button" className={`gr-button gr-button-secondary gr-threat-entry${weaknessGuide && canCreateRecentPack ? ' gr-weakness-guide-ready' : ''}`} onClick={(event) => handleBuildPersonalPack(event, true, guidedWeakness?.key)} disabled={!canCreateRecentPack}>{guidedWeakness?.key === 'conversion' ? 'Practice winning positions' : 'Train your weaknesses'}{weaknessGuide && canCreateRecentPack ? ' ✦' : ''}</button>
                             {isThreatTraining && threatSession && threatSession.puzzles.length > 0 && <button type="button" className="gr-button gr-resume-weakness" onClick={() => setSidebarMode('puzzles')}><FontAwesomeIcon icon={faPlay} /><span>Resume weakness training</span></button>}
                             {trainingSource === 'pack' && packPuzzles.length ? (
                               <button type="button" className="gr-button" onClick={() => setSidebarMode('puzzles')} aria-label="Open Mistake Pack">
@@ -5277,7 +5290,8 @@ function GameReview({ active = true }) {
                 <div className="gr-sidebar-view gr-sidebar-view-puzzles">
                   {!activePuzzleQueue.length ? (
                     <section className="gr-view-section gr-puzzle-card gr-puzzle-card-empty">
-                      <div className="gr-puzzle-title">{isThreatTraining ? (packBuilding ? 'Scanning games…' : 'No tactical drills found') : 'No clean training spots found'}</div>
+                      <div className="gr-puzzle-title">{isThreatTraining ? (packBuilding ? 'Scanning games…' : 'No matching training positions found') : 'No clean training spots found'}</div>
+                      {isThreatTraining && !packBuilding && <div className="gr-puzzle-copy">Try scanning more games or changing the filters.</div>}
                       {!isThreatTraining && <div className="gr-puzzle-copy">{trainingSource === 'pack' ? 'This batch did not produce a strong queue of personalized training spots. Adjust the filters or build a new pack.' : 'This game did not produce a strong queue of better-move positions. Open the move review or load another game.'}</div>}
                       <div className="gr-inline-actions">
                         {!isMultiGameTraining ? (

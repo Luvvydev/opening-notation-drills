@@ -82,3 +82,39 @@ test('starts mate defense before the blunder and verifies each attempted move', 
   expect(game.move('a6')).toBeTruthy();
   expect(findMateInOne(game)).toMatchObject({ san: 'Qxf7#' });
 });
+
+
+test('records detected weaknesses before exercise deduplication and keeps missing coverage unknown', () => {
+  const mate = example({ ply: 15 });
+  const fork = example({ ply: 17 });
+  const cached = new WeakMap([[mate, { material: null, threat: { kind: 'backRank', fen: mate.beforeFen, target: 'a1', loss: 300 } }],
+    [fork, { material: null, threat: { kind: 'fork', fen: fork.beforeFen, target: 'a1', loss: 300 } }]]);
+  const sourceGame = { id: 'a', playedAt: 1, speedClass: 'rapid', isRated: true };
+  const complete = { sourceGame, gameData: { orientation: 'white', moves: [mate, fork] } };
+  const incomplete = { sourceGame: { ...sourceGame, id: 'b' }, gameData: { orientation: 'white', moves: [mate, { ...fork, evaluationAfter: undefined }] } };
+  const results = buildThreatSession([complete, incomplete], cached).gameResults;
+  expect(results[0]).toMatchObject({ hanging: false, mate: true, fork: true, opponent: false });
+  expect(results[1].mate).toBeUndefined();
+});
+
+test('targeted conversion training uses the position before the lost advantage, even without a tactical motif', () => {
+  const move = example({ ply: 15, evaluationBefore: { lines: [{ cp: 500, firstMove: 'a1a8' }] }, evaluationAfter: { lines: [{ cp: 0 }] } });
+  const cache = new WeakMap([[move, { material: null, threat: null }]]);
+  const games = [{ sourceGame: { id: 'conversion' }, gameData: { orientation: 'white', moves: [move] } }];
+  expect(buildThreatSession(games, cache).puzzles).toHaveLength(0);
+  const session = buildThreatSession(games, cache, 'conversion');
+  expect(session.puzzles).toHaveLength(1);
+  expect(session.puzzles[0]).toMatchObject({ beforeFen: move.beforeFen, goalLabel: 'Find the move that keeps your advantage', threat: { kind: 'conversion', answers: ['a1a8'] }, conversionPosition: { fen: move.beforeFen } });
+  expect(session.gameResults[0].conversion).toBe(true);
+});
+
+test('targeted tactical training excludes unrelated exercises without changing history', () => {
+  const first = example({ ply: 15 });
+  const second = example({ ply: 17 });
+  const cache = new WeakMap([[first, { material: null, threat: { kind: 'fork', fen: first.beforeFen, target: 'b1', loss: 300 } }], [second, { material: null, threat: { kind: 'mate', fen: second.beforeFen, target: 'a1', loss: 300 } }]]);
+  const games = [{ gameData: { orientation: 'white', moves: [first, second] } }];
+  const result = buildThreatSession(games, cache, 'fork');
+  expect(result.puzzles.map(puzzle => puzzle.threat.kind)).toEqual(['fork']);
+  expect(result.gameResults).toEqual(buildThreatSession(games, cache).gameResults);
+  expect(buildThreatSession(games, cache, 'skewer').puzzles).toHaveLength(0);
+});
