@@ -229,7 +229,7 @@ export default function PublicProfile() {
     const el = boardWrapRef.current;
     if (!el) return;
 
-    const clamp = (n) => Math.max(240, Math.min(360, Math.floor(n)));
+    const clamp = (n) => Math.max(1, Math.min(360, Math.floor(n)));
 
     const apply = () => {
       const w = el.getBoundingClientRect().width || 0;
@@ -252,7 +252,7 @@ export default function PublicProfile() {
       if (ro) ro.disconnect();
       else window.removeEventListener("resize", apply);
     };
-  }, []);
+  }, [profile]);
 
   useEffect(() => {
     if (!un) return;
@@ -421,292 +421,53 @@ export default function PublicProfile() {
       <TopNav title="Chess Opening Drills" hideHero />
 
       <style>{`
-        .pp-wrap {
-          overflow-x: hidden;
-          max-width: 1080px;
-          margin: 0 auto;
-          padding: 22px 16px 48px;
-        }
-
-        .pp-card {
-          max-width: 920px;
-          margin: 0 auto;
-          border-radius: 16px;
-          background: radial-gradient(1200px 600px at 50% -20%, rgba(255,255,255,0.08), rgba(0,0,0,0)) , rgba(20, 20, 25, 0.62);
-          border: 1px solid rgba(255,255,255,0.10);
-          box-shadow: 0 16px 52px rgba(0,0,0,0.52);
-          padding: 22px 22px 18px;
-          color: rgba(255,255,255,0.92);
-        }
-
-        .pp-head {
-          text-align: center;
-          margin-bottom: 14px;
-        }
-
-        .pp-avatar {
-          width: 78px;
-          height: 78px;
-          border-radius: 999px;
-          object-fit: cover;
-          display: block;
-          margin: 0 auto 10px;
-          border: 1px solid rgba(255,255,255,0.14);
-          box-shadow: 0 10px 26px rgba(0,0,0,0.45);
-        }
-
-        .pp-name {
-          font-size: 28px;
-          font-weight: 900;
-          letter-spacing: -0.2px;
-          margin: 0;
-        }
-
-        .pp-handle {
-          margin-top: 6px;
-          font-size: 13px;
-          font-weight: 800;
-          opacity: 0.72;
-        }
-
-        .pp-badges {
-          display: inline-flex;
-          justify-content: center;
-          gap: 8px;
-          flex-wrap: wrap;
-          margin-top: 10px;
-        }
-
-        .pp-pill {
-          display: inline-flex;
-          align-items: center;
-          padding: 5px 9px;
-          border-radius: 999px;
-          font-size: 11px;
-          font-weight: 900;
-          letter-spacing: 0.1px;
-          background: rgba(255,255,255,0.06);
-          border: 1px solid rgba(255,255,255,0.10);
-          color: rgba(255,255,255,0.92);
-          white-space: nowrap;
-        }
-
-        .pp-pill.subtle {
-          opacity: 0.82;
-        }
-
-        .pp-meta {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 10px 16px;
-          align-items: start;
-          margin-top: 14px;
-        }
-
-        .pp-meta-item {
-          border-radius: 12px;
-          border: 1px solid rgba(255,255,255,0.08);
-          background: rgba(0,0,0,0.18);
-          padding: 10px 12px;
-        }
-
-        .pp-label {
-          font-size: 12px;
-          font-weight: 800;
-          opacity: 0.62;
-          margin-bottom: 6px;
-        }
-
-        .pp-value {
-          font-size: 14px;
-          font-weight: 900;
-          color: rgba(255,255,255,0.95);
-        }
-
-        .pp-hr {
-          height: 1px;
-          background: rgba(255,255,255,0.08);
-          margin: 16px 0 14px;
-        }
-
-        .pp-section-title {
-          font-size: 12px;
-          font-weight: 900;
-          opacity: 0.72;
-          margin: 0 0 10px 0;
-          letter-spacing: 0.25px;
-          text-transform: uppercase;
-        }
-
-        .pp-panels {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 12px;
-          margin-bottom: 14px;
-        }
-
-        .pp-panel {
-          border-radius: 14px;
-          border: 1px solid rgba(255,255,255,0.10);
-          background: rgba(0,0,0,0.20);
-          padding: 12px;
-        }
-
-        .pp-panel-head {
-          display: flex;
-          align-items: baseline;
-          justify-content: space-between;
-          gap: 10px;
-          margin-bottom: 10px;
-        }
-
-        .pp-panel-title {
-          font-size: 12px;
-          font-weight: 900;
-          opacity: 0.82;
-          letter-spacing: 0.25px;
-          text-transform: uppercase;
-        }
-
-        .pp-panel-sub {
-          font-size: 12px;
-          font-weight: 800;
-          opacity: 0.62;
-        }
-
-        .pp-rowlist {
-          display: grid;
-          gap: 8px;
-        }
-
-        .pp-row {
-          display: flex;
-          align-items: baseline;
-          justify-content: space-between;
-          gap: 12px;
-          padding: 8px 10px;
-          border-radius: 12px;
-          background: rgba(255,255,255,0.03);
-          border: 1px solid rgba(255,255,255,0.07);
-        }
-
-        .pp-row-k {
-          font-size: 12px;
-          font-weight: 800;
-          opacity: 0.70;
-        }
-
-        .pp-row-v {
-          font-size: 14px;
-          font-weight: 900;
-          color: rgba(255,255,255,0.95);
-          white-space: nowrap;
-        }
-
-        .pp-note {
-          margin-top: 10px;
-          font-size: 12px;
-          font-weight: 700;
-          opacity: 0.60;
-        }
-
-        .pp-box {
-          border-radius: 14px;
-          border: 1px solid rgba(255,255,255,0.10);
-          background: rgba(0,0,0,0.20);
-          padding: 12px;
-        }
-
-        .pp-board-box {
-          max-width: 360px;
-          margin: 0 auto;
-          text-align: center;
-        }
-
-        .pp-board-wrap {
-          display: block;
-          width: 100%;
-          max-width: 360px;
-          margin: 0 auto;
-        }
-
-        .pp-board-wrap > div {
-          margin: 0 auto;
-        }
-
-        @media (max-width: 820px) {
-          .pp-panels {
-            grid-template-columns: 1fr;
-          }
-        }
-
-        .pp-spotlight-grid {
-          display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 10px;
-          margin-top: 14px;
-        }
-
-        .pp-spotlight-card {
-          border-radius: 12px;
-          border: 1px solid rgba(255,255,255,0.08);
-          background: rgba(255,255,255,0.04);
-          padding: 10px 12px;
-        }
-
-        .pp-spotlight-label {
-          font-size: 11px;
-          font-weight: 800;
-          opacity: 0.62;
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
-        }
-
-        .pp-spotlight-value {
-          margin-top: 6px;
-          font-size: 20px;
-          font-weight: 900;
-          color: rgba(255,255,255,0.96);
-        }
-
-        @media (max-width: 820px) {
-          .pp-panels {
-            grid-template-columns: 1fr;
-          }
-
-          .pp-spotlight-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-        }
-
-        @media (max-width: 520px) {
-          .pp-wrap {
-            padding: 14px 10px 34px;
-          }
-
-          .pp-card {
-            padding: 16px 12px 14px;
-            border-radius: 14px;
-          }
-
-          .pp-avatar {
-            width: 68px;
-            height: 68px;
-          }
-
-          .pp-name {
-            font-size: 24px;
-          }
-
-          .pp-meta {
-            grid-template-columns: 1fr;
-          }
-
-          .pp-spotlight-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-        }
-
+        .pp-wrap { max-width: 1160px; box-sizing: border-box; margin: 0 auto; padding: 32px 28px 56px; color: #edf0f3; }
+        .pp-card { min-width: 0; }
+        .pp-page-title { font-size: 32px; font-weight: 800; letter-spacing: -.035em; margin: 0 0 24px; }
+        .pp-head, .pp-panel, .pp-box { background: #14171b; border: 1px solid #2b3036; border-radius: 10px; padding: 24px; min-width: 0; box-sizing: border-box; }
+        .pp-identity { display: flex; align-items: center; gap: 18px; }
+        .pp-avatar { width: 72px; height: 72px; object-fit: cover; border-radius: 50%; flex-shrink: 0; }
+        .pp-identity-copy { min-width: 0; }
+        .pp-name { font-size: 25px; letter-spacing: -.025em; margin: 0 0 3px; overflow-wrap: anywhere; }
+        .pp-handle { font-size: 14px; color: #a9adb5; overflow-wrap: anywhere; }
+        .pp-membership { font-size: 12px; color: #f4ca51; margin-top: 7px; font-weight: 600; }
+        .pp-badges { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 7px; }
+        .pp-pill { font-size: 12px; color: #a9adb5; }
+        .pp-spotlight-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border-top: 1px solid #2b3036; margin-top: 20px; padding-top: 16px; }
+        .pp-spotlight-card { padding: 4px 18px; min-width: 0; }
+        .pp-spotlight-card:first-child { padding-left: 0; }
+        .pp-spotlight-card + .pp-spotlight-card { border-left: 1px solid #2b3036; }
+        .pp-spotlight-label { font-size: 12px; color: #a9adb5; }
+        .pp-spotlight-value { font-size: 24px; font-weight: 800; margin-top: 4px; }
+        .pp-section-title { font-size: 18px; font-weight: 700; margin: 24px 0 14px; }
+        .pp-panels { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+        .pp-panel-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+        .pp-panel-title { font-size: 15px; font-weight: 700; }
+        .pp-panel-sub, .pp-note { font-size: 12px; color: #a9adb5; }
+        .pp-note { margin-top: 10px; }
+        .pp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 10px 0; border-top: 1px solid #2b3036; }
+        .pp-row-k { font-size: 13px; color: #a9adb5; }
+        .pp-row-v { font-size: 14px; font-weight: 700; white-space: nowrap; }
+        .pp-box { margin-top: 18px; }
+        .pp-box > .pp-section-title { margin: 0 0 14px; }
+        .pp-board-wrap { width: 100%; max-width: 360px; margin: 0 auto; }
+        .pp-board-wrap > div { margin: 0 auto; }
+        .pp-activity .activity-legend-row { justify-content: flex-end; }
+        .pp-activity .activity-inner { display: block; width: 100%; min-width: 680px; }
+        .pp-activity .activity-heatmap-wrap { display: grid; grid-template-columns: 28px minmax(0,1fr); gap: 8px; --activity-gap: 3px; }
+        .pp-activity .activity-heatmap-wrap > div:last-child { min-width: 0; container-type: inline-size; }
+        .pp-activity .activity-grid { grid-template-columns: repeat(53,minmax(0,1fr)); grid-auto-columns: auto; min-width: 0; gap: 3px; }
+        .pp-activity .activity-week { grid-template-rows: repeat(7,auto); row-gap: 3px; }
+        .pp-activity .activity-grid .activity-cell { box-sizing: border-box; width: 100%; height: auto; aspect-ratio: 1; border-radius: 3px; }
+        .pp-activity .activity-dow { --activity-cell: 12px; padding-top: 22px; }
+        .pp-activity .activity-inner { container-type: inline-size; }
+        .pp-activity .activity-dow { --activity-cell: calc((100cqw - 192px) / 53); }
+        .pp-activity .activity-dow-label, .pp-activity .activity-month { font-size: 10px; }
+        .pp-activity .activity-months { min-width: 0; width: 100%; }
+        .pp-activity .activity-month:first-child { display: none; }
+        .pp-activity .activity-note { font-size: 12px; }
+        @media (max-width: 820px) { .pp-panels { grid-template-columns: 1fr; } .pp-spotlight-grid { grid-template-columns: repeat(2,minmax(0,1fr)); row-gap: 14px; } .pp-spotlight-card:nth-child(3) { padding-left: 0; border-left: 0; } }
+        @media (max-width: 520px) { .pp-wrap { padding: 20px 14px 56px; } .pp-head, .pp-panel, .pp-box { padding: 16px; } .pp-name { font-size: 21px; } .pp-avatar { width: 60px; height: 60px; } }
       `}</style>
 
       <div className="pp-wrap">
@@ -721,19 +482,25 @@ export default function PublicProfile() {
 
         {profile && (
           <div className="pp-card">
+            <h1 className="pp-page-title">Profile</h1>
             <div className="pp-head">
+              <div className="pp-identity">
               {profile && profile.avatar && profile.avatar.dataUrl ? (
                 <img className="pp-avatar" src={profile.avatar.dataUrl} alt="Avatar" />
               ) : null}
 
-              <h1 className="pp-name">{profile.displayName || "Player"}</h1>
+              <div className="pp-identity-copy">
+              <h2 className="pp-name">{profile.displayName || "Player"}</h2>
               <div className="pp-handle">{profile.username ? `@${profile.username}` : `@${un}`}</div>
 
+              <div className="pp-membership">{membershipStatus || "Player"}</div>
               <div className="pp-badges">
                 <span className="pp-pill">{tier.label}</span>
                 {lastActive ? <span className="pp-pill subtle">Last active {lastActive}</span> : null}
               </div>
 
+              </div>
+              </div>
               <div className="pp-spotlight-grid">
                 <div className="pp-spotlight-card">
                   <div className="pp-spotlight-label">Weekly rank</div>
@@ -753,20 +520,7 @@ export default function PublicProfile() {
                 </div>
               </div>
 
-              <div className="pp-meta">
-                <div className="pp-meta-item">
-                  <div className="pp-label">Username</div>
-                  <div className="pp-value">{profile.username ? `@${profile.username}` : `@${un}`}</div>
-                </div>
-
-                <div className="pp-meta-item">
-                  <div className="pp-label">Status</div>
-                  <div className="pp-value">{membershipStatus || "Player"}</div>
-                </div>
-              </div>
             </div>
-
-            <div className="pp-hr" />
 
             <div className="pp-section-title">Training identity</div>
 
@@ -875,27 +629,8 @@ export default function PublicProfile() {
               );
             })()}
 
-            <div className="pp-section-title">Board</div>
-            <div className="pp-box pp-board-box">
-              <div className="pp-board-wrap" ref={boardWrapRef}>
-                <Chessboard
-                  width={boardWidth}
-                  position="start"
-                  draggable={false}
-                  pieceTheme={
-                    profile && profile.settings && profile.settings.pieceTheme
-                      ? (PIECE_THEMES && PIECE_THEMES[profile.settings.pieceTheme]) || undefined
-                      : undefined
-                  }
-                  {...BOARD_THEMES[(profile && profile.settings && profile.settings.boardTheme) || DEFAULT_THEME]}
-                />
-              </div>
-            </div>
-
-            <div className="pp-hr" />
-
-            <div className="pp-section-title">Activity</div>
-            <div className="pp-box">
+            <div className="pp-box pp-activity">
+              <div className="pp-section-title">Activity</div>
               <div className="activity-legend-row" style={{ marginTop: 0 }}>
                 <div className="activity-legend-label">Less</div>
                 <div className="activity-legend-swatches">
@@ -917,7 +652,7 @@ export default function PublicProfile() {
                 const CELL = isMobile ? 12 : 16;
                 const GAP = isMobile ? 3 : 4;
 
-                const { columns, monthLabels, widthPx } = buildHeatmap(days, 53, new Date(), CELL, GAP);
+                const { columns, monthLabels } = buildHeatmap(days, 53, new Date(), CELL, GAP);
                 const any = columns.some((col) => col.cells.some((c) => c.level > 0));
                 const dowLabels = ["", "Mon", "", "Wed", "", "Fri", ""]; // GitHub-style labels
 
@@ -938,12 +673,12 @@ export default function PublicProfile() {
                         </div>
 
                         <div>
-                          <div className="activity-months" style={{ width: widthPx }}>
+                          <div className="activity-months" >
                             {monthLabels.map((m) => (
                               <div
                                 key={m.weekIndex + ":" + m.label}
                                 className="activity-month"
-                                style={{ left: m.leftPx }}
+                                style={{ left: `calc(${m.weekIndex} * (100% + 3px) / 53)` }}
                               >
                                 {m.label}
                               </div>
@@ -969,7 +704,27 @@ export default function PublicProfile() {
                   </div>
                 );
               })()}
+              <div className="activity-note">Daily training activity</div>
             </div>
+            <div className="pp-box pp-board-box">
+              <div className="pp-section-title">Board appearance</div>
+              <div className="pp-board-wrap" ref={boardWrapRef}>
+                <Chessboard
+                  width={boardWidth}
+                  position="start"
+                  draggable={false}
+                  pieceTheme={
+                    profile && profile.settings && profile.settings.pieceTheme
+                      ? (PIECE_THEMES && PIECE_THEMES[profile.settings.pieceTheme]) || undefined
+                      : undefined
+                  }
+                  {...BOARD_THEMES[(profile && profile.settings && profile.settings.boardTheme) || DEFAULT_THEME]}
+                />
+              </div>
+            </div>
+
+
+
           </div>
         )}
       </div>
