@@ -90,7 +90,7 @@ export default function VisualizationDrill({ mode, orientation, showNotation, ca
         allowDrag={() => false}
         onSquareClick={onSquareClick}
         orientation={round.orientation}
-        showNotation={showNotation && mode !== 'colors'}
+        showNotation={showNotation}
         squareStyles={styles}
         calcWidth={calcWidth}
         transitionDuration={0}

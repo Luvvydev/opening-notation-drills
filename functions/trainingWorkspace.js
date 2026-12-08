@@ -46,6 +46,13 @@ function normalizeReview(input) {
   }, items: [...new Map(items.map((item) => [item.id, item])).values()] };
 }
 
+function nextTrainingSchedule(item, correct, assisted, now) {
+  const clean = correct && !assisted;
+  const streak = clean ? Math.min(5, (Number(item.cleanStreak) || 0) + 1) : 0;
+  return { cleanStreak: streak, lastAssisted: assisted,
+    dueAtMs: now + (clean ? [0,1,3,7,14,30][streak] * DAY_MS : correct ? 3600000 : 600000) };
+}
+
 function createTrainingHandler({ db, timestamp, HttpsError, now = Date.now }) {
   return async (data, context) => {
     if (!context.auth || !context.auth.uid) throw new HttpsError("unauthenticated", "sign_in_required");
@@ -66,7 +73,7 @@ function createTrainingHandler({ db, timestamp, HttpsError, now = Date.now }) {
       try { review = normalizeReview(data.review); }
       catch (_) { throw new HttpsError("invalid-argument", "invalid_review"); }
     } else if (typeof data.itemId !== "string" || !/^[a-f0-9]{64}$/.test(data.itemId) ||
-        typeof data.correct !== "boolean" || typeof data.attemptId !== "string" ||
+        typeof data.correct !== "boolean" || (data.assisted !== undefined && typeof data.assisted !== "boolean") || typeof data.attemptId !== "string" ||
         !/^[a-zA-Z0-9_]{8,100}$/.test(data.attemptId)) {
       throw new HttpsError("invalid-argument", "invalid_attempt");
     }
@@ -84,7 +91,7 @@ function createTrainingHandler({ db, timestamp, HttpsError, now = Date.now }) {
         const successes = (Number(item.successes) || 0) + (data.correct ? 1 : 0);
         tx.update(ref, { attempts: (Number(item.attempts) || 0) + 1, successes,
           lastCorrect: data.correct, lastAttemptId: data.attemptId, lastAttemptAtMs: now(),
-          dueAtMs: now() + (data.correct ? Math.min(7, Math.max(1, successes)) * DAY_MS : 600000),
+          ...nextTrainingSchedule(item, data.correct, data.assisted === true, now()),
           updatedAt: timestamp() });
         return { ok: true };
       }
@@ -109,4 +116,4 @@ function createTrainingHandler({ db, timestamp, HttpsError, now = Date.now }) {
   };
 }
 
-module.exports = { hasTrainingAccess, normalizeReview, createTrainingHandler, MAX_REVIEWS, MAX_ITEMS };
+module.exports = { nextTrainingSchedule, hasTrainingAccess, normalizeReview, createTrainingHandler, MAX_REVIEWS, MAX_ITEMS };

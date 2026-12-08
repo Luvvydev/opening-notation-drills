@@ -1,4 +1,4 @@
-import { dueTrainingItems, loadDueTraining, summarizeTraining, weakOpeningLines, buildSavedReview } from "./workspace";
+import { personalizeDueQueue, dueTrainingItems, loadDueTraining, summarizeTraining, weakOpeningLines, buildSavedReview, buildWeaknessScanReview } from "./workspace";
 import { getDocsFromServer, where } from "firebase/firestore";
 
 jest.mock("../firebase", () => ({ db: {}, functions: {} }));
@@ -43,7 +43,7 @@ test.each([
   expect((await loadDueTraining("uid", 123)).map((item) => item.id)).toEqual(expected);
   expect(where).toHaveBeenCalledWith("dueAtMs", "<=", 123);
   expect(getDocsFromServer.mock.calls.map(([request]) => request.slice(2))).toEqual([
-    [["dueAtMs"], 5], [["dueAtMs", "desc"], 5]
+    [["dueAtMs"], 5], [["dueAtMs", "desc"], 5], [["dueAtMs"], 50]
   ]);
 });
 
@@ -59,4 +59,26 @@ test("saved reviews use the same hanging-piece detector as Weakness Training", (
 
 test("generic mistakes do not appear as recurring weaknesses", () => {
   expect(summarizeTraining([{ themes: ["Missed stronger move", "Forcing move", "Other mistakes", "Hanging pieces", "Hanging pieces"] }], []).themes).toEqual([["Hanging pieces", 1]]);
+});
+
+test("personalized queue retains scheduled positions and prioritizes recurring themes", () => {
+  const base = [1, 2, 3, 4, 5].map(id => ({ id: String(id), theme: "Other mistakes" }));
+  const candidates = [...base, { id: "6", theme: "Hanging pieces" }, { id: "7", theme: "Missing knight forks" }];
+  expect(personalizeDueQueue(base, candidates, [{ key: "fork" }, { key: "hanging" }]).map(item => item.id))
+    .toEqual(["1", "2", "7", "6", "3"]);
+  expect(personalizeDueQueue(base, candidates, []).map(item => item.id)).toEqual(["1", "2", "3", "4", "5"]);
+});
+
+
+test("weakness scan saves the player's legal corrective move rather than opponent capture", () => {
+  const fen = "r3k3/8/8/8/8/8/8/RN2K3 w - - 0 1";
+  const move = { ply: 1, color: "w", uci: "b1c3", beforeFen: fen, classification: "blunder",
+    evaluationBefore: { lines: [{ firstMove: "a1a8" }] } };
+  const game = { orientation: "white", moves: [move] };
+  const puzzle = { id: "threat-game-1", threat: { capture: "a8a1" } };
+  const result = buildWeaknessScanReview(game, { puzzles: [puzzle, puzzle] }, 12, 3);
+  expect(result.items).toEqual([{ fen, bestMove: "a1a8", severity: "blunder", theme: "Hanging pieces", opening: "" }]);
+  expect(buildWeaknessScanReview({ ...game, orientation: "black" }, { puzzles: [puzzle] }, 12, 3).items).toEqual([]);
+  expect(buildWeaknessScanReview({ ...game, moves: [{ ...move, evaluationBefore: { lines: [{ firstMove: "a1b2" }] } }] }, { puzzles: [puzzle] }, 12, 3).items).toEqual([]);
+  expect(buildWeaknessScanReview(game, { puzzles: [{ ...puzzle, conversionPosition: {} }] }, 12, 3).items[0].theme).toBe("Lost winning advantages");
 });

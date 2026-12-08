@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { normalizeReview, hasTrainingAccess, createTrainingHandler } = require("./trainingWorkspace");
+const { nextTrainingSchedule, normalizeReview, hasTrainingAccess, createTrainingHandler } = require("./trainingWorkspace");
 const now = 2000000000000;
 const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const review = { gameKey: "e2e4 e7e5", orientation: "white", startFen: fen,
@@ -59,4 +59,17 @@ test("review cap rejects new summaries without touching existing history", async
   docs.set("users/test/trainingState/counts", { reviews: 200, items: 500 });
   await assert.rejects(call({ action: "save_review", review }, context), { code: "resource-exhausted" });
   assert.equal(docs.size, 2);
+});
+
+test("mastery requires consecutive independent solutions", () => {
+  let item = {};
+  for (const days of [1,3,7,14,30,30]) {
+    item = nextTrainingSchedule(item, true, false, now);
+    assert.equal(item.dueAtMs, now + days * 86400000);
+  }
+  item = nextTrainingSchedule(item, true, true, now);
+  assert.equal(item.cleanStreak, 0);
+  assert.equal(item.dueAtMs, now + 3600000);
+  assert.equal(nextTrainingSchedule(item, false, false, now).dueAtMs, now + 600000);
+  assert.equal(nextTrainingSchedule(item, true, false, now).dueAtMs, now + 86400000);
 });

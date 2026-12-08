@@ -3,7 +3,7 @@ import { unstable_batchedUpdates, createPortal } from 'react-dom';
 import Chessboard from 'chessboardjsx';
 import { Link, useLocation } from 'react-router-dom';
 import { httpsCallable } from 'firebase/functions';
-import { functions } from '../firebase';
+import { auth, functions } from '../firebase';
 import { useAuth } from '../auth/AuthProvider';
 import * as ChessModule from 'chess.js';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -44,7 +44,7 @@ import EvaluationBar, { LiveEvaluationBar } from './EvaluationBar';
 import { clamp, getPositionLabel, getPositionWinPercentage, getResultProperty, parseEvaluationResults, uciToMoveObject } from '../review/positionEvaluation';
 import { createReviewWorkerHandle, disposeReviewWorkerHandle, releaseIdleReviewPool, LEGACY_ENGINE_PATH, sendCommandsToWorker, WASM_ENGINE_PATH } from '../review/stockfishWorker';
 import { trackEvent, getExperimentVariant } from '../utils/trackEvent';
-import { buildSavedReview, TRAINING_POSITIONS_ADDED, trainingRequest } from '../training/workspace';
+import { buildSavedReview, buildWeaknessScanReview, TRAINING_POSITIONS_ADDED, trainingRequest } from '../training/workspace';
 import { isCriticalMove as classifyCriticalMove, getSacrificeCandidate as detectSacrificeCandidate } from '../review/tacticalClassification';
 
 // chess.js 0.11 exports a constructor in the browser and { Chess } in Node.
@@ -3690,6 +3690,8 @@ function GameReview({ active = true }) {
       let revealedSeedQueue = false;
       let visiblePackQueue = [];
       let visibleThreatQueue = [];
+      let scanSaveQueue = Promise.resolve();
+      const scanSaveBudget = { remaining: 12 };
 
       for (let gameIndex = 0; gameIndex < prioritizedGames.length; gameIndex += 1) {
         if (!isCurrent()) {
@@ -3752,6 +3754,25 @@ function GameReview({ active = true }) {
         if (user?.uid && remoteGame[nextOrientation]?.name?.trim().toLowerCase() === username.toLowerCase()) {
           const completed = buildThreatSession([analyzedGame], threatScanCache);
           try { saveWeaknessHistory(window.localStorage, user.uid, source, username, completed.gameResults); } catch (_) { /* Storage may be blocked. */ }
+          if (threatOnly && membershipActive && !userDocLoading && scanSaveBudget.remaining > 0) {
+            try {
+            const conversion = buildThreatSession([analyzedGame], threatScanCache, 'conversion');
+            const review = buildWeaknessScanReview(analyzedGame.gameData,
+              { puzzles: [...conversion.puzzles, ...completed.puzzles] }, depth, multiPv, Math.min(3, scanSaveBudget.remaining));
+            if (review.items.length) {
+              scanSaveBudget.remaining -= review.items.length;
+              const uid = user.uid;
+              scanSaveQueue = scanSaveQueue.then(async () => {
+                if (auth.currentUser?.uid !== uid) return;
+                const result = await trainingRequest({ action: 'save_review', review });
+                if (result.added > 0) window.dispatchEvent(new CustomEvent(TRAINING_POSITIONS_ADDED, { detail: uid }));
+                if (result.itemLimitReached) scanSaveBudget.remaining = 0;
+              }).catch(error => {
+                if (['functions/resource-exhausted', 'functions/permission-denied'].includes(error.code)) scanSaveBudget.remaining = 0;
+              });
+            }
+            } catch (_) { /* Optional training collection must not interrupt the scan. */ }
+          }
         }
 
 

@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import Chessboard from "chessboardjsx";
 import * as ChessModule from "chess.js";
 import { useAuth } from "../auth/AuthProvider";
-import { loadDueTraining, loadTrainingHistory, summarizeTraining, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
+import { dailyWeaknessPriorities, loadDueTraining, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
 import { trackEvent } from "../utils/trackEvent";
 import { LiveEvaluationBar } from "./EvaluationBar";
 import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
@@ -51,6 +51,7 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
   const [solutionSan, setSolutionSan] = useState("");
   const mounted = useRef(false);
   const locked = useRef(false);
+  const usedHint = useRef(false);
   const saving = useRef(false);
   const prompt = useRef(null);
   useEffect(() => {
@@ -106,7 +107,7 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
     setMessage(isCorrect ? "Correct" : "Incorrect");
     setSelected(null); setResolved(true); setFen(board.fen());
     if (!attempt && !recorded) {
-      const nextAttempt = { correct: isCorrect,
+      const nextAttempt = { correct: isCorrect, assisted: usedHint.current,
         attemptId: "attempt_" + Date.now() + "_" + Math.random().toString(36).slice(2, 10) };
       setAttempt(nextAttempt); save(nextAttempt);
     }
@@ -152,7 +153,10 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
   function toggleHint() {
     if (!resolved || (wrongMove && !answerShown)) {
       if (resolved) retryPosition(true);
-      else setHintShown((shown) => !shown);
+      else {
+        if (!hintShown) usedHint.current = true;
+        setHintShown((shown) => !shown);
+      }
     }
   }
   const nextRef = useRef(onNext);
@@ -251,50 +255,6 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
   </article>;
 }
 
-function TrainingHistory({ uid }) {
-  const [open, setOpen] = useState(false);
-  const [requested, setRequested] = useState(false);
-  const [reviews, setReviews] = useState(null);
-  const [error, setError] = useState(false);
-  const [reload, setReload] = useState(0);
-  const [visibleCount, setVisibleCount] = useState(6);
-  useEffect(() => {
-    if (!requested) return undefined;
-    let cancelled = false;
-    setError(false);
-    loadTrainingHistory(uid).then((result) => { if (!cancelled) setReviews(result); })
-      .catch(() => { if (!cancelled) setError(true); });
-    return () => { cancelled = true; };
-  }, [uid, requested, reload]);
-  const themes = useMemo(() => reviews ? summarizeTraining(reviews, []).themes : [], [reviews]);
-  return <details className="training-history" onToggle={(event) => {
-    setOpen(event.currentTarget.open);
-    if (event.currentTarget.open) setRequested(true);
-  }}>
-    <summary><span className="training-history-label"><WorkspaceIcon name="review" />Review history &amp; weaknesses</span><span className="training-history-chevron" aria-hidden="true" /></summary>
-    {open && (error ? <p role="alert">Could not load history. <button onClick={() => setReload((value) => value + 1)}>Retry</button></p>
-      : !reviews ? <p role="status">Loading history…</p>
-      : !reviews.length ? <p>No saved reviews yet.</p>
-      : <div className="training-history-grid">
-        <section className="training-history-panel">
-          <div className="training-history-panel-heading"><h2>Recent reviews</h2><span>{Math.min(visibleCount, reviews.length)} of {Math.min(30, reviews.length)}</span></div>
-          <ul className="training-review-list" aria-label="Saved reviews">{reviews.slice(0, visibleCount).map((review) => <li key={review.id}>
-            <WorkspaceIcon name="review" /><span className="training-review-copy"><strong>{review.label}</strong><small>{new Date(review.analyzedAtMs).toLocaleDateString()}</small></span>
-            <span className="training-review-count">{review.puzzleCount} {review.puzzleCount === 1 ? "position" : "positions"}</span>
-          </li>)}</ul>
-          {reviews.length > 6 && <button type="button" className="training-action-secondary training-history-more" onClick={() => setVisibleCount((count) => count >= Math.min(30, reviews.length) ? 6 : Math.min(30, count + 6))}>{visibleCount >= Math.min(30, reviews.length) ? "Show less" : "Show more reviews"}</button>}
-        </section>
-        <section className="training-history-panel">
-          <div className="training-history-panel-heading"><h2>Recurring weaknesses</h2></div>
-          <p className="training-history-scope">Across {reviews.length} saved {reviews.length === 1 ? "review" : "reviews"}. Older reviews may lack specific weakness labels.</p>
-          <ul className="training-theme-list">{themes.map(([theme, count]) => <li key={theme}><div className="training-theme-heading"><span>{theme}</span><span>{count} {count === 1 ? "game" : "games"}</span></div><div className="training-theme-track" aria-hidden="true"><span style={{ width: `${100 * count / reviews.length}%` }} /></div></li>)}</ul>
-          {!themes.length && <p className="training-history-scope">No specific weaknesses recorded yet. Review more games to build your history.</p>}
-          <Link className="training-action training-action-secondary training-weakness-link" to="/my-games">Train your weaknesses <WorkspaceIcon name="arrow" /></Link>
-        </section>
-      </div>)}
-  </details>;
-}
-
 function DailyPractice({ uid }) {
   const [queue, setQueue] = useState(null);
   const [error, setError] = useState(false);
@@ -308,7 +268,7 @@ function DailyPractice({ uid }) {
   useEffect(() => {
     let cancelled = false;
     setError(false);
-    loadDueTraining(uid).then((items) => { if (!cancelled) setQueue(items); })
+    loadDueTraining(uid, Date.now(), dailyWeaknessPriorities(null, uid)).then((items) => { if (!cancelled) setQueue(items); })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
   }, [uid, reload]);
@@ -353,6 +313,7 @@ function DailyPractice({ uid }) {
   }
 
   const completed = Object.keys(results).length;
+  const firstTry = Object.values(results).filter((result) => result.correct).length;
   const sessionComplete = !!(queue && queue.length && index >= queue.length);
   const cleanSession = !!(queue && queue.length && queue.every((item) => results[item.id] && results[item.id].correct && results[item.id].counted));
   const [celebrating, setCelebrating] = useState(false);
@@ -383,12 +344,23 @@ function DailyPractice({ uid }) {
         onPrevious={index > 0 ? () => setIndex(index - 1) : null}
         savedResult={results[queue[index].id]} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
         onSaved={(id, correct, counted) => setResults((value) => ({ ...value, [id]: { correct, counted } }))} />
-    </div> : <section className="training-start">
-      <h1>Daily training</h1>
-      <h2 ref={nextFocus} tabIndex={-1}>{sessionComplete ? (completed === queue.length ? "Session complete" : "End of puzzle queue") : "No puzzles due"}</h2>
-      <p>{sessionComplete ? Object.values(results).filter((result) => result.correct).length + " of " + queue.length + " correct on the first try"
-        : "Review a game to add mistakes automatically."}</p>
-      {sessionComplete && <button onClick={() => setIndex(Math.max(0, queue.length - 1))}>Previous puzzle</button>}
+    </div> : sessionComplete ? <section className="training-start training-finish">
+      <div className="training-finish-icon" aria-hidden="true">{completed === queue.length ? "✓" : "→"}</div>
+      <h2 ref={nextFocus} tabIndex={-1}>{completed === queue.length ? "Session complete" : "End of puzzle queue"}</h2>
+      <div className="training-finish-score" aria-hidden="true">{firstTry}<span> / {queue.length}</span></div>
+      <p>{firstTry} of {queue.length} correct on the first try</p>
+      <div className="training-finish-results" aria-label="Puzzle results">
+        {queue.map((item, i) => <span key={item.id} className={results[item.id] ? (results[item.id].correct ? "is-correct" : "is-retry") : "is-skipped"} aria-label={`Puzzle ${i + 1}: ${results[item.id] ? (results[item.id].correct ? "Correct" : "Needs practice") : "Skipped"}`}>{results[item.id] ? (results[item.id].correct ? "✓" : "↻") : "·"}</span>)}
+      </div>
+      <div className="training-finish-actions">
+        <Link className="training-action" to="/training">Done <WorkspaceIcon name="arrow" /></Link>
+        <button className="training-action-secondary" onClick={() => setIndex(Math.max(0, queue.length - 1))}>Previous puzzle</button>
+      </div>
+      <Link className="training-text-link" to="/profile">View my progress</Link>
+    </section> : <section className="training-start">
+      <h1>Personalized training</h1>
+      <h2 ref={nextFocus} tabIndex={-1}>No puzzles due</h2>
+      <p>Review a game to add mistakes automatically.</p>
       <Link className="training-action" to="/my-games">Review a game <WorkspaceIcon name="arrow" /></Link>
     </section>}
   </>;
@@ -406,7 +378,8 @@ function TrainingPlaceholder() {
   </div>;
 }
 
-function TrainingHub({ preview = false, signedIn = false }) {
+function TrainingHub({ preview = false, signedIn = false, uid }) {
+  const focus = !preview && uid ? dailyWeaknessPriorities(null, uid)[0] : null;
   const media = (process.env.PUBLIC_URL || "") + "/media/";
   return <>
     <header className="training-hub-heading">
@@ -439,10 +412,11 @@ function TrainingHub({ preview = false, signedIn = false }) {
       <section className="training-track training-track-mistakes">
         <div className="training-track-copy">
           <span className="training-panel-icon"><WorkspaceIcon name="review" /></span>
-          <h2>Practice my mistakes</h2>
-          <p>{preview ? "Replay the moves you missed. Premium saves key positions from Game Review and brings them back when they're due." : "Get another shot at the moves you missed in your own games."}</p>
+          <h2>Personalized training</h2>
+          <p>Practice your recurring weaknesses with exercises from your games, scheduled for review.</p>
+          {focus && <p><strong>Training focus:</strong> {focus.title}</p>}
           {preview ? <Link className="training-action training-action-secondary" to="/my-games">Review a game free <WorkspaceIcon name="arrow" /></Link> :
-            <Link className="training-action training-action-secondary" to="/training?mode=mistakes">Practice my mistakes <WorkspaceIcon name="arrow" /></Link>}
+            <Link className="training-action training-action-secondary" to="/training?mode=mistakes">Start personalized training <WorkspaceIcon name="arrow" /></Link>}
         </div>
         <div className="training-track-preview" aria-hidden={preview ? undefined : true}>
           <img src={media + "training-mistakes-preview.webp"} alt={preview ? "Example Game Review position with the missed move marked." : ""} width="384" height="384" />
@@ -465,18 +439,18 @@ export default function TrainingPage() {
       {training && <nav className="training-mode-nav" aria-label="Daily training modes">
         <Link to="/training"><span aria-hidden="true">←</span> Daily training</Link>
         <Link to="/training?mode=patterns" aria-current={mode === "patterns" ? "page" : undefined}>Pattern recognition</Link>
-        {canPractice ? <Link to="/training?mode=mistakes" aria-current={mode === "mistakes" ? "page" : undefined}>My mistakes</Link> :
+        {canPractice ? <Link to="/training?mode=mistakes" aria-current={mode === "mistakes" ? "page" : undefined}>Personalized training</Link> :
           <Link to="/my-games">Game Review</Link>}
       </nav>}
       {mode === "patterns" ? <Suspense fallback={<p role="status">Loading pattern puzzles…</p>}>
         <PatternTraining key={canPractice ? user.uid : "preview"} uid={canPractice ? user.uid : undefined}
           membershipLink={{ ...TRAINING_MEMBERSHIP_LINK, state: { from: "/training?mode=patterns" } }} />
-      </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid} uid={user.uid} /> : <TrainingHub />}
-      {mode !== "patterns" && <TrainingHistory key={"history-" + user.uid} uid={user.uid} />}
+      </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid} uid={user.uid} /> : <TrainingHub uid={user.uid} />}
+
     </div>;
   }
   return <div className="training-page training-page-hub">
     <TrainingHub preview signedIn={Boolean(user)} />
-    {user && <TrainingHistory key={"history-" + user.uid} uid={user.uid} />}
+
   </div>;
 }
