@@ -1,4 +1,4 @@
-import { personalizeDueQueue, dueTrainingItems, loadDueTraining, summarizeTraining, weakOpeningLines, buildSavedReview, buildWeaknessScanReview } from "./workspace";
+import { summarizeMastery, personalizeDueQueue, dueTrainingItems, loadDueTraining, summarizeTraining, weakOpeningLines, buildSavedReview, buildWeaknessScanReview } from "./workspace";
 import { getDocsFromServer, where } from "firebase/firestore";
 
 jest.mock("../firebase", () => ({ db: {}, functions: {} }));
@@ -81,4 +81,15 @@ test("weakness scan saves the player's legal corrective move rather than opponen
   expect(buildWeaknessScanReview({ ...game, orientation: "black" }, { puzzles: [puzzle] }, 12, 3).items).toEqual([]);
   expect(buildWeaknessScanReview({ ...game, moves: [{ ...move, evaluationBefore: { lines: [{ firstMove: "a1b2" }] } }] }, { puzzles: [puzzle] }, 12, 3).items).toEqual([]);
   expect(buildWeaknessScanReview(game, { puzzles: [{ ...puzzle, conversionPosition: {} }] }, 12, 3).items[0].theme).toBe("Lost winning advantages");
+});
+
+test("mastery uses known latest attempts and excludes legacy hint-unknown records", () => {
+  expect(summarizeMastery([
+    { attempts: 5, cleanStreak: 5, dueAtMs: 20, lastCorrect: true, lastAssisted: false },
+    { attempts: 1, cleanStreak: 0, dueAtMs: 10, lastCorrect: true, lastAssisted: true },
+    { attempts: 2, dueAtMs: 5, lastCorrect: true },
+    { attempts: 1, dueAtMs: 30, lastCorrect: false, lastAssisted: false },
+    { dueAtMs: 1 }
+  ], 10)).toEqual({ total: 5, practiced: 4, mastered: 1, due: 3, independent: 1, sample: 3 });
+  expect(summarizeMastery([], 10)).toEqual({ total: 0, practiced: 0, mastered: 0, due: 0, independent: 0, sample: 0 });
 });

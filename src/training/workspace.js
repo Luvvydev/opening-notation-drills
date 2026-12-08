@@ -77,6 +77,24 @@ export async function loadDueTraining(uid, now = Date.now(), priorities = []) {
   } catch (_) { return base; }
 }
 
+// Account-wide training statistics, independent of the selected game filter.
+export function summarizeMastery(items, now = Date.now()) {
+  const known = items.filter(item => typeof item.lastCorrect === "boolean" && typeof item.lastAssisted === "boolean");
+  const independent = known.filter(item => item.lastCorrect && !item.lastAssisted).length;
+  return {
+    total: items.length,
+    practiced: items.filter(item => Number(item.attempts) > 0).length,
+    mastered: items.filter(item => Number(item.cleanStreak) >= 5).length,
+    due: items.filter(item => Number.isFinite(item.dueAtMs) && item.dueAtMs <= now).length,
+    independent, sample: known.length
+  };
+}
+
+export async function loadMasteryProgress(uid) {
+  const snapshot = await getDocsFromServer(query(collection(db, "users", uid, "trainingItems"), limit(500)));
+  return summarizeMastery(snapshot.docs.map(doc => doc.data()));
+}
+
 export async function loadTrainingHistory(uid) {
   const reviews = collection(db, "users", uid, "reviewSummaries");
   const snapshot = await getDocsFromServer(query(reviews, orderBy("analyzedAtMs", "desc"), limit(200)));

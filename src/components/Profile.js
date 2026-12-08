@@ -16,6 +16,8 @@ import { loadProgress, loadLearnProgress, getOpeningCompletionSummary } from "./
 import { getStreakState } from "../utils/streak";
 import { readWeaknessAccounts, readWeaknessTrend } from "../review/weaknessInsights";
 
+import { loadMasteryProgress } from "../training/workspace";
+
 const LS_SETTINGS_KEY = "notation_trainer_opening_settings_v1";
 const SECRET_UNLOCK_KEY = "chessdrills.secret_easteregg_v1";
 const AVATAR_KEY = "chessdrills.avatar_v1";
@@ -271,6 +273,22 @@ export default function Profile() {
   const paypalSubscriptionId = (userData && userData.paypalSubscriptionId) || (userDoc && userDoc.paypalSubscriptionId) || "";
   const membershipSource = (userData && userData.membershipSource) || (userDoc && userDoc.membershipSource) || "";
   const trialRemainingLabel = trialActive ? formatTrialRemaining(trialEndsAtMs) : "";
+
+  const [masteryProgress, setMasteryProgress] = useState(null);
+  const masteryUid = user?.uid;
+  const masteryAccess = hasPaidMembership || trialActive;
+  useEffect(() => {
+    setMasteryProgress(null);
+    if (!masteryUid || !masteryAccess) return;
+    let active = true;
+    loadMasteryProgress(masteryUid).then(stats => {
+      if (active) setMasteryProgress({ uid: masteryUid, stats });
+    }).catch(() => {
+      if (active) setMasteryProgress({ uid: masteryUid, error: true });
+    });
+    return () => { active = false; };
+  }, [masteryUid, masteryAccess]);
+  const mastery = masteryAccess && masteryProgress?.uid === masteryUid ? masteryProgress : null;
 
   const localProgress = loadProgress();
   const localLearnProgress = loadLearnProgress();
@@ -1087,6 +1105,17 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
               </div>
               <Link className="profile-focus-btn profile-training-action" to={trainingFocus ? `/my-games?focus=weakness&category=${trainingFocus.key}` : "/my-games"}>{trainingFocus ? "Practice" : "Analyze games"} →</Link>
             </div>
+            {masteryAccess && <details className="profile-trends">
+              <summary>Personalized training progress</summary>
+              {!mastery ? <p>Loading training progress…</p> : mastery.error ? <p>Training progress unavailable. Reopen Profile to retry.</p> : <>
+                <div className="profile-mastery-stats">
+                  <div><strong>{mastery.stats.mastered}</strong><span>Mastered</span></div>
+                  <div><strong>{Math.min(5, mastery.stats.due)}</strong><span>Ready to practice</span></div>
+                  <div><strong>{mastery.stats.practiced}</strong><span>Positions practiced</span></div>
+                </div>
+                <Link className="profile-focus-btn" to="/training">Personalized training →</Link>
+              </>}
+            </details>}
             {weaknessTrend && <details className="profile-trends">
               <summary>Your progress</summary>
               <div className="profile-trends-heading"><small>Previous 10 vs latest 10 games</small></div>
