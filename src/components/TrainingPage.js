@@ -273,6 +273,14 @@ function DailyPractice({ uid }) {
     return () => { cancelled = true; };
   }, [uid, reload]);
 
+  useEffect(() => {
+    // Do not replace an active session; new priorities apply to the next session.
+    if (queue && queue.length) return undefined;
+    const refresh = () => setReload(value => value + 1);
+    window.addEventListener("weakness:cloud-updated", refresh);
+    return () => window.removeEventListener("weakness:cloud-updated", refresh);
+  }, [queue]);
+
   const waitingForPositions = !queue || !queue.length;
   useEffect(() => {
     if (!waitingForPositions) return undefined;
@@ -379,6 +387,12 @@ function TrainingPlaceholder() {
 }
 
 function TrainingHub({ preview = false, signedIn = false, uid }) {
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const update = () => refresh(value => value + 1);
+    window.addEventListener("weakness:cloud-updated", update);
+    return () => window.removeEventListener("weakness:cloud-updated", update);
+  }, []);
   const focus = !preview && uid ? dailyWeaknessPriorities(null, uid)[0] : null;
   const media = (process.env.PUBLIC_URL || "") + "/media/";
   return <>

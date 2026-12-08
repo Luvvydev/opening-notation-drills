@@ -237,6 +237,10 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow write: if false;
       }
+      match /weaknessHistory/{accountId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
       match /trainingState/{stateId} {
         allow read: if isOwner(userId);
         allow write: if false;

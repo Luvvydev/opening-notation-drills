@@ -331,6 +331,7 @@ export default function Profile() {
   useEffect(() => {
     const refresh = () => setActivityTick((x) => x + 1);
     window.addEventListener("weakness:updated", refresh);
+    window.addEventListener("weakness:cloud-updated", refresh);
     window.addEventListener("storage", refresh);
     window.addEventListener("focus", refresh);
     window.addEventListener("activity:updated", refresh);
@@ -339,6 +340,7 @@ export default function Profile() {
     window.addEventListener("streak:updated", refresh);
     return () => {
       window.removeEventListener("weakness:updated", refresh);
+      window.removeEventListener("weakness:cloud-updated", refresh);
       window.removeEventListener("storage", refresh);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("activity:updated", refresh);

@@ -10,6 +10,7 @@ import ReviewWorkspace from './components/ReviewWorkspace';
 import WorkspaceShell from './components/WorkspaceShell';
 
 import { schedulePagePreloads } from './utils/preloadPages';
+import { installWeaknessCloudSync } from './review/weaknessCloudSync';
 import { installCloudSync } from './utils/cloudSync';
 import { trackDay2Return, trackFirstVisit, trackMembershipMilestones } from './utils/trackEvent';
 
@@ -53,6 +54,9 @@ function CloudSyncInstaller() {
       if (off) off();
     };
   }, [user]);
+
+  const userId = user?.uid;
+  useEffect(() => installWeaknessCloudSync(userId), [userId]);
 
   return null;
 }

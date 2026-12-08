@@ -185,3 +185,21 @@ export function readWeaknessTrend(storage, uid, accountKey, groupKey) {
     return { ...details, sampleSize, recent, earlier };
   } catch (_) { return null; }
 }
+
+// Merge cloud history into the existing cache without emitting a new upload event.
+export function mergeCloudWeaknessHistory(storage, uid, account, preferLocal = true) {
+  const key = `${historyPrefix}:${uid}:${account.source}:${account.username.toLowerCase()}`;
+  const previous = readHistory(storage, key);
+  const trainedAt = Math.min(previous.trainedAt || Infinity, account.trainedAt || Infinity);
+  const byId = new Map();
+  const local = (previous.games || []).filter(validGame);
+  (preferLocal ? [...account.games, ...local] : [...local, ...account.games]).forEach(game => {
+    if (validGame(game)) byId.set(game.id, { ...byId.get(game.id), ...game });
+  });
+  const ordered = [...byId.values()].sort((a,b) => b.playedAt - a.playedAt || a.id.localeCompare(b.id));
+  const games = Number.isFinite(trainedAt) ? [...ordered.filter(g => g.playedAt >= trainedAt).slice(0,100), ...ordered.filter(g => g.playedAt < trainedAt).slice(0,100)] : ordered.slice(0,100);
+  const next = JSON.stringify({ source: account.source, username: account.username, games, trainedAt: Number.isFinite(trainedAt) ? trainedAt : null });
+  if (storage.getItem(key) === next) return false;
+  storage.setItem(key, next);
+  return true;
+}

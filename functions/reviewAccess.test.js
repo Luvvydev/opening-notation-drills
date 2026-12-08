@@ -13,6 +13,7 @@ function fixture(user, training = false) {
   const sandbox = { exports: {}, require: (name) => {
     if (name === "crypto") return require("node:crypto");
     if (name === "./trainingWorkspace") return { hasTrainingAccess, createTrainingHandler: ({ timestamp }) => () => timestamp() };
+    if (name === "./weaknessHistory") return require("./weaknessHistory");
     if (name === "firebase-admin/firestore") return { FieldValue };
     if (name === "firebase-admin") return { initializeApp() {}, firestore };
     if (name === "firebase-functions") return { https: { HttpsError },

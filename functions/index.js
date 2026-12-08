@@ -595,3 +595,7 @@ exports.trainingWorkspace = functions.region(REGION).https.onCall(createTraining
   db, timestamp: () => FieldValue.serverTimestamp(),
   HttpsError: functions.https.HttpsError
 }));
+
+exports.weaknessHistory = functions.region(REGION).https.onCall(require('./weaknessHistory').createWeaknessHandler({
+  db, HttpsError: functions.https.HttpsError
+}));
