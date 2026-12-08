@@ -1,4 +1,4 @@
-import { getConversionPosition, markWeaknessPractice, readWeaknessTrend, saveWeaknessHistory, recommendWeakness, summarizeWeaknesses, prioritizeWeaknessPuzzles, weaknessKeyForThreat } from './weaknessInsights';
+import { compareWeaknessHistory, getConversionPosition, markWeaknessPractice, readWeaknessTrend, saveWeaknessHistory, recommendWeakness, summarizeWeaknesses, prioritizeWeaknessPuzzles, weaknessKeyForThreat } from './weaknessInsights';
 
 test('offers conversion only for the mistake that lost the advantage', () => {
   const mistake = {
@@ -95,4 +95,16 @@ test('guided practice prioritizes the requested category without dropping other 
   expect(prioritizeWeaknessPuzzles(puzzles, 'conversion').map(item => item.id)).toEqual(['c', 'a', 'b']);
   expect(prioritizeWeaknessPuzzles(puzzles, null)).toBe(puzzles);
   expect(weaknessKeyForThreat({ kind: 'backRank' })).toBe('mate');
+});
+
+
+test('compares separate chronological samples and excludes unknown categories', () => {
+  const games = Array.from({ length: 25 }, (_, i) => ({
+    playedAt: i + 1, hanging: i < 10, ...(i >= 5 ? { fork: i < 15 } : {}),
+  }));
+  const comparisons = compareWeaknessHistory(games);
+  expect(comparisons.find(item => item.key === 'hanging')).toMatchObject({ earlier: 5, recent: 0, sampleSize: 10 });
+  expect(comparisons.find(item => item.key === 'fork')).toMatchObject({ earlier: 10, recent: 0, sampleSize: 10 });
+  expect(comparisons.find(item => item.key === 'mate')).toMatchObject({ analyzed: 0 });
+  expect(comparisons.find(item => item.key === 'mate').sampleSize).toBeUndefined();
 });

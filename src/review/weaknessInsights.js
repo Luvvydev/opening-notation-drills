@@ -135,6 +135,19 @@ export function readWeaknessAccounts(storage, uid) {
   }).filter(data => data.username && data.source && data.games.length);
 }
 
+// Compare consecutive, non-overlapping samples of known results for each category.
+// These are observed game trends, not evidence that practice caused a change.
+export function compareWeaknessHistory(games) {
+  const ordered = [...games].sort((a, b) => b.playedAt - a.playedAt);
+  return weaknessCategories.map(category => {
+    const known = ordered.filter(game => typeof game[category.key] === 'boolean');
+    if (known.length < sampleSize * 2) return { ...category, analyzed: known.length };
+    const recent = known.slice(0, sampleSize).filter(game => game[category.key]).length;
+    const earlier = known.slice(sampleSize, sampleSize * 2).filter(game => game[category.key]).length;
+    return { ...category, analyzed: known.length, sampleSize, recent, earlier };
+  });
+}
+
 export function readWeaknessTrend(storage, uid, accountKey, groupKey) {
   if (!uid) return null;
   try {
@@ -164,6 +177,7 @@ export function readWeaknessTrend(storage, uid, accountKey, groupKey) {
       groupKey: group.key, groups: byCoverage.map(g => ({ key: g.key, speed: g.speed, rated: g.rated, count: g.games.length })),
       totalGames: games.length, gameCount: group.games.length, hangingCount: group.games.filter(game => game.hanging).length,
       earlierCount: group.earlier.length, recentCount: group.recent.length,
+      comparisons: account.key !== 'all' && group.key !== 'all' ? compareWeaknessHistory(group.games) : [],
       weaknesses: summarizeWeaknesses(group.games), recommendation: recommendWeakness(group.games) };
     if (group.key === 'all' || group.earlier.length < sampleSize || group.recent.length < sampleSize) return details;
     const recent = group.recent.slice(0, sampleSize).filter(game => game.hanging).length;

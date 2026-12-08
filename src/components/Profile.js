@@ -245,8 +245,8 @@ export default function Profile() {
   const [username, setUsername] = useState("");
   const [userData, setUserData] = useState(null);
   const [activityTick, setActivityTick] = useState(0);
-  const [weaknessAccount, setWeaknessAccount] = useState("all");
-  const [weaknessGroup, setWeaknessGroup] = useState("all");
+  const [weaknessAccount, setWeaknessAccount] = useState("auto");
+  const [weaknessGroup, setWeaknessGroup] = useState("auto");
   const [showBoardPreview, setShowBoardPreview] = useState(true);
   const [profileError, setProfileError] = useState("");
   const [membershipActionError, setMembershipActionError] = useState("");
@@ -851,10 +851,21 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
   let weaknessStorageUnavailable = false;
   try {
     weaknessAccounts = readWeaknessAccounts(window.localStorage, user.uid);
-    weaknessTrend = readWeaknessTrend(window.localStorage, user.uid, weaknessAccount, weaknessGroup);
+    const storage = window.localStorage;
+    const candidates = weaknessAccounts.flatMap(account => {
+      const groups = [...new Set(account.games.map(game => `${game.speed}:${game.rated}`))];
+      return groups.map(group => ({ account, group, games: account.games.filter(game => `${game.speed}:${game.rated}` === group) }));
+    }).filter(item => weaknessAccount === "auto" || item.account.key === weaknessAccount)
+      .sort((a, b) => Number(b.games.length >= 20) - Number(a.games.length >= 20) || b.games[0].playedAt - a.games[0].playedAt);
+    const preferred = candidates[0];
+    weaknessTrend = readWeaknessTrend(storage, user.uid,
+      weaknessAccount === "auto" ? preferred?.account.key : weaknessAccount,
+      weaknessGroup === "auto" ? preferred?.group : weaknessGroup);
   } catch (_) { weaknessStorageUnavailable = true; }
 
   const trainingFocus = weaknessTrend?.recommendation;
+  const trendRows = (weaknessTrend?.comparisons || []).filter(item => item.sampleSize && (item.earlier || item.recent))
+    .sort((a, b) => Math.max(b.earlier, b.recent) - Math.max(a.earlier, a.recent));
 
   return (
     <>
@@ -1049,34 +1060,54 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
             <div className="profile-weakness-header">
               <h2>Training focus</h2>
               {weaknessTrend && <div className="profile-weakness-filters">
-                <select aria-label="Chess account" className="profile-select" value={weaknessTrend.accountKey} onChange={e => { setWeaknessAccount(e.target.value); setWeaknessGroup("all"); }}>
-                  <option value="all">All accounts</option>
+                <select aria-label="Chess account" className="profile-select" value={weaknessTrend.accountKey} onChange={e => { setWeaknessAccount(e.target.value); setWeaknessGroup("auto"); }}>
                   {weaknessAccounts.map(account => <option key={account.key} value={account.key}>{account.username} · {account.source === "lichess" ? "Lichess" : "Chess.com"}</option>)}
                 </select>
                 <select aria-label="Game type" className="profile-select" value={weaknessTrend.groupKey} onChange={e => setWeaknessGroup(e.target.value)}>
-                  <option value="all">All games</option>
                   {weaknessTrend.groups.map(group => <option key={group.key} value={group.key}>{group.rated ? "Rated" : "Unrated"} {group.speed}</option>)}
                 </select>
               </div>}
             </div>
             <div className="profile-training-focus">
+              <div className="profile-training-main">
               <div className="profile-training-copy">
                 <h3>{trainingFocus ? trainingFocus.title : weaknessTrend ? "Keep practicing" : "Find your weaknesses"}</h3>
-                <p>{trainingFocus ? trainingFocus.tip : weaknessTrend ? "No tracked weaknesses detected in this sample. Analyze more games to learn more." : weaknessStorageUnavailable ? "Browser storage is unavailable." : "Analyze recent games to find positions to practice."}</p>
-                {trainingFocus && <small>{trainingFocus.count} of {trainingFocus.analyzed} analyzed games contained {trainingFocus.label}.{trainingFocus.analyzed < 5 ? " Small sample." : ""}</small>}
+                {!trainingFocus && <p>{weaknessTrend ? "No tracked weaknesses detected in this sample. Analyze more games to learn more." : weaknessStorageUnavailable ? "Browser storage is unavailable." : "Analyze recent games to find positions to practice."}</p>}
+                {trainingFocus && <small>{({
+                  hanging: "Check whether your pieces are safe before you move.",
+                  opponent: "Look for your opponent’s threats before planning your next move.",
+                  fork: "Look for knight moves that attack two pieces at once.",
+                  mate: "Look for an immediate checkmate before choosing your move.",
+                  mateTwo: "Look for forcing moves that lead to checkmate in two.",
+                  otherFork: "Look for chances to attack two pieces with one move.",
+                  skewer: "Look for valuable pieces lined up behind each other.",
+                  discovered: "Look for moves that uncover a check on the king.",
+                  conversion: "You're reaching winning positions. The next step is turning those leads into wins."
+                })[trainingFocus.key] || trainingFocus.tip}</small>}
               </div>
-              <Link className="profile-focus-btn profile-training-action" to={trainingFocus ? `/my-games?focus=weakness&category=${trainingFocus.key}` : "/my-games"}>{trainingFocus ? "Practice weaknesses" : "Analyze games"} →</Link>
+              <Link className="profile-focus-btn profile-training-action" to={trainingFocus ? `/my-games?focus=weakness&category=${trainingFocus.key}` : "/my-games"}>{trainingFocus ? "Practice" : "Analyze games"} →</Link>
             </div>
-            {weaknessTrend && <details className="profile-training-details">
-              <summary>Progress details</summary>
-              {weaknessTrend.weaknesses.filter(item => item.count > 0).map(item => <div className="profile-weakness-meter" key={item.key}><div><span>{item.label}</span><span>{item.count} of {item.analyzed} games</span></div></div>)}
+            {weaknessTrend && <details className="profile-trends">
+              <summary>Your progress</summary>
+              <div className="profile-trends-heading"><small>Previous 10 vs latest 10 games</small></div>
+              {trendRows.length ? <div className="profile-trends-list">
+                {trendRows.map(item => <div className="profile-trend-row" key={item.key}>
+                  <span>{item.label.charAt(0).toUpperCase() + item.label.slice(1)}</span>
+                  <strong className={item.recent < item.earlier ? "trend-better" : item.recent > item.earlier ? "trend-worse" : "trend-same"}>{item.earlier * 10}% → {item.recent * 10}%</strong>
+                  <span className={item.recent < item.earlier ? "trend-better" : item.recent > item.earlier ? "trend-worse" : "trend-same"}>{item.recent < item.earlier ? "Fewer" : item.recent > item.earlier ? "More" : "Same"}</span>
+                </div>)}
+              </div> : <p>{weaknessTrend.comparisons?.some(item => item.sampleSize) ? "No mistakes detected in comparable samples." : "Analyze 20 games of this type to see progress."}</p>}
+              <details className="profile-training-details">
+                <summary>All stats</summary>
+                {weaknessTrend.weaknesses.filter(item => item.count > 0).map(item => <div className="profile-weakness-meter" key={item.key}><div><span>{item.label}</span><span>{item.count} of {item.analyzed} games</span></div></div>)}
               <p>Material awareness progress</p>
               {weaknessTrend.sampleSize ? <div className="profile-weakness-comparison">
                 <strong>{weaknessTrend.earlier - weaknessTrend.recent >= 2 ? "You're leaving pieces hanging less frequently." : weaknessTrend.recent - weaknessTrend.earlier >= 2 ? "You're leaving pieces hanging more frequently." : "Your material awareness is about the same."}</strong>
                 {[["Before training", weaknessTrend.earlier], ["Recent games", weaknessTrend.recent]].map(([label, count]) => <div className="profile-weakness-meter" key={label}><div><span>{label}</span><span>{count} of {weaknessTrend.sampleSize}</span></div><meter min={0} max={weaknessTrend.sampleSize} value={count} aria-label={label} /></div>)}
               </div> : weaknessTrend.accountKey === "all" || weaknessTrend.groupKey === "all" ? <p>Select an account and game type to compare like-for-like progress.</p> : weaknessTrend.trainedAt ? <p>{Math.max(0, 10 - weaknessTrend.recentCount)} more games after training and {Math.max(0, 10 - weaknessTrend.earlierCount)} before training needed.</p> : <p>Practice hanging pieces to start tracking improvement.</p>}
-              <small className="profile-weakness-note">Saved on this browser. Analyzed games only.</small>
+              </details>
             </details>}
+            </div>
           </section>
 
           <div className="activity-section">
