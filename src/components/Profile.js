@@ -1,6 +1,6 @@
 // Profile.js
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import TopNav from "./TopNav";
 import { useAuth } from "../auth/AuthProvider";
 import { db, functions, serverTimestamp } from "../firebase";
@@ -276,6 +276,14 @@ export default function Profile() {
 
   const [masteryProgress, setMasteryProgress] = useState(null);
   const masteryUid = user?.uid;
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash !== "#membership" || !masteryUid) return;
+    const section = document.getElementById("membership");
+    if (!section) return;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+  }, [hash, masteryUid]);
   const masteryAccess = hasPaidMembership || trialActive;
   useEffect(() => {
     setMasteryProgress(null);
@@ -1323,8 +1331,8 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
 
             </div>
           </div>
-            <div className="profile-membership-tools">
-              <div className="profile-membership-title">Membership</div>
+            <section className="profile-membership-tools" id="membership" tabIndex={-1} aria-labelledby="profile-membership-title">
+              <div className="profile-membership-title" id="profile-membership-title">Membership</div>
 
               {
               membershipTier === "lifetime" ? (
@@ -1398,7 +1406,7 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
                 </div>
               )
             }
-            </div>
+            </section>
         </div>
       </div>
     </>

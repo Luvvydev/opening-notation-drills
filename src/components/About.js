@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
-import Chessboard from 'chessboardjsx';
+import React, { useState } from 'react';
 import WorkspaceIcon from './WorkspaceIcon';
 import TopNav from './TopNav';
 import SEO from './SEO';
@@ -13,13 +12,24 @@ import { useAuth } from "../auth/AuthProvider";
 import { trackEvent, trackOncePerUser } from "../utils/trackEvent";
 
 
+const GUIDE_MEDIA = (process.env.PUBLIC_URL || "") + "/media/pattern-recognition-guide";
+
+const MEMBER_TRAINING = [
+  { path: "/training?mode=patterns", icon: "puzzles", title: "Pattern Recognition", detail: "Spot common tactics faster." },
+  { path: "/training?mode=mistakes", icon: "review", title: "Personalized Training", detail: "Practice mistakes from your own games." },
+  { path: "/openings", icon: "openings", title: "Opening Training", detail: "Learn and drill your repertoire." }
+];
+
 const PAYMENT_METHODS = [
   { key: "paypal", label: "Continue with PayPal", detail: "Open secure PayPal checkout" },
   { key: "card", label: "Continue with Card", detail: "Pay by card through PayPal" }
 ];
 
 export default function About(props) {
-  const { user, hasPaidMembership, trialActive, trialEligible } = useAuth();
+  const { user, userDoc, membershipTier, hasPaidMembership, trialActive, trialEligible } = useAuth();
+  const lifetime = membershipTier === "lifetime";
+  const membershipPlan = userDoc?.membershipPlan;
+  const subscriptionLabel = membershipPlan === "yearly" ? "Yearly subscription" : membershipPlan === "monthly" ? "Monthly subscription" : "Premium subscription";
   const [trialBusy, setTrialBusy] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
@@ -45,7 +55,7 @@ export default function About(props) {
     } catch (_) {}
   };
 
-  const goBack = () => {
+  const goBack = (fallback = "/openings") => {
     const rawFrom = fromState && typeof fromState.from === "string" ? fromState.from : "";
     const from = rawFrom.indexOf("#/") === 0 ? rawFrom.slice(1) : rawFrom;
 
@@ -55,7 +65,7 @@ export default function About(props) {
     }
 
     try {
-      window.location.href = from && from.charAt(0) === "/" ? from : "/openings";
+      window.location.href = from && from.charAt(0) === "/" ? from : fallback;
     } catch (_) {}
   };
 
@@ -158,26 +168,43 @@ export default function About(props) {
 
   return (
     <div className="about-page membership-page">
-      <SEO title="ChessDrills Premium | ChessDrills" description="Get full opening training, Mistake Packs from multiple games, and saved Daily Training with ChessDrills Premium." canonical="https://chessdrills.net/about" image="https://chessdrills.net/logo512.png" />
+      <SEO title="ChessDrills Premium | ChessDrills" description="Train Pattern Recognition, practice mistakes from your own games, and unlock full opening training with ChessDrills Premium." canonical="https://chessdrills.net/about" image="https://chessdrills.net/logo512.png" />
       <TopNav active="about" title="Chess Opening Drills" />
       <div className="membership-wrap">
-        <section className="membership-hero" aria-labelledby="membership-heading">
-          <div>
-            <p className="membership-eyebrow">CHESSDRILLS PREMIUM</p>
-            <h1 id="membership-heading">Turn your mistakes into your next practice session.</h1>
-            <p className="membership-lead">Review unlimited games and practice mistakes from each game for free. Premium adds full opening training, Mistake Packs, and saved Daily Training.</p>
-            <ul className="membership-highlights"><li>Full opening training</li><li>Mistake Packs</li><li>Daily Training</li></ul>
-          </div>
-          <MembershipPreview />
-        </section>
+        {hasPaidMembership ? (
+          <section className="membership-trial membership-active" aria-labelledby="membership-heading">
+            <WorkspaceIcon name="info" />
+            <div>
+              <h1 id="membership-heading">Your Premium membership is active</h1>
+              <p className="membership-active-details">
+                <span>{lifetime ? "Lifetime Member" : subscriptionLabel}</span>
+                {!lifetime && <a className="membership-profile-link" href="/profile#membership">Manage or cancel subscription</a>}
+              </p>
+            </div>
+            <button type="button" className="membership-primary" onClick={() => goBack("/training")}>Continue training</button>
+          </section>
+        ) : <>
+          <section className="membership-hero" aria-labelledby="membership-heading">
+            <div>
+              <p className="membership-eyebrow">CHESSDRILLS PREMIUM</p>
+              <h1 id="membership-heading">Know what to practice next.</h1>
+              <p className="membership-lead">Spot tactics faster with Pattern Recognition and practice saved mistakes from your own games.</p>
+              <p className="membership-free">Unlimited Game Review and practice from each reviewed game are free.</p>
+            </div>
+            <MembershipPreview />
+          </section>
 
-        {showLockedNote && <div className="about-note"><div className="about-note-title">That feature is included with Premium.</div><div className="about-note-sub">Choose a membership below{!user || trialEligible ? ', or start your free trial.' : '.'}</div></div>}
+          {showLockedNote && !trialActive && <div className="about-note"><div className="about-note-title">That feature is included with Premium.</div><div className="about-note-sub">Choose a membership below{!user || trialEligible ? ', or start your free trial.' : '.'}</div></div>}
 
-        <section className="membership-trial" aria-label="Membership access">
-          <WorkspaceIcon name="info" />
-          <div><h2>{hasPaidMembership ? 'Your Premium membership is active' : trialActive ? 'Your free trial is active' : !user || trialEligible ? 'Try Premium free for 3 days' : 'Your free trial has ended'}</h2><p>{hasPaidMembership ? 'Continue training with full access to Premium features.' : trialActive ? 'You have full access to Premium training until your trial ends automatically.' : !user || trialEligible ? 'Try full opening training, Mistake Packs, and Daily Training. No card required.' : 'Choose a plan below to continue your Premium training.'}</p></div>
-          {(hasPaidMembership || trialActive || !user || trialEligible) && <button type="button" className="membership-primary" onClick={startFreeTrial} disabled={trialBusy || checkoutBusy}>{trialBusy ? 'Starting trial...' : hasPaidMembership || trialActive ? 'Continue training' : 'Start free trial'}</button>}
-        </section>
+          <section className="membership-trial" aria-label="Membership access">
+            <WorkspaceIcon name="info" />
+            <div>
+              <h2>{trialActive ? 'Your free trial is active' : !user || trialEligible ? 'Try Premium free for 3 days' : 'Your free trial has ended'}</h2>
+              <p>{trialActive ? 'You have full access to Premium training until your trial ends automatically.' : !user || trialEligible ? 'Try every Premium feature. No card required.' : 'Choose a plan below to continue your Premium training.'}</p>
+            </div>
+            {(trialActive || !user || trialEligible) && <button type="button" className="membership-primary" onClick={trialActive ? () => goBack("/training") : startFreeTrial} disabled={trialBusy || checkoutBusy}>{trialBusy ? 'Starting trial...' : trialActive ? 'Continue training' : 'Start free trial'}</button>}
+          </section>
+        </>}
 
         {!hasPaidMembership && <section className="membership-pricing" aria-labelledby="membership-pricing-heading">
           <h2 id="membership-pricing-heading">One membership. All your training.</h2>
@@ -200,17 +227,30 @@ export default function About(props) {
           </div>
         </section>}
 
-        <section className="membership-benefits" aria-label="Included with Premium">
-          <div><WorkspaceIcon name="review" /><div><h2>Save reviews for Daily Training</h2><p>Save your review history and mistake positions, then revisit them in Daily Training.</p></div></div>
-          <div><WorkspaceIcon name="puzzles" /><div><h2>Build Mistake Packs</h2><p>Combine puzzles from mistakes across multiple recent games.</p></div></div>
-          <div><WorkspaceIcon name="openings" /><div><h2>Build your repertoire</h2><p>All opening courses and training modes, with hints, spaced repetition, and saved progress.</p></div></div>
-        </section>
+        {hasPaidMembership && <section className="membership-training" aria-labelledby="member-training-heading">
+          <h2 id="member-training-heading">Your Premium training</h2>
+          <div className="membership-training-links">
+            {MEMBER_TRAINING.map(({ path, icon, title, detail }) => (
+              <a className="membership-training-link" href={path} key={path}>
+                <WorkspaceIcon name={icon} />
+                <div><strong>{title}</strong><p>{detail}</p></div>
+                <span aria-hidden="true">→</span>
+              </a>
+            ))}
+          </div>
+        </section>}
+
+        {!hasPaidMembership && <section className="membership-benefits" aria-label="Included with Premium">
+          <div><WorkspaceIcon name="puzzles" /><div><h2>Pattern Recognition</h2><p>Repeat easy tactics across different positions so the same ideas stand out in your games.</p></div></div>
+          <div><WorkspaceIcon name="review" /><div><h2>Personalized Training</h2><p>Revisit your saved mistakes in short sessions or combine mistakes from several games into a Mistake Pack.</p></div></div>
+          <div><WorkspaceIcon name="openings" /><div><h2>Full opening training</h2><p>Practice and drill your repertoire with hints, spaced repetition, and saved progress.</p></div></div>
+        </section>}
         <section className="membership-faq" aria-label="Membership questions">
           <h2>Questions about membership?</h2>
-          <details><summary>How does the free trial work?</summary><p>Eligible accounts get 3 days of Premium training, including full opening Practice and Drill, Mistake Packs, and Daily Training. No card is required. The trial ends automatically. A paid subscription starts only if you choose one.</p></details>
-          <details><summary>What is included with Premium?</summary><p>Full access to opening courses and training modes, Mistake Packs from multiple games, and Daily Training with saved review history and mistake positions.</p></details>
-          <details><summary>How am I billed?</summary><p>The yearly plan is $39 billed once per year. The monthly plan is $5.99 billed each month. Paid subscriptions renew automatically until canceled. Card and PayPal payments are processed through PayPal.</p></details>
-          <details><summary>Do I need an account?</summary><p>Anyone can review unlimited games and practice puzzles from each game without an account. Create an account to start a Premium trial, subscribe, or sync your training progress.</p></details>
+          {!hasPaidMembership && <details><summary>How does the free trial work?</summary><p>Eligible accounts get 3 days of full Premium access. No card is required. The trial ends automatically. A paid subscription starts only if you choose one.</p></details>}
+          <details><summary>What is included with Premium?</summary><p>Pattern Recognition, personalized training with saved mistakes and review history, Mistake Packs from multiple games, and full opening training.</p></details>
+          {!lifetime && <details><summary>How am I billed?</summary><p>The yearly plan is $39 billed once per year. The monthly plan is $5.99 billed each month. Paid subscriptions renew automatically until canceled. Card and PayPal payments are processed through PayPal.</p></details>}
+          {!hasPaidMembership && <details><summary>Do I need an account?</summary><p>Anyone can review unlimited games and practice puzzles from each game without an account. Create an account to start a Premium trial, subscribe, or sync your training progress.</p></details>}
         </section>
       </div>
     </div>
@@ -218,18 +258,13 @@ export default function About(props) {
 }
 
 function MembershipPreview() {
-  const frame = useRef(null);
-  const [width, setWidth] = useState(240);
-  useEffect(() => {
-    const measure = () => { if (frame.current && frame.current.clientWidth) setWidth(Math.floor(Math.min(280, frame.current.clientWidth) / 8) * 8); };
-    measure();
-    const observer = window.ResizeObserver ? new window.ResizeObserver(measure) : null;
-    if (observer) observer.observe(frame.current);
-    window.addEventListener('resize', measure);
-    return () => { if (observer) observer.disconnect(); window.removeEventListener('resize', measure); };
-  }, []);
-  return <div className="membership-preview" aria-label="Example training preview">
-    <div className="membership-preview-board" ref={frame}><Chessboard width={width} position="rnbqkb1r/ppp1pppp/5n2/3p4/3P1B2/4P3/PPP2PPP/RN1QKBNR b KQkq - 0 3" draggable={false} showNotation squareStyles={{ e3: { backgroundColor: 'rgba(244,197,66,.45)' } }} /><span>Example training position</span></div>
-    <div className="membership-preview-copy"><div className="membership-preview-step"><WorkspaceIcon name="review" /><span>Game Review</span></div><h2>Your game. Your practice.</h2><p>Find the moves you missed, then practice them on the board.</p><div className="membership-preview-flow"><span>1</span> Import your games<span>2</span> Select a game to review<span>3</span> Train your mistakes</div><div className="membership-preview-opening"><WorkspaceIcon name="openings" /><div><strong>Opening training</strong><p>Learn the plan. Play the moves. Use a hint when you need one.</p></div></div></div>
-  </div>;
+  return (
+    <a className="membership-preview" href="/training?mode=patterns">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcSet={GUIDE_MEDIA + "-poster.jpg"} />
+        <img src={GUIDE_MEDIA + "-preview.webp"} width="800" height="450" alt="" />
+      </picture>
+      <span>See how Pattern Recognition works <span aria-hidden="true">→</span></span>
+    </a>
+  );
 }
