@@ -54,7 +54,7 @@ test("guests see the paid offer while review stays available without signup", ()
 test.each([null, { uid: "free" }])("visitors without Premium can watch the guide but cannot start practice (%j)", async (user) => {
   useAuth.mockReturnValue({ user, membershipActive: false });
   const screen = render(<MemoryRouter initialEntries={["/training?mode=patterns"]}><TrainingPage /></MemoryRouter>);
-  const watch = await waitForElement(() => screen.getByRole("button", { name: /Why train this/ }));
+  const watch = await waitForElement(() => screen.getByRole("button", { name: "Watch the guide" }));
   expect(screen.queryByRole("button", { name: "Start practice" })).toBeNull();
   expect(screen.getByLabelText("Difficulty").disabled).toBe(true);
   expect(screen.getByRole("link", { name: "Unlock practice with Premium" }).getAttribute("href")).toBe("/about");

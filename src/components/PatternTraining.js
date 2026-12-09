@@ -12,9 +12,10 @@ import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMo
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const LEVELS = Object.keys(PATTERN_LEVEL_THEMES).map(Number);
-const SOURCE_URL = "https://database.lichess.org/#puzzles";
 const GUIDE = (process.env.PUBLIC_URL || "") + "/media/pattern-recognition-guide";
 const GUIDE_VERSION = "?v=6";
+const GUIDE_POSTER = GUIDE + "-poster.jpg";
+const PATTERN_PREVIEW = GUIDE + "-preview.webp";
 const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal" };
 
 function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish }) {
@@ -366,7 +367,6 @@ export default function PatternTraining({ uid, membershipLink }) {
       }} />;
   }
 
-  const practicedToday = progress.lastDate === localTrainingDate();
   return <>
     {summary && <section className="training-start pattern-summary">
       <h2 ref={summaryHeading} tabIndex={-1}>Session complete</h2>
@@ -376,8 +376,10 @@ export default function PatternTraining({ uid, membershipLink }) {
     </section>}
     <section className="pattern-setup">
       <div className="pattern-setup-main">
-        <h1>Pattern recognition</h1>
-        <p className="pattern-quick-start">Find the target. Check the reply.</p>
+        <header className="pattern-setup-heading">
+          <h1>Pattern recognition</h1>
+          <p className="pattern-quick-start">This is how you get better at chess fast.</p>
+        </header>
         <form className="pattern-form" onSubmit={(event) => { event.preventDefault(); start(); }}>
           <label>Difficulty
             <select value={level} disabled={!canPractice || loadingPuzzles} onChange={(event) => {
@@ -396,27 +398,28 @@ export default function PatternTraining({ uid, membershipLink }) {
                 .map(([key, name]) => <option key={key} value={key}>{name}</option>)}
             </select>
           </label>
-          {canPractice ? <button type="submit" disabled={loadingPuzzles}>Start practice</button> :
-            <Link className="training-action" to={membershipLink}>Unlock practice with Premium</Link>}
+          <div className="pattern-actions">
+            {canPractice ? <button type="submit" disabled={loadingPuzzles}>Start practice</button> :
+              <Link className="training-action" to={membershipLink}>Unlock practice with Premium</Link>}
+          </div>
         </form>
-        {puzzleLoadError && <p role="alert">Could not load puzzles. Try again.</p>}
-        <div className="pattern-setup-foot">
-          {progress.days > 0 && <span>{practicedToday ? "Practiced today" : `${progress.days} ${progress.days === 1 ? "day" : "days"} practiced`}</span>}
-          <a className="training-text-link" href={SOURCE_URL} target="_blank" rel="noopener noreferrer">Lichess puzzle data</a>
-          <details>
-            <summary>How difficulty works</summary>
-            <p>Solve at least 10 puzzles with 90% first try accuracy on two days at the same level to move up. Hints count as assisted. Progress is saved in this browser.</p>
-          </details>
-        </div>
+        {puzzleLoadError && <p className="pattern-load-error" role="alert">Could not load puzzles. Try again.</p>}
       </div>
       <div className="pattern-guide">
-        {guideOpen ? <video ref={guidePlayer} className="pattern-guide-video" tabIndex={0} controls autoPlay playsInline preload="metadata" poster={GUIDE + ".jpg" + GUIDE_VERSION} aria-label="How to train pattern recognition">
+        {guideOpen && <video ref={guidePlayer} className="pattern-guide-video" tabIndex={0} controls autoPlay playsInline preload="metadata" poster={GUIDE_POSTER} aria-label="How to train pattern recognition">
           <source src={GUIDE + ".mp4" + GUIDE_VERSION} type="video/mp4" />
           <a href={GUIDE + ".mp4" + GUIDE_VERSION}>Download the guide</a>
-        </video> : <button className="pattern-guide-cover" type="button" onClick={() => setGuideOpen(true)}>
-          <img src={GUIDE + ".jpg" + GUIDE_VERSION} alt="" />
-          <span className="pattern-guide-label"><span aria-hidden="true">▶︎</span> Why train this? <small>2 min 7 sec</small></span>
-        </button>}
+        </video>}
+        <button className="pattern-guide-toggle" type="button" aria-expanded={guideOpen} onClick={() => setGuideOpen((open) => !open)}>
+          {!guideOpen && <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcSet={GUIDE_POSTER} />
+            <img src={PATTERN_PREVIEW} alt="" width="800" height="450" />
+          </picture>}
+          <span className="pattern-guide-label">
+            <span aria-hidden="true">{guideOpen ? "−" : "▸"}</span>
+            {guideOpen ? "Hide guide" : "Watch the guide"}
+          </span>
+        </button>
       </div>
     </section>
   </>;

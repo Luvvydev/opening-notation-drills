@@ -241,54 +241,96 @@
 .training-mode-nav a { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; color: #aab3bf; border-radius: 6px; font-size: 13px; }
 .training-mode-nav a:first-child { padding-left: 0; }
 .training-mode-nav a[aria-current="page"] { color: #f4c542; background: #252319; }
+.training-page.training-page-practice:has(> .pattern-setup) {
+  max-width: 1220px;
+  padding-inline: clamp(14px, 3vw, 42px);
+}
 .pattern-setup {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  grid-template-areas: "guide setup";
   align-items: center;
-  gap: clamp(16px, 3vw, 44px);
-  padding: clamp(18px, 3.5vw, 44px);
-  border: 1px solid #303842;
-  border-radius: 14px;
-  background: #14191f;
+  gap: clamp(26px, 4vw, 64px);
+  margin-top: clamp(24px, 5vh, 56px);
 }
-.pattern-setup-main, .pattern-guide { min-width: 0; }
-.training-page .pattern-setup h1 { font-size: clamp(30px, 4vw, 52px); }
-.training-page .pattern-quick-start { margin-top: 8px; color: #c1cad4; font-size: 16px; }
-.pattern-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 24px; }
+.pattern-setup-main { grid-area: setup; min-width: 0; }
+.training-page .pattern-setup-heading h1 {
+  font-size: clamp(34px, 3.7vw, 54px);
+  line-height: 1.06;
+  font-weight: 750;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+.training-page .pattern-quick-start {
+  max-width: 49ch;
+  margin-top: 16px;
+  color: #b7bdc7;
+  font-size: clamp(15px, 1.25vw, 18px);
+}
+.pattern-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 12px;
+  margin-top: 25px;
+  padding-top: 23px;
+  border-top: 1px solid #2b313a;
+}
 .pattern-form label { min-width: 0; display: grid; gap: 7px; font-size: 13px; color: #c1cad4; }
-.pattern-form select { width: 100%; min-height: 46px; padding: 7px 8px; color: #edf0f4; background: #0c1015; border: 1px solid #414a57; border-radius: 6px; font: inherit; }
-.training-page .pattern-form button, .training-page .pattern-form .training-action { grid-column: 1 / -1; min-height: 49px; font-size: 15px; }
+.pattern-form select {
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 8px;
+  color: #edf0f4;
+  background: #15191f;
+  border: 1px solid #373e48;
+  border-radius: 6px;
+  font: inherit;
+}
+.pattern-form select:focus-visible { outline: 2px solid #f4c542; outline-offset: 2px; }
 .pattern-form select:disabled { opacity: .65; }
-.pattern-setup-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px 14px; margin-top: 16px; color: #aab3bf; font-size: 12px; }
-.pattern-setup-foot summary { cursor: pointer; }
-.pattern-setup-foot details[open] { flex: 1 0 100%; }
-.pattern-setup-foot p { margin-top: 6px; max-width: 46ch; }
-.pattern-guide-video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; background: #0b0e11; }
-.training-page .pattern-guide-cover {
-  position: relative;
-  display: block;
+.pattern-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.training-page .pattern-actions > :is(button, .training-action) { min-height: 46px; padding-inline: 20px; font-size: 14px; font-weight: 700; }
+.training-page .pattern-load-error { margin-top: 10px; color: #ec7b71; }
+.pattern-guide {
+  grid-area: guide;
+  min-width: 0;
+  border: 1px solid #343941;
+  border-radius: 9px;
+  background: #11151a;
+  box-shadow: 0 20px 60px #0003;
+}
+.training-page .pattern-guide-toggle {
+  display: grid;
+  gap: 0;
   width: 100%;
   padding: 0;
-  overflow: hidden;
-  border-color: #383e48;
-  border-radius: 9px;
-  background: #0b0e11;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #e4c565;
   text-align: left;
 }
-.pattern-guide-cover img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
-.pattern-guide-label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 12px;
-  min-height: 44px;
-  color: #edf0f4;
-  background: #191f26;
-  font-size: 14px;
+.training-page .pattern-guide-toggle:hover { background: #1b2128; color: #ffe49b; }
+.pattern-guide-toggle picture { display: block; min-width: 0; }
+.pattern-guide-toggle img, .pattern-guide-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px 8px 0 0;
+  background: #0b0e11;
 }
-.pattern-guide-label > span { color: #f4c542; }
-.pattern-guide-label small { margin-left: auto; color: #aab3bf; font-size: 12px; }
-.pattern-guide-cover:hover .pattern-guide-label { background: #252d36; }
+.pattern-guide-toggle img { height: auto; }
+.pattern-guide-label { display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 10px 16px; font-size: 14px; }
+
+@media (max-width: 980px) {
+  .pattern-setup {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "setup" "guide";
+    gap: 24px;
+    max-width: 570px;
+    margin-inline: auto;
+  }
+}
 .pattern-session-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #aab3bf; font-size: 13px; font-variant-numeric: tabular-nums; }
 .pattern-summary { margin: 0 auto 14px; }
 .training-board-stage.training-pattern-board { grid-template-columns: minmax(0, 1fr); }
@@ -296,10 +338,6 @@
 .pattern-session-meta { margin-top: 15px; }
 .pattern-utility { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
 
-@media (max-width: 1100px) {
-  .pattern-setup { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .pattern-guide-cover img { display: none; }
-}
 @media (max-width: 1170px) {
   .training-track-grid { grid-template-columns: minmax(0, 1fr); }
   .training-track { min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, .42fr); }
@@ -317,6 +355,7 @@
   .training-mode-nav a { font-size: 11px; padding-inline: 6px; }
   .pattern-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pattern-form label:last-of-type { grid-column: 1 / -1; }
+  .training-page .pattern-actions > :is(button, .training-action) { flex-basis: 100%; }
 }
 
 /* Saved review history: compact disclosure and aligned panels. */
