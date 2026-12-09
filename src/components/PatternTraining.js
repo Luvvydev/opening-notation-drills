@@ -374,52 +374,55 @@ export default function PatternTraining({ uid, membershipLink }) {
       {progress.level > summary.level && summary.total > 0 && <p>Next difficulty {progress.level} to {progress.level + 99}</p>}
       {!summary.saved && <p role="alert">This browser could not save your training progress.</p>}
     </section>}
-    <section className="pattern-setup">
-      <div className="pattern-setup-main">
-        <header className="pattern-setup-heading">
-          <h1>Pattern recognition</h1>
-          <p className="pattern-quick-start">This is how you get better at chess fast.</p>
-        </header>
-        <form className="pattern-form" onSubmit={(event) => { event.preventDefault(); start(); }}>
-          <label>Difficulty
-            <select value={level} disabled={!canPractice || loadingPuzzles} onChange={(event) => {
-              setLevel(Number(event.target.value));
-              setTheme("mixed");
-            }}>{LEVELS.map((value) => <option key={value} value={value}>{value} to {value + 99}</option>)}</select>
-          </label>
-          <label>Session length
-            <select value={minutes} disabled={!canPractice || loadingPuzzles} onChange={(event) => setMinutes(Number(event.target.value))}>
-              <option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={20}>20 minutes</option>
-            </select>
-          </label>
-          <label>Tactic
-            <select value={theme} disabled={!canPractice || loadingPuzzles} onChange={(event) => setTheme(event.target.value)}>
-              {Object.entries(PATTERN_THEMES).filter(([key]) => key === "mixed" || (PATTERN_LEVEL_THEMES[level] || []).includes(key))
-                .map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-            </select>
-          </label>
-          <div className="pattern-actions">
-            {canPractice ? <button type="submit" disabled={loadingPuzzles}>Start practice</button> :
-              <Link className="training-action" to={membershipLink}>Unlock practice with Premium</Link>}
-          </div>
-        </form>
-        {puzzleLoadError && <p className="pattern-load-error" role="alert">Could not load puzzles. Try again.</p>}
-      </div>
-      <div className="pattern-guide">
-        {guideOpen && <video ref={guidePlayer} className="pattern-guide-video" tabIndex={0} controls autoPlay playsInline preload="metadata" poster={GUIDE_POSTER} aria-label="How to train pattern recognition">
-          <source src={GUIDE + ".mp4" + GUIDE_VERSION} type="video/mp4" />
-          <a href={GUIDE + ".mp4" + GUIDE_VERSION}>Download the guide</a>
-        </video>}
-        <button className="pattern-guide-toggle" type="button" aria-expanded={guideOpen} onClick={() => setGuideOpen((open) => !open)}>
-          {!guideOpen && <picture>
-            <source media="(prefers-reduced-motion: reduce)" srcSet={GUIDE_POSTER} />
-            <img src={PATTERN_PREVIEW} alt="" width="800" height="450" />
-          </picture>}
-          <span className="pattern-guide-label">
-            <span aria-hidden="true">{guideOpen ? "−" : "▸"}</span>
-            {guideOpen ? "Hide guide" : "Watch the guide"}
-          </span>
-        </button>
+    <section className="pattern-setup" aria-labelledby="pattern-setup-title">
+      <header className="pattern-setup-heading">
+        <h1 id="pattern-setup-title">Pattern recognition</h1>
+        <p className="pattern-quick-start">Drill easy tactics until you spot them faster in your own games.</p>
+      </header>
+      <div className="pattern-setup-workspace">
+        <div className="pattern-setup-main">
+          <h2 id="pattern-session-settings">Session settings</h2>
+          <form className="pattern-form" aria-labelledby="pattern-session-settings" onSubmit={(event) => { event.preventDefault(); start(); }}>
+            <label>Difficulty
+              <select value={level} disabled={!canPractice || loadingPuzzles} onChange={(event) => {
+                setLevel(Number(event.target.value));
+                setTheme("mixed");
+              }}>{LEVELS.map((value) => <option key={value} value={value}>{value} to {value + 99}</option>)}</select>
+            </label>
+            <label>Session length
+              <select value={minutes} disabled={!canPractice || loadingPuzzles} onChange={(event) => setMinutes(Number(event.target.value))}>
+                <option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={20}>20 minutes</option>
+              </select>
+            </label>
+            <label>Tactic
+              <select value={theme} disabled={!canPractice || loadingPuzzles} onChange={(event) => setTheme(event.target.value)}>
+                {Object.entries(PATTERN_THEMES).filter(([key]) => key === "mixed" || (PATTERN_LEVEL_THEMES[level] || []).includes(key))
+                  .map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              </select>
+            </label>
+            <div className="pattern-actions">
+              {canPractice ? <button type="submit" disabled={loadingPuzzles}>{loadingPuzzles ? "Loading puzzles…" : "Start practice"}</button> :
+                <Link className="training-action" to={membershipLink}>Unlock practice with Premium</Link>}
+            </div>
+          </form>
+          {puzzleLoadError && <p className="pattern-load-error" role="alert">Could not load puzzles. Try again.</p>}
+        </div>
+        <div className="pattern-guide">
+          {guideOpen && <video id="pattern-guide-video" ref={guidePlayer} className="pattern-guide-video" tabIndex={0} controls autoPlay playsInline preload="metadata" poster={GUIDE_POSTER} aria-label="How to train pattern recognition">
+            <source src={GUIDE + ".mp4" + GUIDE_VERSION} type="video/mp4" />
+            <a href={GUIDE + ".mp4" + GUIDE_VERSION}>Download the guide</a>
+          </video>}
+          <button className="pattern-guide-toggle" type="button" aria-expanded={guideOpen} aria-controls={guideOpen ? "pattern-guide-video" : undefined} onClick={() => setGuideOpen((open) => !open)}>
+            {!guideOpen && <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcSet={GUIDE_POSTER} />
+              <img src={PATTERN_PREVIEW} alt="" width="800" height="450" />
+            </picture>}
+            <span className="pattern-guide-label">
+              <span aria-hidden="true">{guideOpen ? "−" : "▸"}</span>
+              {guideOpen ? "Hide guide" : "Watch the guide"}
+            </span>
+          </button>
+        </div>
       </div>
     </section>
   </>;
