@@ -21,7 +21,7 @@ const navigation = [
 export default function WorkspaceShell({ children }) {
   const location = useLocation();
   const pathname = location.pathname.replace(/\/+$/, '') || '/';
-  const { user, membershipActive } = useAuth();
+  const { user, membershipActive, hasPaidMembership } = useAuth();
   const [expanded, setExpanded] = useState(() => {
     try { return localStorage.getItem('chessdrills.sidebar.expanded') !== 'false'; } catch (_) { return true; }
   });
@@ -31,6 +31,7 @@ export default function WorkspaceShell({ children }) {
   const drawer = useRef(null);
   const toggle = useRef(null);
   const landing = pathname === '/';
+  const viewingMembership = pathname === '/about' || (pathname === '/profile' && location.hash === '#membership');
   const reviewing = ['/my-games', '/review'].includes(pathname);
   const trainingMode = pathname === '/training' ? new URLSearchParams(location.search).get('mode') : null;
   const training = trainingMode === 'patterns' || (trainingMode === 'mistakes' && Boolean(user && membershipActive));
@@ -81,7 +82,7 @@ export default function WorkspaceShell({ children }) {
     return () => {
       document.body.style.overflow = oldOverflow;
       document.removeEventListener('keydown', onKey);
-      if (previous && previous.focus) previous.focus();
+      if (previous && previous.focus) previous.focus({ preventScroll: true });
     };
   }, [open, mobile]);
 
@@ -112,8 +113,8 @@ export default function WorkspaceShell({ children }) {
             </Link>)}
           </nav>
           <div className="workspace-rail-bottom">
-            <Link to={user ? '/profile' : '/signup'} className={`workspace-nav-link ${pathname === '/profile' ? 'is-active' : ''}`} title={user ? 'Profile' : 'Create account'}><WorkspaceIcon name="profile" /><span>{user ? 'Profile' : 'Create account'}</span></Link>
-            <Link to="/about" className="workspace-nav-link" title="Membership"><WorkspaceIcon name="info" /><span>Membership</span></Link>
+            <Link to={user ? '/profile' : '/signup'} className={`workspace-nav-link ${pathname === '/profile' && !viewingMembership ? 'is-active' : ''}`} title={user ? 'Profile' : 'Create account'}><WorkspaceIcon name="profile" /><span>{user ? 'Profile' : 'Create account'}</span></Link>
+            <Link to={hasPaidMembership ? '/profile#membership' : '/about'} className={`workspace-nav-link ${viewingMembership ? 'is-active' : ''}`} aria-current={viewingMembership ? 'page' : undefined} title="Membership" onClick={() => setOpen(false)}><WorkspaceIcon name="info" /><span>Membership</span></Link>
             {!mobile && <button type="button" className="workspace-nav-link workspace-collapse" title={expanded ? 'Collapse sidebar' : 'Expand sidebar'} aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'} aria-expanded={expanded} onClick={toggleExpanded}><WorkspaceIcon name="collapse" /><span>Collapse</span></button>}
           </div>
         </aside>}

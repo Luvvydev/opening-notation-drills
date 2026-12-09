@@ -25,3 +25,16 @@ export const PIECE_THEMES = {
   alpha: "https://unpkg.com/chessboardjsx@1.3.0/dist/img/chesspieces/alpha/{piece}.png",
   highcontrast: "https://unpkg.com/chessboardjsx@1.3.0/dist/img/chesspieces/alpha/{piece}.png"
 };
+
+export function getPublicBoardAppearance(settings, fallback) {
+  const hasTheme = (themes, value) => typeof value === "string" && Object.prototype.hasOwnProperty.call(themes, value);
+  const pickTheme = (themes, saved, previous, defaultValue) => {
+    if (hasTheme(themes, saved)) return saved;
+    return hasTheme(themes, previous) ? previous : defaultValue;
+  };
+
+  return {
+    boardTheme: pickTheme(BOARD_THEMES, settings?.boardTheme, fallback?.boardTheme, DEFAULT_THEME),
+    pieceTheme: pickTheme(PIECE_THEMES, settings?.pieceTheme, fallback?.pieceTheme, "default")
+  };
+}

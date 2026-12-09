@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import TopNav from "./TopNav";
 import Chessboard from "chessboardjsx";
-import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
+import { BOARD_THEMES, PIECE_THEMES, getPublicBoardAppearance } from "../theme/boardThemes";
 import "./ActivityHeatmap.css";
 import { db } from "../firebase";
 import { collection, doc, getDoc, getDocs, limit, orderBy, query } from "firebase/firestore";
@@ -415,6 +415,11 @@ export default function PublicProfile() {
     return ymd ? formatYmdShort(ymd) : "";
   }, [profile]);
 
+  const hasTrainingStats = Object.values(shownStats).some(value => value > 0)
+    || Boolean(lbWeek.rank || lbAll.rank || lbWeek.score || lbAll.score);
+
+  const boardAppearance = getPublicBoardAppearance(profile?.settings);
+
   return (
     <>
       {/* Hide hero here so the public profile layout doesn't get shoved around by the big banner */}
@@ -423,36 +428,35 @@ export default function PublicProfile() {
       <style>{`
         .pp-wrap { max-width: 1160px; box-sizing: border-box; margin: 0 auto; padding: 32px 28px 56px; color: #edf0f3; }
         .pp-card { min-width: 0; }
-        .pp-page-title { font-size: 32px; font-weight: 800; letter-spacing: -.035em; margin: 0 0 24px; }
-        .pp-head, .pp-panel, .pp-box { background: #14171b; border: 1px solid #2b3036; border-radius: 10px; padding: 24px; min-width: 0; box-sizing: border-box; }
-        .pp-identity { display: flex; align-items: center; gap: 18px; }
-        .pp-avatar { width: 72px; height: 72px; object-fit: cover; border-radius: 50%; flex-shrink: 0; }
+        .pp-page-title { font-size: 32px; font-weight: 800; letter-spacing: -.035em; margin: 0 0 14px; }
+        .pp-head, .pp-box { background: #14171b; border: 1px solid #2b3036; border-radius: 10px; min-width: 0; box-sizing: border-box; }
+        .pp-head { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,2fr); gap: 20px; align-items: start; padding: 16px 20px; }
+        .pp-identity { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+        .pp-avatar { width: 56px; height: 56px; object-fit: cover; border-radius: 50%; flex-shrink: 0; }
+        .pp-avatar-placeholder { display: grid; place-items: center; background: #303b50; color: #e9edf4; font-size: 22px; font-weight: 700; }
         .pp-identity-copy { min-width: 0; }
         .pp-name { font-size: 25px; letter-spacing: -.025em; margin: 0 0 3px; overflow-wrap: anywhere; }
         .pp-handle { font-size: 14px; color: #a9adb5; overflow-wrap: anywhere; }
-        .pp-membership { font-size: 12px; color: #f4ca51; margin-top: 7px; font-weight: 600; }
-        .pp-badges { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 7px; }
-        .pp-pill { font-size: 12px; color: #a9adb5; }
-        .pp-spotlight-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border-top: 1px solid #2b3036; margin-top: 20px; padding-top: 16px; }
-        .pp-spotlight-card { padding: 4px 18px; min-width: 0; }
-        .pp-spotlight-card:first-child { padding-left: 0; }
-        .pp-spotlight-card + .pp-spotlight-card { border-left: 1px solid #2b3036; }
-        .pp-spotlight-label { font-size: 12px; color: #a9adb5; }
-        .pp-spotlight-value { font-size: 24px; font-weight: 800; margin-top: 4px; }
-        .pp-section-title { font-size: 18px; font-weight: 700; margin: 24px 0 14px; }
-        .pp-panels { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
-        .pp-panel-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-        .pp-panel-title { font-size: 15px; font-weight: 700; }
-        .pp-panel-sub, .pp-note { font-size: 12px; color: #a9adb5; }
-        .pp-note { margin-top: 10px; }
-        .pp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 10px 0; border-top: 1px solid #2b3036; }
-        .pp-row-k { font-size: 13px; color: #a9adb5; }
-        .pp-row-v { font-size: 14px; font-weight: 700; white-space: nowrap; }
-        .pp-box { margin-top: 18px; }
-        .pp-box > .pp-section-title { margin: 0 0 14px; }
-        .pp-board-wrap { width: 100%; max-width: 360px; margin: 0 auto; }
-        .pp-board-wrap > div { margin: 0 auto; }
-        .pp-activity .activity-legend-row { justify-content: flex-end; }
+        .pp-membership { font-size: 12px; color: #d0c299; margin-top: 3px; font-weight: 600; }
+        .pp-badges { display: flex; gap: 4px 12px; flex-wrap: wrap; margin-top: 6px; }
+        .pp-pill, .pp-note { font-size: 12px; color: #a9adb5; }
+        .pp-training { min-width: 0; padding-left: 20px; border-left: 1px solid #2b3036; }
+        .pp-section-title { font-size: 18px; font-weight: 700; margin: 0; }
+        .pp-spotlight-grid { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; color: #a9adb5; }
+        .pp-spotlight-grid strong { margin-left: 4px; color: #edf0f3; font-variant-numeric: tabular-nums; }
+        .pp-training-details { margin-top: 9px; font-size: 13px; }
+        .pp-training-details summary { cursor: pointer; width: fit-content; padding: 3px 0; color: #b7c9e4; }
+        .pp-training-details summary:focus-visible { outline: 2px solid #b7c9e4; outline-offset: 2px; }
+        .pp-training-breakdown { margin-top: 6px; }
+        .pp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid #303b49; }
+        .pp-row dt { color: #a9adb5; }
+        .pp-row dd { margin: 0; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .pp-note { margin: 6px 0 0; }
+        .pp-box { margin-top: 18px; padding: 16px 24px; }
+        .pp-box > .pp-section-title { margin-bottom: 14px; }
+        .pp-board-wrap { width: 100%; max-width: 360px; margin-inline: auto; }
+        .pp-activity-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin-bottom: 8px; }
+        .pp-activity-heading .activity-legend-row { margin: 0; }
         .pp-activity .activity-inner { display: block; width: 100%; min-width: 680px; }
         .pp-activity .activity-heatmap-wrap { display: grid; grid-template-columns: 28px minmax(0,1fr); gap: 8px; --activity-gap: 3px; }
         .pp-activity .activity-heatmap-wrap > div:last-child { min-width: 0; container-type: inline-size; }
@@ -466,8 +470,11 @@ export default function PublicProfile() {
         .pp-activity .activity-months { min-width: 0; width: 100%; }
         .pp-activity .activity-month:first-child { display: none; }
         .pp-activity .activity-note { font-size: 12px; }
-        @media (max-width: 820px) { .pp-panels { grid-template-columns: 1fr; } .pp-spotlight-grid { grid-template-columns: repeat(2,minmax(0,1fr)); row-gap: 14px; } .pp-spotlight-card:nth-child(3) { padding-left: 0; border-left: 0; } }
-        @media (max-width: 520px) { .pp-wrap { padding: 20px 14px 56px; } .pp-head, .pp-panel, .pp-box { padding: 16px; } .pp-name { font-size: 21px; } .pp-avatar { width: 60px; height: 60px; } }
+        @media (max-width: 1140px) {
+          .pp-head { grid-template-columns: minmax(0,1fr); gap: 14px; }
+          .pp-training { padding: 14px 0 0; border-left: 0; border-top: 1px solid #2b3036; }
+        }
+        @media (max-width: 520px) { .pp-wrap { padding: 20px 14px 56px; } .pp-head, .pp-box { padding: 16px; } .pp-name { font-size: 21px; } }
       `}</style>
 
       <div className="pp-wrap">
@@ -485,153 +492,51 @@ export default function PublicProfile() {
             <h1 className="pp-page-title">Profile</h1>
             <div className="pp-head">
               <div className="pp-identity">
-              {profile && profile.avatar && profile.avatar.dataUrl ? (
-                <img className="pp-avatar" src={profile.avatar.dataUrl} alt="Avatar" />
-              ) : null}
-
-              <div className="pp-identity-copy">
-              <h2 className="pp-name">{profile.displayName || "Player"}</h2>
-              <div className="pp-handle">{profile.username ? `@${profile.username}` : `@${un}`}</div>
-
-              <div className="pp-membership">{membershipStatus || "Player"}</div>
-              <div className="pp-badges">
-                <span className="pp-pill">{tier.label}</span>
-                {lastActive ? <span className="pp-pill subtle">Last active {lastActive}</span> : null}
-              </div>
-
-              </div>
-              </div>
-              <div className="pp-spotlight-grid">
-                <div className="pp-spotlight-card">
-                  <div className="pp-spotlight-label">Weekly rank</div>
-                  <div className="pp-spotlight-value">{lbWeek && lbWeek.rank ? `#${lbWeek.rank}` : "-"}</div>
-                </div>
-                <div className="pp-spotlight-card">
-                  <div className="pp-spotlight-label">All time rank</div>
-                  <div className="pp-spotlight-value">{lbAll && lbAll.rank ? `#${lbAll.rank}` : "-"}</div>
-                </div>
-                <div className="pp-spotlight-card">
-                  <div className="pp-spotlight-label">Current streak</div>
-                  <div className="pp-spotlight-value">{shownStats.streakCurrent || 0}</div>
-                </div>
-                <div className="pp-spotlight-card">
-                  <div className="pp-spotlight-label">Lines learned</div>
-                  <div className="pp-spotlight-value">{shownStats.linesLearned || 0}</div>
+                {profile.avatar?.dataUrl ? (
+                  <img className="pp-avatar" src={profile.avatar.dataUrl} alt="Avatar" />
+                ) : (
+                  <span className="pp-avatar pp-avatar-placeholder" aria-hidden="true">
+                    {(profile.displayName || profile.username || un || "?").trim().slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <div className="pp-identity-copy">
+                  <h2 className="pp-name">{profile.displayName || "Player"}</h2>
+                  <div className="pp-handle">@{profile.username || un}</div>
+                  {membershipStatus && <div className="pp-membership">{membershipStatus}</div>}
+                  <div className="pp-badges">
+                    <span className="pp-pill">{tier.label}</span>
+                    {lastActive && <span className="pp-pill">Last active {lastActive}</span>}
+                  </div>
                 </div>
               </div>
 
+              <section className="pp-training" aria-labelledby="pp-training-title">
+                <h2 className="pp-section-title" id="pp-training-title">Training stats</h2>
+                <ul className="pp-spotlight-grid" aria-label="Public training totals">
+                  <li>Weekly rank <strong>{lbWeek.rank ? `#${lbWeek.rank}` : "Unranked"}</strong></li>
+                  <li>All time rank <strong>{lbAll.rank ? `#${lbAll.rank}` : "Unranked"}</strong></li>
+                  <li>Current streak <strong>{shownStats.streakCurrent || 0}</strong></li>
+                  <li>Lines learned <strong>{shownStats.linesLearned || 0}</strong></li>
+                </ul>
+                {hasTrainingStats ? <details className="pp-training-details">
+                  <summary>See all training stats</summary>
+                  <dl className="pp-training-breakdown">
+                    <div className="pp-row"><dt>Best streak</dt><dd>{shownStats.streakBest || 0}</dd></div>
+                    <div className="pp-row"><dt>Openings trained</dt><dd>{shownStats.openingsTrained || 0}</dd></div>
+                    <div className="pp-row"><dt>Completions</dt><dd>{shownStats.totalCompletions || 0}</dd></div>
+                    <div className="pp-row"><dt>Clean runs</dt><dd>{shownStats.cleanRuns || 0}</dd></div>
+                    <div className="pp-row"><dt>Weekly drill score</dt><dd>{lbWeek.score}</dd></div>
+                    <div className="pp-row"><dt>All time drill score</dt><dd>{lbAll.score}</dd></div>
+                  </dl>
+                  <p className="pp-note">{lbLoading ? "Loading leaderboard ranks…" : "Ranks appear for players in the top 200."}</p>
+                </details> : <p className="pp-note">{lbLoading ? "Loading leaderboard ranks…" : "No public stats yet."}</p>}
+              </section>
             </div>
 
-            <div className="pp-section-title">Training identity</div>
-
-            {(() => {
-              const hasDrill =
-                (shownStats.streakBest || 0) > 0 ||
-                (shownStats.streakCurrent || 0) > 0 ||
-                (shownStats.linesLearned || 0) > 0;
-
-              const hasTraining =
-                (shownStats.openingsTrained || 0) > 0 ||
-                (shownStats.totalCompletions || 0) > 0 ||
-                (shownStats.cleanRuns || 0) > 0;
-
-              const hasLeaderboards =
-                (lbWeek && (lbWeek.rank || lbWeek.score)) ||
-                (lbAll && (lbAll.rank || lbAll.score));
-
-              if (!hasDrill && !hasTraining && !hasLeaderboards) {
-                return <div className="pp-note">No public stats yet. Stats appear after the player trains.</div>;
-              }
-
-              return (
-                <div className="pp-panels">
-                  <div className="pp-panel">
-                    <div className="pp-panel-head">
-                      <div className="pp-panel-title">Drill strength</div>
-                      <div className="pp-panel-sub">{tier.label}</div>
-                    </div>
-
-                    <div className="pp-rowlist">
-                      <div className="pp-row">
-                        <div className="pp-row-k">Best streak</div>
-                        <div className="pp-row-v">{shownStats.streakBest || 0}</div>
-                      </div>
-
-                      <div className="pp-row">
-                        <div className="pp-row-k">Current streak</div>
-                        <div className="pp-row-v">{shownStats.streakCurrent || 0}</div>
-                      </div>
-
-                      <div className="pp-row">
-                        <div className="pp-row-k">Lines learned</div>
-                        <div className="pp-row-v">{shownStats.linesLearned || 0}</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {hasLeaderboards ? (
-                    <div className="pp-panel">
-                      <div className="pp-panel-head">
-                        <div className="pp-panel-title">Leaderboards</div>
-                        {lbLoading ? <div className="pp-panel-sub">Loading</div> : <div className="pp-panel-sub">Drill</div>}
-                      </div>
-
-                      <div className="pp-rowlist">
-                        <div className="pp-row">
-                          <div className="pp-row-k">Weekly</div>
-                          <div className="pp-row-v">
-                            {lbWeek && lbWeek.rank ? `#${lbWeek.rank}` : "Unranked"}
-                            {lbWeek && lbWeek.score ? ` (${lbWeek.score})` : ""}
-                          </div>
-                        </div>
-
-                        <div className="pp-row">
-                          <div className="pp-row-k">All time</div>
-                          <div className="pp-row-v">
-                            {lbAll && lbAll.rank ? `#${lbAll.rank}` : "Unranked"}
-                            {lbAll && lbAll.score ? ` (${lbAll.score})` : ""}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="pp-note">Ranks show if the player is in the top 200.</div>
-                    </div>
-                  ) : null}
-
-                  {hasTraining ? (
-                    <div className="pp-panel">
-                      <div className="pp-panel-head">
-                        <div className="pp-panel-title">Training</div>
-                        <div className="pp-panel-sub">Totals</div>
-                      </div>
-
-                      <div className="pp-rowlist">
-                        <div className="pp-row">
-                          <div className="pp-row-k">Openings trained</div>
-                          <div className="pp-row-v">{shownStats.openingsTrained || 0}</div>
-                        </div>
-
-                        <div className="pp-row">
-                          <div className="pp-row-k">Completions</div>
-                          <div className="pp-row-v">{shownStats.totalCompletions || 0}</div>
-                        </div>
-
-                        <div className="pp-row">
-                          <div className="pp-row-k">Clean runs</div>
-                          <div className="pp-row-v">{shownStats.cleanRuns || 0}</div>
-                        </div>
-                      </div>
-
-                      <div className="pp-note">Updates when the player trains.</div>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })()}
-
             <div className="pp-box pp-activity">
-              <div className="pp-section-title">Activity</div>
-              <div className="activity-legend-row" style={{ marginTop: 0 }}>
+              <div className="pp-activity-heading">
+                <h2 className="pp-section-title">Activity</h2>
+                <div className="activity-legend-row">
                 <div className="activity-legend-label">Less</div>
                 <div className="activity-legend-swatches">
                   <span className="activity-cell level-0" />
@@ -641,6 +546,7 @@ export default function PublicProfile() {
                   <span className="activity-cell level-4" />
                 </div>
                 <div className="activity-legend-label">More</div>
+                </div>
               </div>
 
               {(() => {
@@ -713,12 +619,8 @@ export default function PublicProfile() {
                   width={boardWidth}
                   position="start"
                   draggable={false}
-                  pieceTheme={
-                    profile && profile.settings && profile.settings.pieceTheme
-                      ? (PIECE_THEMES && PIECE_THEMES[profile.settings.pieceTheme]) || undefined
-                      : undefined
-                  }
-                  {...BOARD_THEMES[(profile && profile.settings && profile.settings.boardTheme) || DEFAULT_THEME]}
+                  pieceTheme={PIECE_THEMES[boardAppearance.pieceTheme] || undefined}
+                  {...BOARD_THEMES[boardAppearance.boardTheme]}
                 />
               </div>
             </div>

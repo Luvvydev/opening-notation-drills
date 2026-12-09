@@ -1,5 +1,6 @@
 import React from 'react';
 import { fireEvent, render, wait } from '@testing-library/react';
+import { MemoryRouter, Route, Switch } from 'react-router-dom';
 import About from './About';
 import { useAuth } from '../auth/AuthProvider';
 import { httpsCallable } from 'firebase/functions';
@@ -45,22 +46,35 @@ test('selected monthly plan and card method reach the existing checkout function
   expect(history.replace).toHaveBeenCalledWith('/practice');
 });
 
-test.each(['monthly', 'yearly'])('%s members can open training or find subscription management', (membershipPlan) => {
-  useAuth.mockReturnValue({ user: { uid: 'paid' }, hasPaidMembership: true, userDoc: { membershipPlan } });
-  const screen = render(<About />);
-  expect(screen.getByRole('button', { name: 'Continue training' })).toBeTruthy();
-  expect(screen.getByText(membershipPlan === 'yearly' ? 'Yearly subscription' : 'Monthly subscription')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Manage or cancel subscription' }).getAttribute('href')).toBe('/profile#membership');
-  expect(screen.queryByRole('heading', { name: 'Know what to practice next.' })).toBeNull();
+function renderMembershipRoute() {
+  return render(
+    <MemoryRouter initialEntries={['/about']}>
+      <Switch>
+        <Route path="/about" component={About} />
+        <Route path="/profile" render={({ location }) => <div>Profile {location.hash}</div>} />
+      </Switch>
+    </MemoryRouter>
+  );
+}
+
+test.each(['monthly', 'yearly', 'lifetime'])('%s members land at Profile membership controls', (plan) => {
+  useAuth.mockReturnValue({
+    user: { uid: 'paid' },
+    hasPaidMembership: true,
+    membershipTier: plan === 'lifetime' ? 'lifetime' : 'member',
+    userDoc: { membershipPlan: plan }
+  });
+  const screen = renderMembershipRoute();
+  expect(screen.getByText('Profile #membership')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Continue with Card/ })).toBeNull();
 });
 
-
-test('lifetime members see their status and no cancellation link', () => {
-  useAuth.mockReturnValue({ user: { uid: 'lifetime' }, hasPaidMembership: true, membershipTier: 'lifetime' });
-  const screen = render(<About />);
-  expect(screen.getByText('Lifetime Member')).toBeTruthy();
-  expect(screen.queryByRole('link', { name: 'Manage or cancel subscription' })).toBeNull();
+test('account loading does not flash a checkout offer before redirecting a paid member', () => {
+  useAuth.mockReturnValue({ user: { uid: 'paid' }, userDocLoading: true });
+  const screen = renderMembershipRoute();
+  expect(screen.getByRole('status').textContent).toContain('Loading membership');
+  expect(screen.queryByRole('button', { name: 'Start free trial' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Continue with Card/ })).toBeNull();
 });
 
 test.each([

@@ -2,12 +2,13 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Link, useLocation } from "react-router-dom";
 import TopNav from "./TopNav";
+import WorkspaceIcon from "./WorkspaceIcon";
 import { useAuth } from "../auth/AuthProvider";
 import { db, functions, serverTimestamp } from "../firebase";
 import { doc, onSnapshot, runTransaction, setDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import Chessboard from "chessboardjsx";
-import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
+import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES, getPublicBoardAppearance } from "../theme/boardThemes";
 import "./ActivityHeatmap.css";
 import "./Profile.css";
 import { getActivityDays } from "../utils/activityDays";
@@ -21,6 +22,24 @@ import { loadMasteryProgress } from "../training/workspace";
 const LS_SETTINGS_KEY = "notation_trainer_opening_settings_v1";
 const SECRET_UNLOCK_KEY = "chessdrills.secret_easteregg_v1";
 const AVATAR_KEY = "chessdrills.avatar_v1";
+
+const PREMIUM_TRAINING = [
+  { to: "/training?mode=patterns", icon: "puzzles", title: "Pattern Recognition", description: "Spot common tactics faster." },
+  { to: "/training?mode=mistakes", icon: "review", title: "Personalized Training", description: "Practice mistakes from your own games." },
+  { to: "/openings", icon: "openings", title: "Opening Training", description: "Learn and drill your repertoire." }
+];
+
+const PROGRESS_EVENTS = {
+  hanging: "left a piece hanging",
+  opponent: "missed an opponent threat",
+  fork: "missed a knight fork",
+  mate: "missed mate in one",
+  mateTwo: "missed mate in two",
+  otherFork: "missed a fork",
+  skewer: "missed a skewer",
+  discovered: "missed a discovered check",
+  conversion: "gave up a winning advantage"
+};
 
 const KONAMI_KEYS = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
 
@@ -85,6 +104,14 @@ function loadLocalSettings() {
     };
   } catch (_) {
     return defaults;
+  }
+}
+
+function readSavedAppearance() {
+  try {
+    return safeJsonParse(window.localStorage.getItem(LS_SETTINGS_KEY), null);
+  } catch (_) {
+    return null;
   }
 }
 
@@ -238,8 +265,35 @@ function buildHeatmap(daysMap, weeks) {
   return { columns, monthLabels, widthPx };
 }
 
+function syncBoardAppearance(userRef, uid, username, fallback) {
+  const publicRef = doc(db, "publicProfiles", username);
+  return runTransaction(db, async (tx) => {
+    const privateSnapshot = await tx.get(userRef);
+    if (!privateSnapshot.exists()) return;
+    const account = privateSnapshot.data();
+    if (normalizeUsername(account.username) !== username) return;
+
+    const publicSnapshot = await tx.get(publicRef);
+    const previous = publicSnapshot.data()?.settings;
+    const saved = account.settings;
+    const settings = getPublicBoardAppearance(saved, getPublicBoardAppearance(fallback, previous));
+
+    if (saved?.boardTheme !== settings.boardTheme || saved?.pieceTheme !== settings.pieceTheme) {
+      tx.set(userRef, { settings, updatedAt: serverTimestamp() }, { merge: true });
+    }
+    if (!publicSnapshot.exists()) {
+      const displayName = String(account.displayName || "").trim().slice(0, 40) || username;
+      tx.set(publicRef, { uid, username, displayName, settings, updatedAt: serverTimestamp() });
+    } else if (previous?.boardTheme !== settings.boardTheme || previous?.pieceTheme !== settings.pieceTheme
+      || Object.keys(previous || {}).length !== 2) {
+      // Replace the map so legacy private fields cannot fail the public allowlist.
+      tx.update(publicRef, { settings, updatedAt: serverTimestamp() });
+    }
+  });
+}
+
 export default function Profile() {
-  const { user, membershipTier, userDoc, hasPaidMembership, trialActive, trialEligible, trialExpired, trialEndsAtMs } = useAuth();
+  const { user, membershipTier, userDoc, userDocLoading, hasPaidMembership, trialActive, trialEligible, trialExpired, trialEndsAtMs } = useAuth();
 
  
 
@@ -276,14 +330,17 @@ export default function Profile() {
 
   const [masteryProgress, setMasteryProgress] = useState(null);
   const masteryUid = user?.uid;
-  const { hash } = useLocation();
+  const { hash, key: locationKey } = useLocation();
   useEffect(() => {
-    if (hash !== "#membership" || !masteryUid) return;
-    const section = document.getElementById("membership");
-    if (!section) return;
-    section.focus({ preventScroll: true });
-    section.scrollIntoView({ block: "start" });
-  }, [hash, masteryUid]);
+    if (hash !== "#membership" || !masteryUid || userDocLoading) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      const section = document.getElementById("membership");
+      if (!section) return;
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: "start", behavior: "auto" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [hash, locationKey, masteryUid, userDocLoading]);
   const masteryAccess = hasPaidMembership || trialActive;
   useEffect(() => {
     setMasteryProgress(null);
@@ -428,6 +485,7 @@ export default function Profile() {
     if (!user) return;
 
     const ref = doc(db, "users", user.uid);
+    let syncKey = "";
 
     // Live updates so activityDays written by cloudSync shows up immediately
     const unsub = onSnapshot(
@@ -463,6 +521,16 @@ export default function Profile() {
         if (remoteCoachTheme) {
           setCoachTheme((cur) => (cur === remoteCoachTheme ? cur : remoteCoachTheme));
           saveLocalSettings({ coachTheme: remoteCoachTheme });
+        }
+        const publicUsername = normalizeUsername(data.username);
+        const localAppearance = readSavedAppearance();
+        const appearance = getPublicBoardAppearance(data.settings, localAppearance);
+        const nextSyncKey = JSON.stringify([publicUsername, appearance]);
+        if (publicUsername && syncKey !== nextSyncKey) {
+          syncKey = nextSyncKey;
+          syncBoardAppearance(ref, user.uid, publicUsername, localAppearance).catch(() => {
+            if (syncKey === nextSyncKey) syncKey = "";
+          });
         }
       },
       () => {
@@ -503,21 +571,7 @@ export default function Profile() {
     setPieceTheme(next.pieceTheme || "default");
 
 
-    syncPublicProfile({ settings: { boardTheme: "purpleblack", pieceTheme: "alpha", coachTheme } });
-
-    if (!user) return;
-    try {
-      const ref = doc(db, "users", user.uid);
-      runTransaction(db, async (tx) => {
-        tx.set(
-          ref,
-          { settings: { boardTheme: "purpleblack", pieceTheme: "alpha", coachTheme }, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
-      });
-    } catch (_) {
-      // ignore
-    }
+    persistAppearance({ boardTheme: next.boardTheme, pieceTheme: next.pieceTheme });
   }
 
   function normalizeSecretInput(s) {
@@ -727,30 +781,27 @@ async function syncPublicProfile(patch) {
 
       // 3) Best-effort public profile sync (do not block saving)
       try {
-        await setDoc(
-          publicRef,
-          {
-            uid: user.uid,
-            username: un,
-            displayName: dn,
-            avatar: { dataUrl: avatarDataUrl || "" },
-            activityDays:
-              userData && userData.activityDays && typeof userData.activityDays === "object"
-                ? userData.activityDays
-                : {},
-            settings: { boardTheme: boardTheme || DEFAULT_THEME, pieceTheme: pieceTheme || "default", coachTheme: coachTheme || "default" },
-            publicBadge:
-              membershipTier === "lifetime"
-                ? "Lifetime Member"
-                : hasPaidMembership
-                ? "Member"
-                : trialActive
-                ? "Trial"
-                : "",
-            updatedAt: serverTimestamp()
-          },
-          { merge: true }
-        );
+        await syncBoardAppearance(userRef, user.uid, un, readSavedAppearance());
+        const publicProfile = {
+          uid: user.uid,
+          username: un,
+          displayName: dn,
+          avatar: { dataUrl: avatarDataUrl || "" },
+          activityDays:
+            userData && userData.activityDays && typeof userData.activityDays === "object"
+              ? userData.activityDays
+              : {},
+          publicBadge:
+            membershipTier === "lifetime"
+              ? "Lifetime Member"
+              : hasPaidMembership
+              ? "Member"
+              : trialActive
+              ? "Trial"
+              : "",
+          updatedAt: serverTimestamp()
+        };
+        await setDoc(publicRef, publicProfile, { merge: true });
       } catch (_) {
         // ignore (public profile rules might be stricter than private profile rules)
       }
@@ -763,71 +814,32 @@ async function syncPublicProfile(patch) {
     }
   };
 
-const onChangeBoardTheme = async (nextTheme) => {
-  const next = saveLocalSettings({ boardTheme: nextTheme });
-  setBoardTheme(next.boardTheme || DEFAULT_THEME);
-
-  await syncPublicProfile({ settings: { boardTheme: nextTheme, pieceTheme, coachTheme } });
-
-  if (!user) return;
-  try {
-    const ref = doc(db, "users", user.uid);
-    await runTransaction(db, async (tx) => {
-      tx.set(
-        ref,
-        { settings: { boardTheme: nextTheme, pieceTheme, coachTheme }, updatedAt: serverTimestamp() },
-        { merge: true }
-      );
-    });
-  } catch (_) {
-    // ignore
+  async function persistAppearance(settings) {
+    if (!user) return;
+    try {
+      await setDoc(doc(db, "users", user.uid), { settings, updatedAt: serverTimestamp() }, { merge: true });
+    } catch (_) {
+      // The device preference remains available if the private write fails.
+    }
   }
-};
 
-const onChangePieceTheme = async (nextPieceTheme) => {
-  const next = saveLocalSettings({ pieceTheme: nextPieceTheme });
-  setPieceTheme(next.pieceTheme || "default");
+  const onChangeBoardTheme = (nextTheme) => {
+    const next = saveLocalSettings({ boardTheme: nextTheme });
+    setBoardTheme(next.boardTheme || DEFAULT_THEME);
+    persistAppearance({ boardTheme: next.boardTheme });
+  };
 
-  await syncPublicProfile({ settings: { boardTheme, pieceTheme: nextPieceTheme, coachTheme } });
+  const onChangePieceTheme = (nextPieceTheme) => {
+    const next = saveLocalSettings({ pieceTheme: nextPieceTheme });
+    setPieceTheme(next.pieceTheme || "default");
+    persistAppearance({ pieceTheme: next.pieceTheme });
+  };
 
-  if (!user) return;
-  try {
-    const ref = doc(db, "users", user.uid);
-    await runTransaction(db, async (tx) => {
-      tx.set(
-        ref,
-        { settings: { boardTheme, pieceTheme: nextPieceTheme, coachTheme }, updatedAt: serverTimestamp() },
-        { merge: true }
-      );
-    });
-  } catch (_) {
-    // ignore
-  }
-};
-
-
-const onChangeCoachTheme = async (nextCoachTheme) => {
-  const next = saveLocalSettings({ coachTheme: nextCoachTheme });
-  setCoachTheme(next.coachTheme || "default");
-
-  await syncPublicProfile({ settings: { boardTheme, pieceTheme, coachTheme: nextCoachTheme } });
-
-  if (!user) return;
-  try {
-    const ref = doc(db, "users", user.uid);
-    await runTransaction(db, async (tx) => {
-      tx.set(
-        ref,
-        { settings: { boardTheme, pieceTheme, coachTheme: nextCoachTheme }, updatedAt: serverTimestamp() },
-        { merge: true }
-      );
-    });
-  } catch (_) {
-    // ignore
-  }
-};
-
-
+  const onChangeCoachTheme = (nextCoachTheme) => {
+    const next = saveLocalSettings({ coachTheme: nextCoachTheme });
+    setCoachTheme(next.coachTheme || "default");
+    persistAppearance({ coachTheme: next.coachTheme });
+  };
 
   const cancelPaypalSubscription = async () => {
     setMembershipActionError("");
@@ -913,7 +925,9 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
       <div className="profile-wrap">
         <div className="profile-card">
           <h1>Profile</h1>
-          <section className="profile-overview">
+          <div className="profile-overview">
+          <section className="profile-summary-identity" aria-label="Account overview">
+          <div className="profile-overview-header">
           <div className="profile-page-heading">
 
 
@@ -935,8 +949,8 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
             onTouchCancel={cancelLongPress}
             onClick={onAvatarClick}
             style={{
-              width: 72,
-              height: 72,
+              width: 56,
+              height: 56,
               borderRadius: 999,
               margin: 0,
               display: "flex",
@@ -968,10 +982,30 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
           </div>
           <div className="profile-hero-name">
             <h2>{displayName || username || "Player"}</h2>
-            <div className="profile-hero-handle">@{username}</div>
+            <div className="profile-hero-handle">{username ? `@${username}` : "Set a username in Account details"}</div>
             <div className="profile-hero-membership">{membershipTier === "lifetime" ? "Lifetime Member" : hasPaidMembership ? "Premium Member" : trialActive ? "Premium Trial" : "Free Member"}</div>
           </div>
           </div>
+
+            <div className="profile-focus-actions">
+              {publicProfileHref ? (
+                <Link className="profile-focus-btn profile-focus-btn-primary" to={publicProfileHref}>
+                  View public profile
+                </Link>
+              ) : null}
+
+              <Link className="profile-focus-btn" to="/leaderboards">
+                Open leaderboards
+              </Link>
+            </div>
+          </div>
+
+          <ul className="profile-identity-strip" aria-label="Training totals">
+            <li>Current streak <strong>{trainingSnapshot.streakCurrent || 0}</strong></li>
+            <li>Lines learned <strong>{trainingSnapshot.linesLearned || 0}</strong></li>
+            <li>Openings cleared <strong>{trainingSnapshot.openingsCompleted || 0}</strong></li>
+            <li>Prestige <strong>{trainingSnapshot.totalPrestige || 0}</strong></li>
+          </ul>
 
           <details className="profile-account-settings" open={editingUsername || editingDisplayName ? true : undefined}>
             <summary>Account details</summary>
@@ -1054,45 +1088,6 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
 
           </details>
 
-          <div className="profile-identity-strip">
-            <div className="profile-identity-card">
-              <div className="profile-identity-label">Current streak</div>
-              <div className="profile-identity-value">{trainingSnapshot.streakCurrent || 0}</div>
-            </div>
-            <div className="profile-identity-card">
-              <div className="profile-identity-label">Lines learned</div>
-              <div className="profile-identity-value">{trainingSnapshot.linesLearned || 0}</div>
-            </div>
-            <div className="profile-identity-card">
-              <div className="profile-identity-label">Openings cleared</div>
-              <div className="profile-identity-value">{trainingSnapshot.openingsCompleted || 0}</div>
-            </div>
-            <div className="profile-identity-card">
-              <div className="profile-identity-label">Prestige</div>
-              <div className="profile-identity-value">{trainingSnapshot.totalPrestige || 0}</div>
-            </div>
-          </div>
-
-          <div className="profile-focus-card">
-            <div className="profile-focus-copy">
-              <div className="profile-focus-eyebrow">Public profile</div>
-              <div className="profile-focus-title">{publicProfileHref ? `@${username}` : "Set a username"}</div>
-
-            </div>
-
-            <div className="profile-focus-actions">
-              {publicProfileHref ? (
-                <Link className="profile-focus-btn profile-focus-btn-primary" to={publicProfileHref}>
-                  View public profile
-                </Link>
-              ) : null}
-
-              <Link className="profile-focus-btn" to="/leaderboards">
-                Open leaderboards
-              </Link>
-            </div>
-          </div>
-
           </section>
 
           <section className="profile-weakness-card" aria-label="Weakness tracking">
@@ -1143,14 +1138,12 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
             {weaknessTrend && <div className="profile-trends">
               <h4>Your progress</h4>
               {progressHighlight ? <p className="profile-progress-highlight">
-                <span>{progressHighlight.label.charAt(0).toUpperCase() + progressHighlight.label.slice(1)}</span>
-                <strong className={bestImprovement ? "trend-better" : "trend-worse"}>
-                  {bestImprovement ? "Down" : "Up"} to {progressHighlight.recent} {progressHighlight.recent === 1 ? "game" : "games"} from {progressHighlight.earlier}
-                </strong>
+                You {PROGRESS_EVENTS[progressHighlight.key]} in{" "}
+                <strong className={bestImprovement ? "trend-better" : "trend-worse"}>{progressHighlight.recent} of your last {progressHighlight.sampleSize}</strong>
+                {" "}reviewed games, {bestImprovement ? "down" : "up"} from {progressHighlight.earlier} in the previous {progressHighlight.sampleSize}.
               </p> : <p>{comparisonSample
-                ? trendRows.length ? "Your results held steady across the two samples." : "No tracked mistakes in either sample."
+                ? trendRows.length ? `Your results held steady over your last ${comparisonSample} reviewed games and the ${comparisonSample} before.` : "No tracked mistakes in either group of reviewed games."
                 : "Review 20 games of this type to see your progress."}</p>}
-              {comparisonSample && <p className="profile-progress-note">Last {comparisonSample} reviewed games vs the {comparisonSample} before.</p>}
               <details className="profile-training-details">
                 <summary>See all stats</summary>
                 {trendRows.length > 0 && <div className="profile-trends-list">
@@ -1172,11 +1165,12 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
             </div>}
             </div>
           </section>
+          </div>
 
           <div className="activity-section">
-            <div className="profile-label">Your Activity</div>
-
-            <div className="activity-legend-row">
+            <div className="profile-activity-heading">
+              <div className="profile-label">Your Activity</div>
+              <div className="activity-legend-row">
               <div className="activity-legend-label">Less</div>
               <div className="activity-legend-swatches">
                 <span className="activity-cell level-0" />
@@ -1186,6 +1180,7 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
                 <span className="activity-cell level-4" />
               </div>
               <div className="activity-legend-label">More</div>
+              </div>
             </div>
 
             {(() => {
@@ -1276,9 +1271,10 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
             <div className={`profile-appearance-layout${showBoardPreview ? " has-preview" : ""}`}>
             <div className="profile-appearance-controls">
             <div className="profile-setting-row">
-              <div className="profile-setting-label">Board Color</div>
+              <label className="profile-setting-label" htmlFor="profile-board-theme">Board Color</label>
               <select
                 className="profile-select"
+                id="profile-board-theme"
                 value={boardTheme || DEFAULT_THEME}
                 onChange={(e) => onChangeBoardTheme(e.target.value)}
               >
@@ -1291,9 +1287,10 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
 
             {secretUnlocked ? (
               <div className="profile-setting-row">
-                <div className="profile-setting-label">Piece Set</div>
+                <label className="profile-setting-label" htmlFor="profile-piece-theme">Piece Set</label>
                 <select
                   className="profile-select"
+                  id="profile-piece-theme"
                   value={pieceTheme || "default"}
                   onChange={(e) => onChangePieceTheme(e.target.value)}
                 >
@@ -1305,9 +1302,10 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
 
             {secretUnlocked ? (
               <div className="profile-setting-row">
-                <div className="profile-setting-label">Coach</div>
+                <label className="profile-setting-label" htmlFor="profile-coach-theme">Coach</label>
                 <select
                   className="profile-select"
+                  id="profile-coach-theme"
                   value={coachTheme || "default"}
                   onChange={(e) => onChangeCoachTheme(e.target.value)}
                 >
@@ -1332,7 +1330,7 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
             </div>
           </div>
             <section className="profile-membership-tools" id="membership" tabIndex={-1} aria-labelledby="profile-membership-title">
-              <div className="profile-membership-title" id="profile-membership-title">Membership</div>
+              <h2 className="profile-membership-title" id="profile-membership-title">Membership</h2>
 
               {
               membershipTier === "lifetime" ? (
@@ -1406,6 +1404,26 @@ const onChangeCoachTheme = async (nextCoachTheme) => {
                 </div>
               )
             }
+              {hasPaidMembership && (
+                <div className="profile-premium-training">
+                  <h3>Your Premium training</h3>
+                  <ul>
+                    {PREMIUM_TRAINING.map(({ to, icon, title, description }) => (
+                      <li key={to}>
+                        <Link to={to}>
+                          <WorkspaceIcon name={icon} />
+                          <span><strong>{title}</strong><small>{description}</small></span>
+                          <span className="profile-premium-arrow" aria-hidden="true">→</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                  <details className="profile-premium-details">
+                    <summary>What’s included with Premium?</summary>
+                    <p>Pattern Recognition, personalized training from saved mistakes, saved review history, Mistake Packs from multiple games, and full opening training.</p>
+                  </details>
+                </div>
+              )}
             </section>
         </div>
       </div>
