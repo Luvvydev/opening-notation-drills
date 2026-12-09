@@ -516,7 +516,7 @@ export default function PublicProfile() {
                   <li>Weekly rank <strong>{lbWeek.rank ? `#${lbWeek.rank}` : "Unranked"}</strong></li>
                   <li>All time rank <strong>{lbAll.rank ? `#${lbAll.rank}` : "Unranked"}</strong></li>
                   <li>Current streak <strong>{shownStats.streakCurrent || 0}</strong></li>
-                  <li>Lines learned <strong>{shownStats.linesLearned || 0}</strong></li>
+                  <li>Lines completed in practice <strong>{shownStats.linesLearned || 0}</strong></li>
                 </ul>
                 {hasTrainingStats ? <details className="pp-training-details">
                   <summary>See all training stats</summary>

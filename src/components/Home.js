@@ -475,7 +475,7 @@ class Home extends Component {
         <section className="home-workspace-hero" aria-labelledby="home-heading">
           <div className="home-hero-copy"><p className="home-eyebrow">YOUR GAMES. YOUR TRAINING.</p><h1 id="home-heading">Review your games.<br />Practice your openings.</h1>
             <p className="home-hero-description">Import a game from Chess.com or Lichess, or practice an opening on the board.</p>
-            <div className="home-hero-actions"><button className="home-primary-button" type="button" onClick={() => this.goToReview()}>Review a game <WorkspaceIcon name="arrow" /></button><Link className="home-primary-button" to="/openings/library">Browse openings <WorkspaceIcon name="arrow" /></Link></div>
+            <div className="home-hero-actions"><button className="home-primary-button" type="button" onClick={() => this.goToReview()}>Review a game free <WorkspaceIcon name="arrow" /></button><Link className="home-text-link" to="/openings/library">Browse openings <WorkspaceIcon name="arrow" /></Link></div>
             <p className="home-account-note">Unlimited game reviews and free opening lessons. No account needed.</p>
           </div>
           <HomeOpeningDemo boardTheme={this.state.boardTheme} />

@@ -80,6 +80,20 @@ test('guest homepage shows the full opening library without a separate puzzle sh
   expect(screen.getByText(/Enter your username, select a game/)).toBeTruthy();
 });
 
+test('the homepage primary action opens Game Review and the opening library stays accessible', () => {
+  const screen = render(
+    <MemoryRouter initialEntries={['/home']}>
+      <Route path="/home" component={Home} />
+      <Route path="/my-games"><h1>Game Review</h1></Route>
+    </MemoryRouter>
+  );
+  expect(screen.container.querySelector('#home-heading').innerHTML).toBe('Review your games.<br>Practice your openings.');
+  expect(screen.getByText('Import a game from Chess.com or Lichess, or practice an opening on the board.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Browse openings' }).getAttribute('href')).toBe('/openings/library');
+  fireEvent.click(screen.getByRole('button', { name: 'Review a game free' }));
+  expect(screen.getByRole('heading', { name: 'Game Review' })).toBeTruthy();
+});
+
 test('opening cards reserve space and mount their preview boards near the viewport', () => {
   const originalObserver = window.IntersectionObserver;
   const callbacks = new Map();

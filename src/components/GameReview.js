@@ -167,6 +167,7 @@ const PACK_SEED_PUZZLES = 2;
 const MAX_PACK_PUZZLES = 24;
 const REVIEW_SETTINGS_KEY = 'notation_trainer_opening_settings_v1';
 const REVIEWED_PUZZLES_KEY = 'chessdrills_reviewed_mistakes_v1';
+const GAME_REVIEW_VISITED_KEY = 'chessdrills_game_review_visited_v1';
 
 function loadReviewedMistakes() {
   try {
@@ -2374,6 +2375,8 @@ function GameReview({ active = true }) {
     }
   }, [user, membershipActive]);
   const routeModeKey = useRef(null);
+  const reviewVisitActive = useRef(false);
+  const reviewVisited = useRef(false);
   const [source, setSource] = useState(DEFAULT_SOURCE);
   const [pgnText, setPgnText] = useState('');
   const [gameData, setGameData] = useState(null);
@@ -2406,6 +2409,7 @@ function GameReview({ active = true }) {
   const remoteSelectionRef = useRef(false);
   const [packBatchSize, setPackBatchSize] = useState(DEFAULT_PACK_BATCH);
   const [packBuilderOpen, setPackBuilderOpen] = useState(false);
+  const [firstReviewVisit, setFirstReviewVisit] = useState(false);
   const [packSideFilter, setPackSideFilter] = useState('all');
   const [packSpeedFilter, setPackSpeedFilter] = useState('all');
   const [packRatingFilter, setPackRatingFilter] = useState('all');
@@ -2531,11 +2535,24 @@ function GameReview({ active = true }) {
   // Sidebar shortcuts select a view inside the current workspace, not a new
   // GameReview instance. Opening Puzzles without data leads to its pack builder.
   useEffect(() => {
+    const mode = new URLSearchParams(location.search).get('mode');
+    const visitingReview = active && mode !== 'play';
+    if (visitingReview && !reviewVisitActive.current) {
+      let returning = reviewVisited.current || reviewedMistakes.length > 0;
+      try {
+        returning = returning || window.localStorage.getItem(GAME_REVIEW_VISITED_KEY) === '1';
+        window.localStorage.setItem(GAME_REVIEW_VISITED_KEY, '1');
+      } catch (_) {}
+      reviewVisited.current = true;
+      setPackBuilderOpen(returning);
+      setFirstReviewVisit(!returning);
+    }
+    reviewVisitActive.current = visitingReview;
+
     if (!active) return;
     const key = `${location.key || ''}:${location.pathname}:${location.search}`;
     if (routeModeKey.current === key) return;
     routeModeKey.current = key;
-    const mode = new URLSearchParams(location.search).get('mode');
     if (weaknessGuide) {
       setPackBuilderOpen(true);
       setSidebarMode('load');
@@ -2545,7 +2562,7 @@ function GameReview({ active = true }) {
       setSidebarMode(hasLoadedGame || activePuzzleQueue.length ? 'puzzles' : 'load');
       if (!hasLoadedGame && !activePuzzleQueue.length) setStatusMessage('Import a game to practice its mistakes, or create a pack from recent games.');
     } else setSidebarMode(canOpenSingleGameViews ? 'overview' : 'load');
-  }, [active, location.key, location.pathname, location.search, hasLoadedGame, activePuzzleQueue.length, canOpenSingleGameViews, weaknessGuide]);
+  }, [active, location.key, location.pathname, location.search, hasLoadedGame, activePuzzleQueue.length, canOpenSingleGameViews, weaknessGuide, reviewedMistakes.length]);
 
   useEffect(() => {
     if (!active) return;
@@ -3643,7 +3660,6 @@ function GameReview({ active = true }) {
     const importGeneration = runRequestRef.current;
     if (!await authorizeReview(null, threatOnly ? 'review' : 'pack') || importGeneration !== runRequestRef.current || !isMountedRef.current) return;
     setThreatSession(null);
-    setPackBuilderOpen(false);
     runRequestRef.current += 1;
     const requestId = runRequestRef.current;
 
@@ -5059,7 +5075,7 @@ function GameReview({ active = true }) {
                       </div>
                     </details>
                   )}
-                  {(isCompactPractice || (shouldShowOverviewView && hasFullReview && canCreateRecentPack)) && (
+                  {isCompactPractice && (isMultiGameTraining || (canCreateRecentPack && activePuzzleQueue.some((puzzle) => puzzleResults[puzzle.id]))) && (
                     <details className="gr-option-disclosure">
                       <summary className="gr-option-row">Build Mistake Pack</summary>
                       <div className="gr-puzzle-build-controls">
@@ -5154,6 +5170,7 @@ function GameReview({ active = true }) {
               ) : shouldShowLoadView ? (
                 <div className="gr-sidebar-view gr-sidebar-view-load">
                   <section className="gr-view-section">
+                    {firstReviewVisit && !hasLoadedGame && !weaknessGuide && <p className="gr-import-intro">Pick a game to review, then practice the moves you missed.</p>}
                     <div className="gr-source-tabs">
                       {SOURCE_TABS.map((tab) => (
                         <button
@@ -5239,70 +5256,73 @@ function GameReview({ active = true }) {
                           focusUsername={remoteUsername}
                         />
 
-                        <section className="gr-pack-builder">
-                          <div className="gr-pack-builder-head">
-                            <div className="gr-loader-summary-title">Mistake Pack</div>
-                            <label className="gr-compact-field gr-pack-rating-filter"><select value={packRatingFilter} onChange={(event) => setPackRatingFilter(event.target.value)} aria-label="Rated game filter">
-                              <option value="all">Both</option>
-                              <option value="rated">Rated</option>
-                              <option value="unrated">Unrated</option>
-                            </select></label>
-                          </div>
-
-                          <div className="gr-pack-builder-grid">
-                            <label className="gr-compact-field">
-                              <span>Games</span>
-                              <select value={packBatchSize} onChange={(event) => setPackBatchSize(parseInt(event.target.value, 10))} aria-label="Number of recent games">
-                                {PACK_BATCH_OPTIONS.map((value) => (
-                                  <option key={value} value={value}>Last {value}</option>
-                                ))}
-                              </select>
-                            </label>
-                            <label className="gr-compact-field">
-                              <span>Side</span>
-                              <select value={packSideFilter} onChange={(event) => setPackSideFilter(event.target.value)} aria-label="Side filter">
-                                <option value="all">All</option>
-                                <option value="white">White</option>
-                                <option value="black">Black</option>
-                              </select>
-                            </label>
-                            <label className="gr-compact-field">
-                              <span>Speed</span>
-                              <select value={packSpeedFilter} onChange={(event) => setPackSpeedFilter(event.target.value)} aria-label="Speed filter">
-                                <option value="all">All</option>
-                                <option value="rapid">Rapid</option>
-                                <option value="blitz">Blitz</option>
-                              </select>
-                            </label>
-                          </div>
-
-                          <div className="gr-inline-actions gr-pack-actions">
-                            <button type="button" className="gr-button gr-button-primary" onClick={handleBuildPersonalPack} disabled={packBuilding || remoteLoading} aria-label="Create Mistake Pack from recent games">
-                              <FontAwesomeIcon icon={packBuilding ? faSpinner : faChessKnight} spin={packBuilding} />
-                              <span>{packBuilding ? 'Building...' : 'Create Mistake Pack'}</span>
-                            </button>
-                            {weaknessGuide && !canCreateRecentPack && !packBuilding && (
-                              <span className="gr-weakness-guide-note" role="status">{remoteLoading ? 'Loading your games…' : 'Load your games to start weakness training.'}</span>
-                            )}
-                            {guidedWeakness && canCreateRecentPack && !packBuilding && <span className="gr-weakness-guide-note">Focus: {guidedWeakness.title}</span>}
-                            <button type="button" className={`gr-button gr-button-secondary gr-threat-entry${weaknessGuide && canCreateRecentPack ? ' gr-weakness-guide-ready' : ''}`} onClick={(event) => handleBuildPersonalPack(event, true, guidedWeakness?.key)} disabled={!canCreateRecentPack}>{guidedWeakness?.key === 'conversion' ? 'Practice winning positions' : 'Train your weaknesses'}{weaknessGuide && canCreateRecentPack ? ' ✦' : ''}</button>
-                            {isThreatTraining && threatSession && threatSession.puzzles.length > 0 && <button type="button" className="gr-button gr-resume-weakness" onClick={() => setSidebarMode('puzzles')}><FontAwesomeIcon icon={faPlay} /><span>Resume weakness training</span></button>}
-                            {trainingSource === 'pack' && packPuzzles.length ? (
-                              <button type="button" className="gr-button" onClick={() => setSidebarMode('puzzles')} aria-label="Open Mistake Pack">
-                                <FontAwesomeIcon icon={faPlay} />
-                                <span>Open pack</span>
-                              </button>
-                            ) : null}
-                          </div>
-
-                          {packBuilding ? (
-                            <div className={packPuzzles.length ? 'gr-pack-status gr-pack-status-live' : 'gr-pack-status'}>
-                              <span>{(packPuzzles.length || threatSession?.puzzles.length) ? `${packPuzzles.length || threatSession.puzzles.length} ready` : `Analyzing ${packProgress.current}/${packProgress.total}`}</span>
-                              {packProgress.label ? <strong>{packProgress.label}</strong> : null}
+                        <details className="gr-option-disclosure gr-advanced-training" open={packBuilderOpen} onToggle={(event) => setPackBuilderOpen(event.currentTarget.open)}>
+                          <summary className="gr-option-row">Mistake Packs and weakness training</summary>
+                          <section className="gr-pack-builder">
+                            <div className="gr-pack-builder-head">
+                              <div className="gr-loader-summary-title">Mistake Pack</div>
+                              <label className="gr-compact-field gr-pack-rating-filter"><select value={packRatingFilter} onChange={(event) => setPackRatingFilter(event.target.value)} aria-label="Rated game filter">
+                                <option value="all">Both</option>
+                                <option value="rated">Rated</option>
+                                <option value="unrated">Unrated</option>
+                              </select></label>
                             </div>
-                          ) : null}
 
-                        </section>
+                            <div className="gr-pack-builder-grid">
+                              <label className="gr-compact-field">
+                                <span>Games</span>
+                                <select value={packBatchSize} onChange={(event) => setPackBatchSize(parseInt(event.target.value, 10))} aria-label="Number of recent games">
+                                  {PACK_BATCH_OPTIONS.map((value) => (
+                                    <option key={value} value={value}>Last {value}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="gr-compact-field">
+                                <span>Side</span>
+                                <select value={packSideFilter} onChange={(event) => setPackSideFilter(event.target.value)} aria-label="Side filter">
+                                  <option value="all">All</option>
+                                  <option value="white">White</option>
+                                  <option value="black">Black</option>
+                                </select>
+                              </label>
+                              <label className="gr-compact-field">
+                                <span>Speed</span>
+                                <select value={packSpeedFilter} onChange={(event) => setPackSpeedFilter(event.target.value)} aria-label="Speed filter">
+                                  <option value="all">All</option>
+                                  <option value="rapid">Rapid</option>
+                                  <option value="blitz">Blitz</option>
+                                </select>
+                              </label>
+                            </div>
+
+                            <div className="gr-inline-actions gr-pack-actions">
+                              <button type="button" className="gr-button gr-button-primary" onClick={handleBuildPersonalPack} disabled={packBuilding || remoteLoading} aria-label="Create Mistake Pack from recent games">
+                                <FontAwesomeIcon icon={packBuilding ? faSpinner : faChessKnight} spin={packBuilding} />
+                                <span>{packBuilding ? 'Building...' : 'Create Mistake Pack'}</span>
+                              </button>
+                              {weaknessGuide && !canCreateRecentPack && !packBuilding && (
+                                <span className="gr-weakness-guide-note" role="status">{remoteLoading ? 'Loading your games…' : 'Load your games to start weakness training.'}</span>
+                              )}
+                              {guidedWeakness && canCreateRecentPack && !packBuilding && <span className="gr-weakness-guide-note">Focus: {guidedWeakness.title}</span>}
+                              <button type="button" className={`gr-button gr-button-secondary gr-threat-entry${weaknessGuide && canCreateRecentPack ? ' gr-weakness-guide-ready' : ''}`} onClick={(event) => handleBuildPersonalPack(event, true, guidedWeakness?.key)} disabled={!canCreateRecentPack}>{guidedWeakness?.key === 'conversion' ? 'Practice winning positions' : 'Train your weaknesses'}{weaknessGuide && canCreateRecentPack ? ' ✦' : ''}</button>
+                              {isThreatTraining && threatSession && threatSession.puzzles.length > 0 && <button type="button" className="gr-button gr-resume-weakness" onClick={() => setSidebarMode('puzzles')}><FontAwesomeIcon icon={faPlay} /><span>Resume weakness training</span></button>}
+                              {trainingSource === 'pack' && packPuzzles.length ? (
+                                <button type="button" className="gr-button" onClick={() => setSidebarMode('puzzles')} aria-label="Open Mistake Pack">
+                                  <FontAwesomeIcon icon={faPlay} />
+                                  <span>Open pack</span>
+                                </button>
+                              ) : null}
+                            </div>
+
+                            {packBuilding ? (
+                              <div className={packPuzzles.length ? 'gr-pack-status gr-pack-status-live' : 'gr-pack-status'}>
+                                <span>{(packPuzzles.length || threatSession?.puzzles.length) ? `${packPuzzles.length || threatSession.puzzles.length} ready` : `Analyzing ${packProgress.current}/${packProgress.total}`}</span>
+                                {packProgress.label ? <strong>{packProgress.label}</strong> : null}
+                              </div>
+                            ) : null}
+
+                          </section>
+                        </details>
                       </div>
                     )}
                   </section>
@@ -5482,7 +5502,7 @@ function GameReview({ active = true }) {
                       ) : mistakePuzzleCount > 0 ? (
                         <button type="button" className="gr-button gr-button-primary gr-overview-practice-btn is-ready" onClick={handlePracticeThisGame} aria-label={`Practice ${mistakePuzzleCount} mistakes from this game`}>
                           <FontAwesomeIcon icon={faChessKnight} />
-                          <span>Practice mistakes</span>
+                          <span>Practice your mistakes</span>
                         </button>
                       ) : null}
                     </div>
