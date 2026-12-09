@@ -12,6 +12,7 @@ import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES, getPublicBoardAppearance } f
 import "./ActivityHeatmap.css";
 import "./Profile.css";
 import { getActivityDays } from "../utils/activityDays";
+import { publicProfileUrl } from "../utils/publicProfileUrl";
 import { OPENING_CATALOG } from "../openings/openingCatalog";
 import { loadProgress, loadLearnProgress, getOpeningCompletionSummary } from "./openingTrainer/otStorage";
 import { getStreakState } from "../utils/streak";
@@ -359,7 +360,7 @@ export default function Profile() {
   const localLearnProgress = loadLearnProgress();
   const localStreakState = getStreakState();
   const trainingSnapshot = buildLocalTrainingSnapshot(localProgress, localLearnProgress, localStreakState);
-  const publicProfileHref = username ? `/u/${normalizeUsername(username)}` : "";
+  const publicProfileHref = username ? publicProfileUrl(normalizeUsername(username)) : "";
 
   useEffect(() => {
     const el = boardPreviewRef.current;

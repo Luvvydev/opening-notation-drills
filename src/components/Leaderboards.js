@@ -6,6 +6,7 @@ import { db } from "../firebase";
 import { collection, limit, query, onSnapshot } from "firebase/firestore";
 import { useAuth } from "../auth/AuthProvider";
 import { leaderboardScopeKey } from "../utils/periodKeys";
+import { publicProfileUrl } from "../utils/publicProfileUrl";
 import { SYNTHETIC_LEADERBOARD_PROFILES } from "./syntheticLeaderboardProfiles";
 
 function safeName(d) {
@@ -369,7 +370,7 @@ export default function Leaderboards() {
                       </td>
                       <td>
                         {canLink ? (
-                          <Link className="lb-userlink" to={`/u/${un}`} title={`View @${un}`}>
+                          <Link className="lb-userlink" to={publicProfileUrl(un)} title={`View @${un}`}>
                             {label}
                           </Link>
                         ) : (

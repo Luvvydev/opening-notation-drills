@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { useAuth } from "../auth/AuthProvider";
+import { publicProfileUrl } from "../utils/publicProfileUrl";
+import SEO from "./SEO";
 import TopNav from "./TopNav";
 import Chessboard from "chessboardjsx";
 import { BOARD_THEMES, PIECE_THEMES, getPublicBoardAppearance } from "../theme/boardThemes";
@@ -169,19 +172,31 @@ function pickNumber(obj, paths) {
   return null;
 }
 
+const TRAINING_STATS = [
+  ["streakCurrent", "Current streak"],
+  ["linesLearned", "Lines completed in practice"],
+  ["streakBest", "Best streak"],
+  ["openingsTrained", "Openings trained"],
+  ["totalCompletions", "Completions"],
+  ["cleanRuns", "Clean runs"]
+];
+
 export default function PublicProfile() {
-  const { username } = useParams();
-  const un = normalizeUsername(username);
+  const { search } = useLocation();
+  const un = normalizeUsername(new URLSearchParams(search).get("username"));
+  const { user, isMember } = useAuth();
+  const canReadMemberStats = Boolean(user && isMember);
 
   const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(un));
+  const [profileLoadFailed, setProfileLoadFailed] = useState(false);
   const heatmapScrollRef = useRef(null);
   const boardWrapRef = useRef(null);
   const [boardWidth, setBoardWidth] = useState(320);
   const [isMobile, setIsMobile] = useState(false);
   const [lbLoading, setLbLoading] = useState(false);
-  const [lbWeek, setLbWeek] = useState({ rank: null, score: 0 });
-  const [lbAll, setLbAll] = useState({ rank: null, score: 0 });
+  const [lbWeek, setLbWeek] = useState(null);
+  const [lbAll, setLbAll] = useState(null);
   const [liveStats, setLiveStats] = useState(null);
 
   useEffect(() => {
@@ -257,26 +272,37 @@ export default function PublicProfile() {
   useEffect(() => {
     if (!un) return;
 
-    (async () => {
-      const snap = await getDoc(doc(db, "publicProfiles", un));
-      if (snap.exists()) {
-        setProfile(snap.data());
-      } else {
-        setProfile(getSyntheticLeaderboardProfile(un));
+    let alive = true;
+    async function loadProfile() {
+      try {
+        const snap = await getDoc(doc(db, "publicProfiles", un));
+        if (alive) setProfile(snap.exists() ? snap.data() : getSyntheticLeaderboardProfile(un));
+      } catch (_) {
+        if (alive) setProfileLoadFailed(true);
+      } finally {
+        if (alive) setLoading(false);
       }
-      setLoading(false);
-    })();
+    }
+
+    loadProfile();
+    return () => { alive = false; };
   }, [un]);
 
   useEffect(() => {
     if (!profile || !profile.uid) return;
+    if (!profile.isSyntheticLeaderboardProfile && !canReadMemberStats) {
+      setLbWeek(null);
+      setLbAll(null);
+      setLbLoading(false);
+      return;
+    }
 
     let alive = true;
 
     async function loadRanks() {
       if (profile.isSyntheticLeaderboardProfile) {
         const synthetic = profile.syntheticLeaderboard || {};
-        setLbWeek({ rank: null, score: 0 });
+        setLbWeek(null);
         setLbAll({ rank: synthetic.allRank || null, score: Number(synthetic.allScore) || 0 });
         setLbLoading(false);
         return;
@@ -328,8 +354,8 @@ export default function PublicProfile() {
         setLbAll({ rank: allRank, score: allScore });
       } catch (_) {
         if (!alive) return;
-        setLbWeek({ rank: null, score: 0 });
-        setLbAll({ rank: null, score: 0 });
+        setLbWeek(null);
+        setLbAll(null);
       } finally {
         if (alive) setLbLoading(false);
       }
@@ -340,88 +366,58 @@ export default function PublicProfile() {
     return () => {
       alive = false;
     };
-  }, [profile]);
+  }, [profile, canReadMemberStats]);
 
   useEffect(() => {
-  if (!profile || !profile.uid || profile.isSyntheticLeaderboardProfile) return;
-
-  let alive = true;
-
-  async function loadLiveStats() {
-    try {
-      // Member-only stats are stored under users/{uid}/memberStats/summary
-      const statsSnap = await getDoc(doc(db, "users", profile.uid, "memberStats", "summary"));
-      if (!alive) return;
-
-      if (!statsSnap.exists()) {
-        setLiveStats(null);
-        return;
-      }
-
-      const data = statsSnap.data() || {};
-
-      const next = {
-        openingsTrained: pickNumber(data, ["openingsTrained"]) ?? 0,
-        linesLearned: pickNumber(data, ["linesLearned"]) ?? 0,
-        totalCompletions: pickNumber(data, ["totalCompletions"]) ?? 0,
-        cleanRuns: pickNumber(data, ["cleanRuns"]) ?? 0,
-        streakBest: pickNumber(data, ["streakBest"]) ?? 0,
-        streakCurrent: pickNumber(data, ["streakCurrent"]) ?? 0
-      };
-
-      setLiveStats(next);
-    } catch (_) {
-      if (!alive) return;
+    if (!canReadMemberStats || !profile?.uid || profile.isSyntheticLeaderboardProfile) {
       setLiveStats(null);
+      return;
     }
-  }
 
-  loadLiveStats();
+    let alive = true;
+    async function loadLiveStats() {
+      try {
+        // Member-only stats are stored under users/{uid}/memberStats/summary.
+        const statsSnap = await getDoc(doc(db, "users", profile.uid, "memberStats", "summary"));
+        if (alive) setLiveStats(statsSnap.exists() ? statsSnap.data() : null);
+      } catch (_) {
+        if (alive) setLiveStats(null);
+      }
+    }
 
-  return () => {
-    alive = false;
-  };
-}, [profile]);
+    loadLiveStats();
+    return () => { alive = false; };
+  }, [profile, canReadMemberStats]);
 
-
-  const membershipStatus = useMemo(() => getMembershipStatus(profile), [profile]);
-  const publicStats = useMemo(() => {
-    const ps = profile && profile.publicStats && typeof profile.publicStats === "object" ? profile.publicStats : {};
-    return {
-      openingsTrained: Number(ps.openingsTrained) || 0,
-      linesLearned: Number(ps.linesLearned) || 0,
-      totalCompletions: Number(ps.totalCompletions) || 0,
-      cleanRuns: Number(ps.cleanRuns) || 0,
-      streakBest: Number(ps.streakBest) || 0,
-      streakCurrent: Number(ps.streakCurrent) || 0
-    };
-  }, [profile]);
-
-  const shownStats = useMemo(() => {
-    const ls = liveStats && typeof liveStats === "object" ? liveStats : {};
-    return {
-      ...publicStats,
-      ...ls
-    };
-  }, [publicStats, liveStats]);
-
-  const tier = useMemo(() => {
-    const score = (lbAll && lbAll.score) || (lbWeek && lbWeek.score) || 0;
-    return tierForScore(score);
-  }, [lbAll, lbWeek]);
+  const membershipStatus = getMembershipStatus(profile);
+  const stats = TRAINING_STATS.map(([key, label]) => ({
+    key,
+    label,
+    value: (canReadMemberStats ? pickNumber(liveStats, [key]) : null)
+      ?? pickNumber(profile?.publicStats, [key])
+  }));
+  const canShowRanks = canReadMemberStats || profile?.isSyntheticLeaderboardProfile;
+  const weeklyRank = canShowRanks ? lbWeek : null;
+  const allTimeRank = canShowRanks ? lbAll : null;
+  const tier = allTimeRank ? tierForScore(allTimeRank.score) : null;
 
   const lastActive = useMemo(() => {
     const ymd = latestActiveDay(profile && profile.activityDays);
     return ymd ? formatYmdShort(ymd) : "";
   }, [profile]);
 
-  const hasTrainingStats = Object.values(shownStats).some(value => value > 0)
-    || Boolean(lbWeek.rank || lbAll.rank || lbWeek.score || lbAll.score);
+  const hasTrainingStats = Boolean(weeklyRank || allTimeRank || stats.some(({ value }) => value !== null));
+  const hasDetailedStats = Boolean(weeklyRank || allTimeRank || stats.slice(2).some(({ value }) => value !== null));
 
   const boardAppearance = getPublicBoardAppearance(profile?.settings);
 
   return (
     <>
+      <SEO
+        title={profile ? `${profile.displayName || un} | ChessDrills Profile` : "ChessDrills Player Profile"}
+        description="See this player’s chess training activity and board appearance on ChessDrills."
+        canonical={un ? `https://chessdrills.net${publicProfileUrl(un)}` : undefined}
+      />
       {/* Hide hero here so the public profile layout doesn't get shoved around by the big banner */}
       <TopNav title="Chess Opening Drills" hideHero />
 
@@ -482,8 +478,8 @@ export default function PublicProfile() {
 
         {!loading && !profile && (
           <div className="pp-card">
-            <div className="pp-title">Profile not found</div>
-            <div style={{ opacity: 0.75, textAlign: "center" }}>/u/{un}</div>
+            <h1 className="pp-page-title">{profileLoadFailed ? "Could not load profile" : "Profile not found"}</h1>
+            {un && <div className="pp-note">@{un}</div>}
           </div>
         )}
 
@@ -504,7 +500,7 @@ export default function PublicProfile() {
                   <div className="pp-handle">@{profile.username || un}</div>
                   {membershipStatus && <div className="pp-membership">{membershipStatus}</div>}
                   <div className="pp-badges">
-                    <span className="pp-pill">{tier.label}</span>
+                    {tier && <span className="pp-pill">{tier.label}</span>}
                     {lastActive && <span className="pp-pill">Last active {lastActive}</span>}
                   </div>
                 </div>
@@ -512,24 +508,28 @@ export default function PublicProfile() {
 
               <section className="pp-training" aria-labelledby="pp-training-title">
                 <h2 className="pp-section-title" id="pp-training-title">Training stats</h2>
-                <ul className="pp-spotlight-grid" aria-label="Public training totals">
-                  <li>Weekly rank <strong>{lbWeek.rank ? `#${lbWeek.rank}` : "Unranked"}</strong></li>
-                  <li>All time rank <strong>{lbAll.rank ? `#${lbAll.rank}` : "Unranked"}</strong></li>
-                  <li>Current streak <strong>{shownStats.streakCurrent || 0}</strong></li>
-                  <li>Lines completed in practice <strong>{shownStats.linesLearned || 0}</strong></li>
-                </ul>
-                {hasTrainingStats ? <details className="pp-training-details">
+                {hasTrainingStats ? <ul className="pp-spotlight-grid" aria-label="Training totals">
+                  {weeklyRank && <li>Weekly rank <strong>{weeklyRank.rank ? `#${weeklyRank.rank}` : "Unranked"}</strong></li>}
+                  {allTimeRank && <li>All time rank <strong>{allTimeRank.rank ? `#${allTimeRank.rank}` : "Unranked"}</strong></li>}
+                  {stats.slice(0, 2).map(({ key, label, value }) => value !== null && (
+                    <li key={key}>{label} <strong>{value}</strong></li>
+                  ))}
+                </ul> : <p className="pp-note">
+                  {canReadMemberStats
+                    ? (lbLoading ? "Loading training stats…" : "Training stats unavailable.")
+                    : "Detailed training stats are visible to members."}
+                </p>}
+                {hasDetailedStats && <details className="pp-training-details">
                   <summary>See all training stats</summary>
                   <dl className="pp-training-breakdown">
-                    <div className="pp-row"><dt>Best streak</dt><dd>{shownStats.streakBest || 0}</dd></div>
-                    <div className="pp-row"><dt>Openings trained</dt><dd>{shownStats.openingsTrained || 0}</dd></div>
-                    <div className="pp-row"><dt>Completions</dt><dd>{shownStats.totalCompletions || 0}</dd></div>
-                    <div className="pp-row"><dt>Clean runs</dt><dd>{shownStats.cleanRuns || 0}</dd></div>
-                    <div className="pp-row"><dt>Weekly drill score</dt><dd>{lbWeek.score}</dd></div>
-                    <div className="pp-row"><dt>All time drill score</dt><dd>{lbAll.score}</dd></div>
+                    {stats.slice(2).map(({ key, label, value }) => value !== null && (
+                      <div className="pp-row" key={key}><dt>{label}</dt><dd>{value}</dd></div>
+                    ))}
+                    {weeklyRank && <div className="pp-row"><dt>Weekly drill score</dt><dd>{weeklyRank.score}</dd></div>}
+                    {allTimeRank && <div className="pp-row"><dt>All time drill score</dt><dd>{allTimeRank.score}</dd></div>}
                   </dl>
-                  <p className="pp-note">{lbLoading ? "Loading leaderboard ranks…" : "Ranks appear for players in the top 200."}</p>
-                </details> : <p className="pp-note">{lbLoading ? "Loading leaderboard ranks…" : "No public stats yet."}</p>}
+                  {(weeklyRank || allTimeRank) && <p className="pp-note">Ranks appear for players in the top 200.</p>}
+                </details>}
               </section>
             </div>
 

@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Route } from 'react-router-dom';
+import { BrowserRouter, Redirect, Route } from 'react-router-dom';
 import './App.css';
 import PublicHome from './auth/PublicHome';
 import StreakModal from './components/StreakModal';
@@ -10,6 +10,7 @@ import ReviewWorkspace from './components/ReviewWorkspace';
 import WorkspaceShell from './components/WorkspaceShell';
 
 import { schedulePagePreloads } from './utils/preloadPages';
+import { publicProfileUrl } from './utils/publicProfileUrl';
 import { installWeaknessCloudSync } from './review/weaknessCloudSync';
 import { installCloudSync } from './utils/cloudSync';
 import { trackDay2Return, trackFirstVisit, trackMembershipMilestones } from './utils/trackEvent';
@@ -146,9 +147,16 @@ class App extends React.Component {
               <Route path='/login' component={Login} />
               <Route path='/signup' component={Signup} />
 
-              {/* Public profiles (keep both routes) */}
-              <Route path='/profile/u/:username' component={PublicProfile} />
-              <Route path='/u/:username' component={PublicProfile} />
+              <Route
+                exact
+                path='/u'
+                render={({ location }) => <PublicProfile key={location.search} />}
+              />
+              <Route
+                exact
+                path={['/u/:username', '/profile/u/:username']}
+                render={({ match }) => <Redirect to={publicProfileUrl(match.params.username)} />}
+              />
 
               {/* Private profile must be exact so it doesn't swallow /profile/u/:username */}
               <ProtectedRoute exact path='/profile' component={Profile} />
