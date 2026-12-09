@@ -538,31 +538,29 @@
   .profile-training-focus { padding: 15px; }
 }
 
-.profile-trends { margin-top: 12px; padding: 16px; background: #15191c; border: 1px solid #292e32; border-radius: 8px; }
-.profile-trends-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.profile-trends-heading h3 { margin: 0; font-size: 16px; }
-.profile-trends-heading small { color: #a9adb5; font-size: 12px; }
-.profile-trend-row { display: grid; grid-template-columns: minmax(0,1fr) auto 48px; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,.07); font-size: 13px; }
-.profile-trend-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.profile-trend-row > span:last-child { text-align: right; font-size: 12px; }
-.profile-trend-row .trend-better { color: #83c995; }
-.profile-trend-row .trend-worse { color: #f0a17d; }
-.profile-trend-row .trend-same { color: #a9adb5; }
-@media (max-width: 480px) { .profile-trends { padding: 12px; } .profile-trend-row { gap: 6px; font-size: 12px; grid-template-columns: minmax(0,1fr) auto 35px; } }
-
-/* Keep progress inside the existing training focus card. */
+/* Progress stays in the training focus card. */
 .profile-training-focus { display: block; }
 .profile-training-main { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .profile-training-copy small { display: block; margin-top: 5px; }
-.profile-trends { margin: 14px 0 0; padding: 12px 0 0; background: transparent; border: 0; border-top: 1px solid #403a28; border-radius: 0; }
-.profile-trends > summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; }
-.profile-trends > summary::-webkit-details-marker { display: none; }
-.profile-trends > summary::after { content: ""; width: 7px; height: 7px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); margin-right: 3px; }
-.profile-trends[open] > summary::after { transform: rotate(225deg); }
-.profile-trends-heading { margin-top: 12px; }
-@media (max-width: 520px) { .profile-training-main { gap: 10px; } .profile-training-main .profile-training-action { flex-shrink: 0; } }
-
-.profile-mastery-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
-.profile-mastery-stats strong { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
-.profile-mastery-stats span { display: block; font-size: 12px; color: #b2b5bc; overflow-wrap: anywhere; }
-.profile-mastery-stats + small { margin-bottom: 12px; }
+.profile-training-session, .profile-trends { margin-top: 14px; padding-top: 14px; border-top: 1px solid #403a28; }
+.profile-training-session { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.profile-training-session h4, .profile-trends h4 { margin: 0; font-size: 13px; font-weight: 650; }
+.profile-training-session p, .profile-trends > p { margin: 4px 0 0; }
+.profile-training-session p strong { color: #f4ca51; }
+.profile-training-session .profile-training-milestone { color: #83c995; }
+.profile-training-session .profile-focus-btn { min-height: 36px; white-space: nowrap; }
+.profile-trends .profile-progress-highlight { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 8px; }
+.profile-progress-highlight > span { color: #edf0f3; font-weight: 650; }
+.profile-trends .profile-progress-note { color: #a9adb5; font-size: 12px; }
+.profile-trends .profile-training-details summary { padding: 4px 0; color: #d6c590; font-weight: 600; }
+.profile-trends-list { margin-top: 8px; }
+.profile-trend-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 10px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.07); font-size: 13px; }
+.profile-trend-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.profile-trends .trend-better { color: #83c995; }
+.profile-trends .trend-worse { color: #f0a17d; }
+.profile-trends .trend-same { color: #a9adb5; }
+@media (max-width: 520px) {
+  .profile-training-main { gap: 10px; }
+  .profile-training-main .profile-training-action { flex-shrink: 0; }
+  .profile-trend-row { gap: 6px; font-size: 12px; }
+}
