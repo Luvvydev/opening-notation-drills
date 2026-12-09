@@ -3532,12 +3532,14 @@
 /* Match the Game Review board and sidebar proportions on desktop only. */
 @media (min-width: 1101px) {
   .ot-main {
-    width: fit-content;
+    --ot-side-width: 380px;
+    --ot-column-gap: 16px;
+    /* Size the grid independently of the board so the board can follow its column. */
+    width: calc(var(--ot-preferred-board-width) + var(--ot-side-width) + var(--ot-column-gap) + 26px);
     max-width: calc(100% - 36px);
-    grid-template-columns: minmax(0, auto) 380px;
-    justify-content: center;
+    grid-template-columns: minmax(0, 1fr) var(--ot-side-width);
     align-items: start;
-    gap: 16px;
+    gap: var(--ot-column-gap);
   }
   .ot-main > .ot-board,
   .ot-main > .ot-side { min-width: 0; }

@@ -443,6 +443,7 @@ class OpeningTrainer extends Component {
       isMobile: initialIsMobile,
       mobileBoardSize: null,
       boardSize: 500,
+      trainingBoardMaxSize: null,
       mobileHeaderMenu: null,
       learnRewardPending: false,
       learnNextReady: false,
@@ -476,6 +477,7 @@ class OpeningTrainer extends Component {
       if (size && size !== this.state.boardSize) {
         this.setState({ boardSize: size });
       }
+      this.measureTrainingBoard();
       this.measurePuzzleBoard();
     };
 
@@ -608,7 +610,7 @@ this._countedSeenForRun = false;
       if (viewportWidth <= 1100) return Math.min(500, usable);
 
       // Match Game Review's desktop sizing while leaving room for the trainer panel.
-      // Derived from the viewport rather than the board element to avoid resize loops.
+      // The desktop board card also caps this preferred size to its content width.
       const viewportHeight = Number(window.innerHeight) || 800;
       const panelWidth = 380;
       const desktopSpace = Math.max(260, Math.min(vw - panelWidth - 64, viewportWidth - 490));
@@ -1260,10 +1262,34 @@ saveCustomModal = () => {
   };
 
 
+  setTrainingBoardElement = (element) => {
+    if (this._trainingBoardObserver) this._trainingBoardObserver.disconnect();
+    this._trainingBoardElement = element;
+    if (!element) return;
+
+    this.measureTrainingBoard();
+    if (typeof ResizeObserver !== "undefined") {
+      this._trainingBoardObserver = new ResizeObserver(this.measureTrainingBoard);
+      this._trainingBoardObserver.observe(element);
+    }
+  };
+
+  measureTrainingBoard = () => {
+    const element = this._trainingBoardElement;
+    if (!element || !element.clientWidth) return;
+
+    const style = window.getComputedStyle(element);
+    const availableWidth = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const trainingBoardMaxSize = Math.max(1, Math.floor(availableWidth));
+    if (trainingBoardMaxSize !== this.state.trainingBoardMaxSize) this.setState({ trainingBoardMaxSize });
+  };
+
   getTrainingBoardWidth = () => {
-    const width = this.state.isMobile && this.state.mobileBoardSize ? this.state.mobileBoardSize : this.state.boardSize;
+    const { isMobile, mobileBoardSize, boardSize, trainingBoardMaxSize } = this.state;
+    const preferredWidth = isMobile ? mobileBoardSize || boardSize : boardSize;
+    const width = !isMobile && trainingBoardMaxSize ? Math.min(preferredWidth, trainingBoardMaxSize) : preferredWidth;
     // Leave room for the evaluation rail and its gap.
-    return Math.max(1, width - (this.state.isMobile ? 20 : 28));
+    return Math.max(1, width - (isMobile ? 20 : 28));
   };
 
   getBoardSquareCenter = (square, orientation, boardSize) => {
@@ -5191,7 +5217,7 @@ render() {
           </div>
         </div>
 
-                <div className="ot-main">
+                <div className="ot-main" style={{ "--ot-preferred-board-width": `${this.state.boardSize}px` }}>
           {this.state.isMobile ? (
             <div className="ot-mobile-root" style={{ "--ot-mobile-board-w": (this.state.mobileBoardSize ? `${this.state.mobileBoardSize}px` : "100%") }}>
               
@@ -5609,7 +5635,7 @@ render() {
             </div>
           ) : (
             <>
-          <div className="ot-board">
+          <div className="ot-board" ref={this.setTrainingBoardElement}>
 
             <div className="ot-board-head">
               <select className="ot-opening-select" value={this.state.openingKey} onChange={this.setOpeningKey}>

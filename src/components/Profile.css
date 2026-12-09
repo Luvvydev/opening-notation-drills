@@ -344,7 +344,8 @@
 .profile-weakness-header h2 { margin: 0 0 5px; font-size: 18px; }
 .profile-weakness-header .profile-focus-btn { font-size: 13px; min-height: 34px; }
 .profile-weakness-filters { margin: 12px 0; justify-content: flex-start; }
-.profile-weakness-filters select { flex: 1 1 180px; min-width: 0; max-width: 100%; }
+.profile-weakness-filters select { flex: 1 1 180px; min-width: 0; max-width: 100%; color-scheme: dark; }
+.profile-weakness-filters option { background-color: #23272a; color: #edf0f3; }
 .profile-weakness-stats { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
 .profile-weakness-stats > div { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 10px; padding: 12px; }
 .profile-weakness-stats span, .profile-weakness-stats small { display: block; font-size: 12px; color: #b2b5bc; }
