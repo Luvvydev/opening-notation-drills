@@ -1,0 +1,76 @@
+/* First-touch and entry attribution shared by the static guides and SPA.
+ * Keep only coarse source categories and known public landing paths.
+ * Never store referrer URLs, query strings, usernames or campaign identifiers.
+ */
+(function () {
+  'use strict';
+  var host = window.location.hostname;
+  if (['localhost', '127.0.0.1', '[::1]'].indexOf(host) !== -1) return;
+  var key = 'chessdrills.discovery.v1';
+  var sessionKey = 'chessdrills.discovery.entry.v1';
+  var knownPaths = [
+    '/', '/home', '/my-games', '/review', '/openings', '/openings/library', '/demo', '/training', '/practice', '/about', '/guides',
+    '/free-chess-game-review', '/practice-chess-mistakes', '/identify-chess-weaknesses', '/chess-pattern-recognition', '/improve-chess-under-1000',
+    '/how-to-remember-chess-openings', '/best-chess-opening-trainer-for-beginners', '/chess-opening-drills', '/london-system-training', '/sicilian-defense-training'
+  ];
+  var now = Date.now();
+  var day = 86400000;
+  function domain(h, name) { return h === name || h.endsWith('.' + name); }
+  function classify() {
+    var params = new URLSearchParams(window.location.search);
+    var medium = (params.get('utm_medium') || '').toLowerCase();
+    var campaignSource = (params.get('utm_source') || '').toLowerCase();
+    if (params.has('gclid') || params.has('msclkid') || /^(cpc|ppc|paid|paid_search|paid_social|display)$/.test(medium)) return ['paid', 'campaign'];
+    if (/^(chatgpt|chatgpt\.com|perplexity|perplexity\.ai|gemini|copilot|claude)$/.test(campaignSource)) return ['ai', campaignSource.replace(/\.(com|ai)$/, '')];
+    // Unknown tagged traffic should not be silently classified as organic.
+    if (medium && medium !== 'organic') return ['campaign', 'other'];
+    var ref = document.referrer ? new URL(document.referrer).hostname.toLowerCase() : '';
+    if (domain(ref, 'chatgpt.com') || domain(ref, 'chat.openai.com')) return ['ai', 'chatgpt'];
+    if (domain(ref, 'perplexity.ai')) return ['ai', 'perplexity'];
+    if (domain(ref, 'gemini.google.com')) return ['ai', 'gemini'];
+    if (domain(ref, 'copilot.microsoft.com')) return ['ai', 'copilot'];
+    if (domain(ref, 'claude.ai')) return ['ai', 'claude'];
+    if (/(^|\.)google\.(com|[a-z]{2}|com\.[a-z]{2}|co\.[a-z]{2})$/.test(ref)) return ['organic_search', 'google'];
+    if (domain(ref, 'bing.com')) return ['organic_search', 'bing'];
+    if (domain(ref, 'duckduckgo.com')) return ['organic_search', 'duckduckgo'];
+    if (ref && !domain(ref, 'chessdrills.net') && ref !== host) return ['referral', 'other'];
+    return ['direct_or_unknown', 'unknown'];
+  }
+  try {
+    var refHost = document.referrer ? new URL(document.referrer).hostname.toLowerCase() : '';
+    var source = classify();
+    var pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+    var entry = { channel: source[0], source: source[1], landing: knownPaths.indexOf(pathname) !== -1 ? pathname : 'other', at: now };
+    var first = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!first || !first.at || now - first.at > 90 * day) localStorage.setItem(key, JSON.stringify(entry));
+    var session = JSON.parse(sessionStorage.getItem(sessionKey) || 'null');
+    var internal = refHost && (domain(refHost, 'chessdrills.net') || refHost === host);
+    if (!session || now - session.at > 30 * 60000 || (!internal && source[0] !== 'direct_or_unknown')) {
+      sessionStorage.setItem(sessionKey, JSON.stringify(entry));
+    }
+  } catch (_) { /* Storage may be unavailable; training must still work. */ }
+
+  // Only standalone guides receive this meta tag at build time. The React
+  // workspace continues using its existing Firebase Analytics integration.
+  var configured = document.querySelector('meta[name="chessdrills-measurement-id"]');
+  var measurement = configured && configured.content;
+  if (measurement && /^G-[A-Z0-9]+$/i.test(measurement)) {
+    try {
+      var page = window.location.origin + window.location.pathname;
+      var referrer = document.referrer ? new URL(document.referrer).origin : '';
+      var tag = document.createElement('script');
+      tag.async = true;
+      tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurement;
+      window.dataLayer = window.dataLayer || [];
+      function guideGtag() { window.dataLayer.push(arguments); }
+      guideGtag('js', new Date());
+      guideGtag('config', measurement, { page_location: page, page_referrer: referrer, send_page_view: true });
+      var category = classify();
+      guideGtag('event', 'guide_view', {
+        entry_channel: category[0], entry_source: category[1],
+        entry_landing: window.location.pathname.replace(/\/+$/, '')
+      });
+      document.head.appendChild(tag);
+    } catch (_) { /* Analytics must not prevent guide access. */ }
+  }
+})();

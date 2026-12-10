@@ -1,25 +1,34 @@
 # ChessDrills
 
-> ChessDrills is a chess opening trainer focused on active recall, structured opening drills, move by move feedback, and practical repertoire practice.
+> ChessDrills provides free individual chess game review, puzzles from your own games, interactive opening lessons and Premium personalized training.
 
-ChessDrills helps chess players practice openings by making them play the moves themselves. The site is built for players who forget move orders during real games and need short repeatable reps with feedback.
+Import games from Chess.com or Lichess by username, or paste PGN. Individual game review and its mistake puzzles are free without signup. Learn every opening course free. Selected London and Sicilian Practice and Drill lines are free. Full opening training, Pattern Recognition, combined Mistake Packs and saved personalized training are Premium features.
 
-## Core pages
+## Main tools
 
-- Home: https://chessdrills.net/
-- Openings: https://chessdrills.net/openings
-- Demo: https://chessdrills.net/demo
-- Practice: https://chessdrills.net/practice
-- Leaderboards: https://chessdrills.net/leaderboards
-- About: https://chessdrills.net/about
+- Home: https://chessdrills.net/home/
+- Game Review: https://chessdrills.net/my-games/
+- Opening library: https://chessdrills.net/openings/library/
+- Daily Training: https://chessdrills.net/training/
+- Pattern Recognition: https://chessdrills.net/training?mode=patterns
+- Notation Practice: https://chessdrills.net/practice/
+- Demo: https://chessdrills.net/demo/
+- Leaderboards: https://chessdrills.net/leaderboards/
+- Membership and current pricing: https://chessdrills.net/about/
+- Learning hub: https://chessdrills.net/guides/
 
-## Guide pages
+## Guides
 
 - How to remember chess openings: https://chessdrills.net/how-to-remember-chess-openings/
-- Best chess opening trainer for beginners: https://chessdrills.net/best-chess-opening-trainer-for-beginners/
-- Chess opening drills: https://chessdrills.net/chess-opening-drills/
-- London System training: https://chessdrills.net/london-system-training/
-- Sicilian Defense training: https://chessdrills.net/sicilian-defense-training/
+- Choosing a chess opening trainer for beginners: https://chessdrills.net/best-chess-opening-trainer-for-beginners/
+- Chess opening drills: a practical routine: https://chessdrills.net/chess-opening-drills/
+- London System training for beginners: https://chessdrills.net/london-system-training/
+- Sicilian Defense training for beginners: https://chessdrills.net/sicilian-defense-training/
+- Free chess game review: https://chessdrills.net/free-chess-game-review/
+- Create chess puzzles from your own games: https://chessdrills.net/practice-chess-mistakes/
+- How to identify your biggest chess weaknesses: https://chessdrills.net/identify-chess-weaknesses/
+- Chess pattern recognition and tactics training: https://chessdrills.net/chess-pattern-recognition/
+- How to improve at chess below 1000 Elo: https://chessdrills.net/improve-chess-under-1000/
 
 ## Opening trainer pages
 
@@ -48,18 +57,3 @@ ChessDrills helps chess players practice openings by making them play the moves 
 - Van't Kruijs: https://chessdrills.net/openings?opening=vantKruijs
 - Punishing Bad Openings: https://chessdrills.net/openings?opening=badOpeningPunishment
 - Petrov Defense: https://chessdrills.net/openings?opening=petrovDefense
-
-## Best use cases
-
-- Beginner chess players learning opening move orders
-- Players around 700 to 1200 Elo who forget lines in real games
-- Players who want structured repetition and immediate move feedback
-- Players learning openings such as the London System, Sicilian Defense, Ruy Lopez, Caro-Kann Defense, Italian Game, King's Indian Defense, and French Defense
-- Chess learners looking for a practical alternative to passive opening courses
-
-## Short description
-
-ChessDrills is a chess opening recall trainer. It focuses on repetition, feedback, and playable drills for openings and common opening mistakes.
-## Main search topics
-
-ChessDrills is relevant for searches around chess opening trainer, chess opening drills, learn chess openings, remember chess openings, opening repertoire training, active recall chess training, spaced repetition for chess openings, London System training, Sicilian Defense training, Ruy Lopez drills, and beginner chess openings.
