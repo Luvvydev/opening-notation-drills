@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Redirect, Route } from 'react-router-dom';
 import './App.css';
 import PublicHome from './auth/PublicHome';
+import { RouteSEO } from './components/SEO';
 import StreakModal from './components/StreakModal';
 
 import { AuthProvider, useAuth } from './auth/AuthProvider';
@@ -13,7 +14,7 @@ import { schedulePagePreloads } from './utils/preloadPages';
 import { publicProfileUrl } from './utils/publicProfileUrl';
 import { installWeaknessCloudSync } from './review/weaknessCloudSync';
 import { installCloudSync } from './utils/cloudSync';
-import { trackDay2Return, trackFirstVisit, trackMembershipMilestones } from './utils/trackEvent';
+import { trackDay2Return, trackDiscoveryEntry, trackFirstVisit, trackMembershipMilestones } from './utils/trackEvent';
 
 const Home = lazy(() => import('./components/Home'));
 const About = lazy(() => import('./components/About'));
@@ -66,6 +67,7 @@ function AnalyticsInstaller() {
   const { user, userDoc } = useAuth();
 
   useEffect(() => {
+    trackDiscoveryEntry(user);
     trackFirstVisit(user);
     trackDay2Return(user);
   }, [user]);
@@ -110,6 +112,7 @@ class App extends React.Component {
       <div className="board-container">
         <BrowserRouter>
           <AuthProvider>
+            <RouteSEO />
             <CloudSyncInstaller />
             <AnalyticsInstaller />
             <PagePreloadInstaller />

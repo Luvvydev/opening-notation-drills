@@ -71,8 +71,8 @@ class Practice extends Component {
     return (
       <div className="page-dark notation-practice-page">
         <SEO
-          title="Chess Practice Board | ChessDrills"
-          description="Use the ChessDrills practice board to play out moves, flip the board, and train notation visually."
+          title="Chess Notation Practice | ChessDrills"
+          description="Practice chess notation and board coordinates to become more comfortable reading moves."
           canonical="https://chessdrills.net/practice"
           image="https://chessdrills.net/logo512.png"
         />

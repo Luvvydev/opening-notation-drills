@@ -163,7 +163,7 @@ export default function About(props) {
 
   return (
     <div className="about-page membership-page">
-      <SEO title="ChessDrills Premium | ChessDrills" description="Train Pattern Recognition, practice mistakes from your own games, and unlock full opening training with ChessDrills Premium." canonical="https://chessdrills.net/about" image="https://chessdrills.net/logo512.png" />
+      <SEO title="ChessDrills Premium and Free Features | ChessDrills" description="Compare free game review and opening lessons with Premium pattern recognition, saved mistakes and full opening training." canonical="https://chessdrills.net/about" image="https://chessdrills.net/logo512.png" />
       <TopNav active="about" title="Chess Opening Drills" />
       <div className="membership-wrap">
         {checkingMembership ? <p role="status">Loading membership…</p> : <>

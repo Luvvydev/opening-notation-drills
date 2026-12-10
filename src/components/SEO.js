@@ -1,4 +1,6 @@
-import { useEffect } from "react";
+import React, { useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import { site, getRouteSeo } from "../seoRoutes";
 
 function setMeta(selector, attr, value) {
   if (typeof document === "undefined") return;
@@ -31,7 +33,14 @@ function setLink(rel, href) {
   el.setAttribute("href", href || "");
 }
 
-export default function SEO({ title, description, canonical, image, type = "website" }) {
+// Reset route metadata on SPA navigation, including routes without a page SEO component.
+export function RouteSEO() {
+  const location = useLocation();
+  const info = getRouteSeo(location.pathname);
+  return <SEO title={info.title} description={info.description} canonical={info.canonical ? site + info.canonical : null} robots={info.noindex ? "noindex, follow" : "index, follow"} resetCanonical />;
+}
+
+export default function SEO({ title, description, canonical, image, type = "website", robots, resetCanonical = false }) {
   useEffect(() => {
     if (typeof document === "undefined") return;
 
@@ -48,9 +57,17 @@ export default function SEO({ title, description, canonical, image, type = "webs
     }
 
     if (canonical) {
-      setLink("canonical", canonical);
-      setMeta('meta[property="og:url"]', "property", canonical);
+      const url = new URL(canonical);
+      if (url.origin === site && url.pathname !== "/") url.pathname = url.pathname.replace(/\/+$/, "") + "/";
+      setLink("canonical", url.href);
+      setMeta('meta[property="og:url"]', "property", url.href);
+    } else if (resetCanonical) {
+      const link = document.querySelector('link[rel="canonical"]');
+      const og = document.querySelector('meta[property="og:url"]');
+      if (link) link.remove();
+      if (og) og.remove();
     }
+    if (robots) setMeta('meta[name="robots"]', "name", robots);
 
     if (image) {
       setMeta('meta[property="og:image"]', "property", image);
@@ -60,7 +77,7 @@ export default function SEO({ title, description, canonical, image, type = "webs
     setMeta('meta[property="og:type"]', "property", type);
     setMeta('meta[property="og:site_name"]', "property", "ChessDrills");
     setMeta('meta[name="twitter:card"]', "name", "summary_large_image");
-  }, [title, description, canonical, image, type]);
+  }, [title, description, canonical, image, type, robots, resetCanonical]);
 
   return null;
 }

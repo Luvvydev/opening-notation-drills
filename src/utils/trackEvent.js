@@ -145,10 +145,39 @@ function shouldPersist(user, persist) {
   return false;
 }
 
+// Coarse, first-touch attribution captured before any SPA redirect, including
+// visitors who arrive on a standalone guide and later use the app.
+function discoveryParams() {
+  try {
+    const first = JSON.parse(safeLocalStorageGet("chessdrills.discovery.v1") || "null");
+    if (!first || !first.at || nowMs() - first.at > 90 * 86400000) return {};
+    return {
+      discovery_channel: first.channel,
+      discovery_source: first.source,
+      discovery_landing: first.landing
+    };
+  } catch (_) { return {}; }
+}
+
+export function trackDiscoveryEntry(user = null) {
+  if (isLocalTest()) return;
+  try {
+    const entry = JSON.parse(window.sessionStorage.getItem("chessdrills.discovery.entry.v1") || "null");
+    if (!entry || entry.logged) return;
+    trackEvent("discovery_entry", {
+      entry_channel: entry.channel,
+      entry_source: entry.source,
+      entry_landing: entry.landing,
+      ...discoveryParams()
+    }, user, { persist: false });
+    window.sessionStorage.setItem("chessdrills.discovery.entry.v1", JSON.stringify({ ...entry, logged: true }));
+  } catch (_) {}
+}
+
 export function trackEvent(name, params = {}, user = null, options = {}) {
   if (isLocalTest()) return;
   const eventName = sanitizeEventName(name);
-  const eventParams = sanitizeParams(params);
+  const eventParams = sanitizeParams(eventName === "signup_complete" || eventName === "first_visit" ? { ...params, ...discoveryParams() } : params);
 
   if (eventName === "signup_complete") {
     try {

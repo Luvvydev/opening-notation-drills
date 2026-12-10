@@ -1,0 +1,6 @@
+Chess diagrams use the standard chessboardjsx 2.4.7 piece artwork already used by ChessDrills.
+Original chess piece artwork: Cburnett, Wikimedia Commons.
+https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces/Standard_transparent
+The piece artwork is available under CC BY-SA 3.0; the board diagrams incorporate that artwork and are distributed under the same license.
+https://creativecommons.org/licenses/by-sa/3.0/
+The pieces have been positioned on a board and the invalid black fill in the upstream rendering normalized.

@@ -159,6 +159,7 @@ export default function LandingPage() {
         <Link to="/home">Home</Link>
         <Link to={openingLibrary}>Openings</Link>
         <Link to="/my-games">Game Review</Link>
+        <a href="/guides/">Guides</a>
         {!user && <Link to="/login">Log in</Link>}
       </nav>
       <Link className="landing-button landing-button-small landing-nav-cta" to={openingLibrary} onClick={() => cta('navigation')}>Try opening training</Link>

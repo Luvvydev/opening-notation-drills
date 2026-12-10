@@ -4814,14 +4814,15 @@ render() {
       seoOpening = null;
     }
 
-    const seoTitle = seoOpening
+    const seoDemo = this.props.location && this.props.location.pathname.replace(/\/+$/, "") === "/demo";
+    const seoTitle = seoDemo ? "London Opening Demo | ChessDrills" : seoOpening
       ? `${seoOpening.label} Trainer | ChessDrills`
       : "Chess Opening Trainer | ChessDrills";
-    const seoDescription = seoOpening
+    const seoDescription = seoDemo ? "Try an interactive London System opening lesson without an account." : seoOpening
       ? `Practice ${seoOpening.label} with structured chess opening drills, move feedback, and opening recall training in ChessDrills.`
       : "Practice chess openings with structured drills, move feedback, and opening recall training in ChessDrills.";
-    const seoCanonical = seoOpening
-      ? `https://chessdrills.net/openings?opening=${encodeURIComponent(this.state.openingKey)}`
+    const seoCanonical = seoDemo ? "https://chessdrills.net/demo/" : seoOpening
+      ? `https://chessdrills.net/openings?opening=${encodeURIComponent(new URLSearchParams(this.props.location.search).get("opening"))}`
       : "https://chessdrills.net/openings";
 
     const modeClass = ` ot-mode-${this.state.gameMode || "learn"}`;

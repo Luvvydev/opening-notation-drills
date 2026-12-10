@@ -447,6 +447,7 @@ class Home extends Component {
       {
         title: "Guides",
         links: [
+          { label: "All guides", href: "/guides/", staticPage: true },
           { label: "Remember openings", href: "/how-to-remember-chess-openings/", staticPage: true },
           { label: "Opening trainer guide", href: "/best-chess-opening-trainer-for-beginners/", staticPage: true },
           { label: "Chess opening drills", href: "/chess-opening-drills/", staticPage: true },
@@ -470,7 +471,7 @@ class Home extends Component {
     const resume = latest && latest.opening;
 
     return <div className="home-page home-workspace">
-      <SEO title={library ? "Opening Library | ChessDrills" : "ChessDrills | Game Review and Opening Practice"} description="Review Chess.com and Lichess games, practice mistakes as puzzles, and train your chess openings." canonical={library ? "https://chessdrills.net/openings/library" : "https://chessdrills.net/home"} image="https://chessdrills.net/logo512.png" />
+      <SEO title={library ? "Chess Opening Library | ChessDrills" : "ChessDrills | Free Game Review and Chess Training"} description={library ? "Browse free interactive opening lessons for White and Black, including the London System, Sicilian Defense and Italian Game." : "Review Chess.com and Lichess games for free, practice mistakes from your own games, learn openings and train recurring chess weaknesses."} canonical={library ? "https://chessdrills.net/openings/library" : "https://chessdrills.net/home"} image="https://chessdrills.net/logo512.png" />
       {!library && <>
         <section className="home-workspace-hero" aria-labelledby="home-heading">
           <div className="home-hero-copy"><p className="home-eyebrow">YOUR GAMES. YOUR TRAINING.</p><h1 id="home-heading">Review your games.<br />Practice your openings.</h1>

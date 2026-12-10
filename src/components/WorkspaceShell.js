@@ -111,6 +111,7 @@ export default function WorkspaceShell({ children }) {
             {navigation.map((item) => <Link key={item.label} to={item.to} className={`workspace-nav-link ${selected(item) ? 'is-active' : ''} ${item.secondary ? 'starts-group' : ''}`} aria-current={selected(item) ? 'page' : undefined} title={item.label} onClick={() => setOpen(false)}>
               <WorkspaceIcon name={item.icon} /><span>{item.label}</span>
             </Link>)}
+            <a className="workspace-nav-link" href="/guides/" title="Guides"><WorkspaceIcon name="openings" /><span>Guides</span></a>
           </nav>
           <div className="workspace-rail-bottom">
             <Link to={user ? '/profile' : '/signup'} className={`workspace-nav-link ${pathname === '/profile' && !viewingMembership ? 'is-active' : ''}`} title={user ? 'Profile' : 'Create account'}><WorkspaceIcon name="profile" /><span>{user ? 'Profile' : 'Create account'}</span></Link>
