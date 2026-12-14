@@ -78,6 +78,8 @@ test('desktop rail collapses and mobile drawer closes with Escape', () => {
 test.each([
   ['/training', true, false],
   ['/training?mode=patterns', true, true],
+  ['/training?mode=vision', true, true],
+  ['/training?mode=vision', false, true],
   ['/training?mode=mistakes', true, true],
   ['/training?mode=patterns', false, true],
   ['/training?mode=mistakes', false, false]

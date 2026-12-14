@@ -409,3 +409,72 @@
 .training-finish-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
 .training-page .training-finish-actions .training-action { margin: 0; min-width: 120px; }
 .training-finish .training-text-link { margin-top: 4px; }
+
+/* Board Vision: retain the existing practice board dimensions and theme. */
+.vision-hub-entry { display: flex; align-items: center; gap: 16px; margin-top: 16px; padding: 18px; border: 1px solid #303640; border-radius: 10px; background: #15191f; }
+.vision-hub-entry > div { flex: 1; min-width: 0; }
+.vision-hub-entry p { margin-top: 4px; color: #aab3bf; }
+.training-page .vision-setup { max-width: 900px; margin-inline: auto; padding: 36px clamp(18px, 3vw, 36px); background: #12161b; border-radius: 10px; }
+.training-page .vision-setup > h1 { margin-bottom: 0; }
+.training-page .vision-setup > p { margin-top: 6px; }
+.vision-form { width: 100%; max-width: 100%; margin-top: 20px; text-align: left; gap: 12px; }
+ .vision-form { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.vision-exercises, .vision-session-options { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 12px; }
+.vision-exercises { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.vision-session-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 4px; background: #101318; border: 1px solid #303640; border-radius: 8px; }
+.pattern-form.vision-form fieldset > label { grid-column: auto; position: relative; display: block; cursor: pointer; }
+.vision-sr-only, .vision-form fieldset input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.vision-card-content { display: flex; flex-direction: column; align-items: center; gap: 10px; height: 100%; box-sizing: border-box; padding: 18px 10px 14px; text-align: center; border: 1px solid #303640; border-radius: 10px; background: #191e25; }
+.vision-preview { width: min(100%, 148px); height: auto; border-radius: 4px; display: block; }
+.vision-card-content strong { color: #edf0f4; font-size: 15px; }
+.vision-card-description { color: #aab3bf; font-size: 12px; }
+.vision-choice-indicator { width: 16px; height: 16px; border: 1px solid #626b77; border-radius: 50%; margin-top: auto; }
+.vision-exercise-card input:checked + .vision-card-content { border-color: #e1bd4f; background: #24231d; }
+.vision-exercise-card input:checked + .vision-card-content .vision-choice-indicator { border-color: #f4c542; background: #f4c542; box-shadow: inset 0 0 0 4px #24231d; }
+.vision-exercise-card:hover .vision-card-content { border-color: #a8945b; }
+.vision-session-options label > span { display: block; padding: 12px 6px; border: 1px solid transparent; border-radius: 5px; text-align: center; font-weight: 600; }
+.vision-session-options input:checked + span { background: #252a32; color: #f4d47e; border-color: #45413a; }
+.vision-form fieldset input:focus-visible + span { outline: 2px solid #f4c542; outline-offset: 3px; }
+.vision-form fieldset:disabled { opacity: .6; }
+.vision-form fieldset:disabled label { cursor: default; }
+@media (max-width: 640px) {
+  .vision-exercises { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .vision-card-content { display: grid; grid-template-columns: 64px minmax(0, 1fr) 16px; gap: 4px 12px; padding: 10px; text-align: left; }
+  .vision-preview { grid-row: span 2; width: 64px; }
+  .vision-card-content strong { grid-column: 2; align-self: end; }
+  .vision-card-description { grid-column: 2; align-self: start; }
+  .vision-choice-indicator { grid-column: 3; grid-row: 1 / 3; margin-top: 0; }
+}
+.training-page .vision-form p { grid-column: 1 / -1; margin: 0; max-width: none; font-size: 13px; }
+.vision-help { width: 100%; margin-top: 16px; text-align: left; color: #aab3bf; font-size: 12px; }
+.vision-help summary { width: fit-content; margin-inline: auto; cursor: pointer; }
+.training-page .vision-help p { margin: 8px 0 0; max-width: none; font-size: 12px; }
+.training-page .vision-form .vision-recommendation { color: #d8c38a; }
+.vision-summary { width: 100%; max-width: 480px; margin-bottom: 26px; padding-bottom: 22px; border-bottom: 1px solid #303640; }
+.vision-summary h2 { margin-bottom: 12px; }
+.vision-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; text-align: center; }
+.vision-stats > div { min-width: 0; display: grid; gap: 4px; padding: 12px 4px; border: 1px solid #303640; border-radius: 6px; background: #191e25; }
+.vision-stats strong { font-size: 23px; font-variant-numeric: tabular-nums; color: #edf0f4; }
+.vision-stats small { color: #aab3bf; font-size: 12px; }
+.vision-session-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; color: #c1cad4; font-variant-numeric: tabular-nums; }
+.training-page .vision-position .training-prompt h2 { font-size: 22px; line-height: 1.25; }
+.training-page .vision-position .vision-hint { color: #aab3bf; font-size: 13px; margin-top: 5px; }
+.training-page .vision-position .vision-found { margin-top: 12px; color: #e5e9ef; font-weight: 600; }
+.vision-controls .vision-feedback { min-height: 20px; margin: 8px 0; font-size: 13px; }
+.vision-position .vision-stats > div { padding: 10px 4px; background: transparent; border: 0; }
+.vision-position .vision-stats > div + div { border-left: 1px solid #303640; border-radius: 0; }
+.vision-square-grid { display: grid; grid-template: repeat(8,1fr) / repeat(8,1fr); position: absolute; inset: 0; }
+.training-page .vision-square, .training-page .vision-square:hover { display: block; position: relative; min-width: 0; min-height: 0; width: 100%; height: 100%; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; touch-action: manipulation; }
+.training-page .vision-square:focus-visible { outline: 3px solid #f4c542; outline-offset: -4px; z-index: 1; }
+.training-page .vision-square-correct, .training-page .vision-square-correct:hover { background: rgba(31,157,83,.33); box-shadow: inset 0 0 0 4px #35b86f; }
+.training-page .vision-square-wrong, .training-page .vision-square-wrong:hover { background: rgba(220,65,57,.28); box-shadow: inset 0 0 0 4px #d94b47; }
+.vision-square-correct::after, .vision-square-wrong::after { position: absolute; right: 3px; top: 3px; border-radius: 50%; width: 18px; height: 18px; line-height: 18px; text-align: center; color: white; font-size: 12px; font-weight: 700; }
+.vision-square-correct::after { content: "✓"; background: #237b46; }
+.vision-square-wrong::after { content: "×"; background: #a93330; }
+@media (max-width: 640px) { .vision-hub-entry { flex-wrap: wrap; } .vision-hub-entry > a { width: 100%; } }
+@media (max-width: 420px) { .vision-form { grid-template-columns: 1fr; } }
+.training-page .vision-square-revealed, .training-page .vision-square-revealed:hover { background: rgba(244,197,66,.28); box-shadow: inset 0 0 0 4px #f4c542; }
+.vision-square-revealed::after { content: "!"; position: absolute; right: 3px; top: 3px; border-radius: 50%; width: 18px; height: 18px; line-height: 18px; text-align: center; color: #17150f; font-size: 12px; font-weight: 700; background: #f4c542; }
+.vision-board { aspect-ratio: 1; }
+.vision-board > [aria-hidden="true"] { position: relative; z-index: 0; pointer-events: none; }
+.vision-square-grid { z-index: 1; }

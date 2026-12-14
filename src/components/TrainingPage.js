@@ -8,12 +8,14 @@ import { trackEvent } from "../utils/trackEvent";
 import { LiveEvaluationBar } from "./EvaluationBar";
 import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
 import WorkspaceIcon from "./WorkspaceIcon";
+import { recommendedVisionMode } from "../training/boardVision";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
 import "./TrainingPage.css";
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const PatternTraining = lazy(() => import("./PatternTraining"));
+const BoardVision = lazy(() => import("./BoardVision"));
 const PATTERN_INTRO = "One game might give you one shot at spotting a fork. Ten minutes of easy puzzles can give you a dozen.";
 const TRAINING_MEMBERSHIP_LINK = { pathname: "/about", state: { from: "/training" } };
 
@@ -437,6 +439,11 @@ function TrainingHub({ preview = false, signedIn = false, uid }) {
         </div>
       </section>
     </div>
+    <section className="vision-hub-entry">
+      <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
+      <div><h2>Board Vision</h2><p>Spot hanging pieces, undefended pieces and direct threats. Free practice for everyone.</p></div>
+      <Link className="training-action training-action-secondary" to="/training?mode=vision">Start Board Vision <WorkspaceIcon name="arrow" /></Link>
+    </section>
   </>;
 }
 
@@ -447,18 +454,21 @@ export default function TrainingPage() {
   const waiting = authLoading || (user && userDocLoading);
   const canPractice = Boolean(user && membershipActive);
   if (waiting) return <div className="training-page training-page-practice"><TrainingPlaceholder /></div>;
-  if (canPractice || mode === "patterns") {
-    const training = mode === "patterns" || mode === "mistakes";
+  if (canPractice || mode === "patterns" || mode === "vision") {
+    const training = mode === "patterns" || mode === "mistakes" || mode === "vision";
     return <div className={`training-page ${training ? "training-page-practice" : "training-page-hub"}`}>
       {training && <nav className="training-mode-nav" aria-label="Daily training modes">
         <Link to="/training"><span aria-hidden="true">←</span> Daily training</Link>
         <Link to="/training?mode=patterns" aria-current={mode === "patterns" ? "page" : undefined}>Pattern recognition</Link>
+        <Link to="/training?mode=vision" aria-current={mode === "vision" ? "page" : undefined}>Board Vision</Link>
         {canPractice ? <Link to="/training?mode=mistakes" aria-current={mode === "mistakes" ? "page" : undefined}>Personalized training</Link> :
           <Link to="/my-games">Game Review</Link>}
       </nav>}
       {mode === "patterns" ? <Suspense fallback={<p role="status">Loading pattern puzzles…</p>}>
         <PatternTraining key={canPractice ? user.uid : "preview"} uid={canPractice ? user.uid : undefined}
           membershipLink={{ ...TRAINING_MEMBERSHIP_LINK, state: { from: "/training?mode=patterns" } }} />
+      </Suspense> : mode === "vision" ? <Suspense fallback={<p role="status">Loading Board Vision…</p>}>
+        <BoardVision key={user?.uid || "guest"} uid={user?.uid} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid)) : null} />
       </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid} uid={user.uid} /> : <TrainingHub uid={user.uid} />}
 
     </div>;

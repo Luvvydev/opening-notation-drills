@@ -370,3 +370,17 @@ test("Daily Training does not duplicate Profile weakness statistics", () => {
   expect(screen.queryByText("Review history & weaknesses")).toBeNull();
   expect(loadTrainingHistory).not.toHaveBeenCalled();
 });
+
+
+test.each([null, { uid: "free" }])("Board Vision is discoverable and playable without Premium (%j)", async (user) => {
+  useAuth.mockReturnValue({ user, membershipActive: false });
+  const hub = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
+  expect(hub.getByRole("link", { name: "Start Board Vision" }).getAttribute("href")).toBe("/training?mode=vision");
+  hub.unmount();
+  const view = render(<MemoryRouter initialEntries={["/training?mode=vision"]}><TrainingPage /></MemoryRouter>);
+  await waitForElement(() => view.getByRole("button", { name: "Start Board Vision" }));
+  expect(view.getByRole("link", { name: "Board Vision" }).getAttribute("aria-current")).toBe("page");
+  expect(view.getByRole("radio", { name: /Hanging pieces/ }).disabled).toBe(false);
+  expect(view.queryByText(/Recommended:/)).toBeNull();
+  expect(trainingRequest).not.toHaveBeenCalled();
+});

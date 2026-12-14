@@ -1,0 +1,146 @@
+import React from "react";
+import { act, fireEvent, render } from "@testing-library/react";
+import * as ChessModule from "chess.js";
+import BoardVision, { visionInstruction } from "./BoardVision";
+import { visionTargets } from "../training/boardVision";
+
+let mockBoard;
+jest.mock("chessboardjsx", () => props => { mockBoard = props; return <div>Chess board</div>; });
+jest.mock("../data/patternPuzzles", () => ({
+  500: [
+    ["first", "7k/8/8/3n1p2/8/8/2BR4/K7 w - - 0 1"],
+    ["second", "k7/3r4/8/8/3N4/8/8/7K b - - 0 1"]
+  ]
+}));
+
+beforeEach(() => {
+  window.localStorage.clear();
+  jest.useFakeTimers();
+  jest.spyOn(Math, "random").mockReturnValue(.999);
+});
+afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
+
+async function start(view) {
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start Board Vision" })); });
+}
+
+test("guests can select multiple pieces, receive immediate feedback and automatically advance", async () => {
+  const view = render(<BoardVision />);
+  await start(view);
+  expect(mockBoard.orientation).toBe("white");
+  expect(view.getByRole("heading", { name: "Click hanging black pieces" })).toBeTruthy();
+  expect(view.getByText("White can win material.")).toBeTruthy();
+  expect(mockBoard.arePiecesDraggable).toBe(false);
+  fireEvent.click(view.getByRole("button", { name: "a8, empty" }));
+  expect(view.getByRole("status").textContent).toBe("Not a target");
+  fireEvent.click(view.getByRole("button", { name: "a8, empty, wrong" }));
+  fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
+  expect(view.getByRole("button", { name: "d5, black knight, correct" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(view.getByRole("button", { name: "d5, black knight, correct" }));
+  expect(view.getByText("1 / 2 found")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
+  expect(view.getByRole("status").textContent).toBe("All targets found");
+  expect(view.getByText("67%")).toBeTruthy();
+  act(() => { jest.advanceTimersByTime(220); });
+  expect(mockBoard.orientation).toBe("black");
+  expect(view.getByRole("heading", { name: "Click hanging white pieces" })).toBeTruthy();
+  expect(view.getByText("Black can win material.")).toBeTruthy();
+  expect(view.getByText("0 / 1 found")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Show targets" }));
+  expect(view.getByRole("button", { name: "d4, white knight, revealed" }).getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(view.getByRole("button", { name: "Next position" }));
+  expect(view.getByRole("heading", { name: "Session complete" })).toBeTruthy();
+  expect(view.getByText("50%")).toBeTruthy();
+  expect(JSON.parse(window.localStorage.getItem("chessdrills.boardVision.v1.guest"))["hanging.practice"].recent).toEqual(["second", "first"]);
+});
+
+test("a rush uses a real deadline and persists records only after completion", async () => {
+  let now = 100000;
+  jest.spyOn(Date, "now").mockImplementation(() => now);
+  const view = render(<BoardVision uid="member" />);
+  fireEvent.click(view.getByRole("radio", { name: "60 second rush" }));
+  await start(view);
+  expect(view.getByRole("progressbar", { name: "Time remaining" }).getAttribute("aria-valuenow")).toBe("60");
+  fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
+  now += 60000;
+  act(() => { jest.advanceTimersByTime(100); });
+  expect(view.getByRole("heading", { name: "Time is up" })).toBeTruthy();
+  expect(JSON.parse(window.localStorage.getItem("chessdrills.boardVision.v1.member"))["hanging.rush"].best).toBe(1);
+  expect(window.localStorage.getItem("chessdrills.boardVision.v1.guest")).toBeNull();
+});
+
+test("keyboard board navigation, recommendations and theme settings are preserved", async () => {
+  window.localStorage.setItem("notation_trainer_opening_settings_v1", JSON.stringify({ boardTheme: "darkblue", pieceTheme: "alpha" }));
+  const view = render(<BoardVision uid="member" recommendedMode="threats" />);
+  expect(view.getByRole("radio", { name: /Threat recognition/ }).checked).toBe(true);
+  expect(view.getByText(/Recommended:/)).toBeTruthy();
+  fireEvent.click(view.getByRole("radio", { name: /Hanging pieces/ }));
+  await start(view);
+  expect(mockBoard.darkSquareStyle.backgroundColor).toBe("#3a6ea5");
+  expect(mockBoard.pieceTheme).toContain("alpha");
+  const first = view.getByRole("button", { name: "a8, empty" });
+  expect(first.tabIndex).toBe(0);
+  fireEvent.keyDown(first, { key: "ArrowRight" });
+  expect(document.activeElement.getAttribute("aria-label")).toBe("b8, empty");
+});
+
+// Independently compare the local exchange model with the site's chess.js
+// legal move generator, including checks caused by a capture and absolute pins.
+test("exchange targets agree with legal chess.js captures and recaptures", () => {
+  const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
+  const values = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+  function gain(game, square) {
+    let best = 0;
+    for (const move of game.moves({ verbose: true })) {
+      if (move.to !== square || !move.captured || move.flags.includes("e") || (move.promotion && move.promotion !== "q")) continue;
+      const material = values[move.captured] + (move.promotion ? 8 : 0);
+      game.move({ from: move.from, to: move.to, promotion: move.promotion });
+      best = Math.max(best, material - gain(game, square));
+      game.undo();
+    }
+    return best;
+  }
+  const fixtures = [
+    "7k/8/8/3n1p2/8/8/2BR4/K7 w - - 0 1",
+    "k7/3r4/8/8/3N4/8/8/7K b - - 0 1",
+    "4r2k/8/8/8/8/3p4/4B3/4K3 w - - 0 1",
+    "4k3/8/4p3/3n4/8/8/3R4/K3R3 w - - 0 1",
+    "3r3k/8/8/3r4/8/8/3R4/K2R4 w - - 0 1",
+    "1r5k/P7/8/8/8/8/8/7K w - - 0 1"
+  ];
+  for (const fen of fixtures) {
+    for (const mode of ["hanging", "threats"]) {
+      const parts = fen.split(" ");
+      if (mode === "threats") { parts[1] = parts[1] === "w" ? "b" : "w"; parts[3] = "-"; }
+      const game = new Chess(parts.join(" "));
+      const targets = [...new Set(game.moves({ verbose: true }).filter(move => move.captured && !move.flags.includes("e")).map(move => move.to))]
+        .filter(square => gain(game, square) > 0).sort();
+      expect(visionTargets(fen, mode).slice().sort()).toEqual(targets);
+    }
+  }
+});
+
+// The piece to click is not always the side opposite the actual turn.
+test.each([
+  ["hanging", "w", "Click hanging black pieces", "White can win material."],
+  ["hanging", "b", "Click hanging white pieces", "Black can win material."],
+  ["threats", "w", "Click threatened white pieces", "Black could win material."],
+  ["threats", "b", "Click threatened black pieces", "White could win material."],
+  ["undefended", "w", "Click undefended black pieces", "Pieces with no defender."],
+  ["undefended", "b", "Click undefended white pieces", "Pieces with no defender."]
+])("%s with turn %s identifies the correct target color", (mode, turn, title, hint) => {
+  expect(visionInstruction(mode, turn)).toEqual({ title, hint });
+});
+
+test("setup exposes all exercise and session choices", () => {
+  const view = render(<BoardVision />);
+  expect(view.getByRole("radio", { name: /Hanging pieces/ }).checked).toBe(true);
+  const undefended = view.getByRole("radio", { name: /Undefended pieces/ });
+  fireEvent.click(undefended);
+  expect(undefended.checked).toBe(true);
+  expect(view.getByRole("radio", { name: "20 positions" }).checked).toBe(true);
+  const rush = view.getByRole("radio", { name: "60 second rush" });
+  fireEvent.click(rush);
+  expect(rush.checked).toBe(true);
+  expect(view.getByRole("radio", { name: "20 positions" }).checked).toBe(false);
+});

@@ -34,7 +34,7 @@ export default function WorkspaceShell({ children }) {
   const viewingMembership = pathname === '/about' || (pathname === '/profile' && location.hash === '#membership');
   const reviewing = ['/my-games', '/review'].includes(pathname);
   const trainingMode = pathname === '/training' ? new URLSearchParams(location.search).get('mode') : null;
-  const training = trainingMode === 'patterns' || (trainingMode === 'mistakes' && Boolean(user && membershipActive));
+  const training = trainingMode === 'patterns' || trainingMode === 'vision' || (trainingMode === 'mistakes' && Boolean(user && membershipActive));
   const boardWorkspace = reviewing || training || pathname === '/openings' || pathname === '/demo';
   const activeMode = reviewMode;
 

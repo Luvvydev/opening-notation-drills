@@ -1,0 +1,275 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Chessboard from "chessboardjsx";
+import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
+import { loadSettings } from "./openingTrainer/otStorage";
+import { VISION_MODES, createVisionQueue, visionBoardSquares, newVisionScore, visionAccuracy, visionRushScore,
+  recordVisionSelection, recordVisionSkip, readVisionProgress, saveVisionProgress } from "../training/boardVision";
+
+const PRACTICE_LENGTH = 20;
+const RUSH_SECONDS = 60;
+const RUSH_LENGTH = 250;
+const colorName = color => color === "w" ? "White" : "Black";
+const oppositeColor = color => color === "w" ? "b" : "w";
+export const visionInstruction = (mode, turn) => {
+  const target = colorName(mode === "threats" ? turn : oppositeColor(turn)).toLowerCase();
+  const attacker = colorName(mode === "threats" ? oppositeColor(turn) : turn);
+  if (mode === "undefended") return { title: `Click undefended ${target} pieces`, hint: "Pieces with no defender." };
+  return { title: `Click ${mode === "threats" ? "threatened" : "hanging"} ${target} pieces`, hint: `${attacker} ${mode === "threats" ? "could" : "can"} win material.` };
+};
+
+const VISION_PREVIEWS = {
+  hanging: { description: "Spot winning captures.", pieces: { 5: "♞", 10: "♗", 15: "♔", 0: "♚" }, target: 5 },
+  undefended: { description: "Spot unprotected pieces.", pieces: { 6: "♜", 12: "♔", 0: "♚", 13: "♙" }, target: 6 },
+  threats: { description: "Spot pieces in danger.", pieces: { 1: "♜", 9: "♘", 15: "♔", 3: "♚" }, target: 9 }
+};
+
+function VisionPreview({ mode, settings }) {
+  const { pieces, target } = VISION_PREVIEWS[mode];
+  const theme = BOARD_THEMES[settings.boardTheme] || BOARD_THEMES[DEFAULT_THEME];
+  return <svg className="vision-preview" viewBox="0 0 128 128" aria-hidden="true" focusable="false">
+    {Array.from({ length: 16 }, (_, i) => <rect key={i} x={i % 4 * 32} y={Math.floor(i / 4) * 32} width="32" height="32"
+      fill={(i % 4 + Math.floor(i / 4)) % 2 ? theme.darkSquareStyle.backgroundColor : theme.lightSquareStyle.backgroundColor} />)}
+    <rect x={target % 4 * 32 + 1.5} y={Math.floor(target / 4) * 32 + 1.5} width="29" height="29" fill="#f4c542" fillOpacity=".45" stroke="#f4c542" strokeWidth="3" />
+    {Object.entries(pieces).map(([i, piece]) => <text key={i} x={i % 4 * 32 + 16} y={Math.floor(i / 4) * 32 + 25} textAnchor="middle" fontSize="28" fill="#17191d" fontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif">{piece}</text>)}
+  </svg>;
+}
+
+function VisionBoard({ entry, correct, wrong, revealed, onSelect, locked, settings }) {
+  const frame = useRef(null);
+  const buttons = useRef([]);
+  const [width, setWidth] = useState(0);
+  const [focus, setFocus] = useState(0);
+  const orientation = entry.turn === "w" ? "white" : "black";
+  const squares = useMemo(() => visionBoardSquares(entry.fen, orientation), [entry.fen, orientation]);
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (frame.current) setWidth(Math.floor(frame.current.clientWidth / 8) * 8 || 240);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (observer && frame.current) observer.observe(frame.current);
+    window.addEventListener("resize", measure);
+    return () => { if (observer) observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
+  function moveFocus(event, index) {
+    const step = { ArrowUp: -8, ArrowDown: 8, ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = index + step;
+    if (next < 0 || next >= 64 || (step === -1 && index % 8 === 0) || (step === 1 && index % 8 === 7)) return;
+    setFocus(next);
+    if (buttons.current[next]) buttons.current[next].focus();
+  }
+  return <div className="training-board-stage training-pattern-board">
+    <div className="training-board-frame" ref={frame}>
+      {width > 0 && <div className="training-board vision-board" style={{ width }}>
+        <div aria-hidden="true"><Chessboard width={width} position={entry.fen} orientation={orientation}
+          {...(BOARD_THEMES[settings.boardTheme] || BOARD_THEMES[DEFAULT_THEME])}
+          pieceTheme={PIECE_THEMES[settings.pieceTheme] || undefined} transitionDuration={0} arePiecesDraggable={false} /></div>
+        <div className="vision-square-grid" role="group" aria-label="Select squares. Use arrow keys to navigate, Enter or Space to select.">
+          {squares.map(({ square, label }, index) => {
+            const status = correct.includes(square) ? "correct" : wrong.includes(square) ? "wrong" : revealed.includes(square) ? "revealed" : "";
+            return <button key={index} type="button" className={`vision-square${status ? " vision-square-" + status : ""}`}
+              ref={node => { buttons.current[index] = node; }} tabIndex={index === focus ? 0 : -1}
+              aria-label={label + (status ? ", " + status : "")} aria-pressed={status === "correct"}
+              aria-disabled={locked || undefined} onFocus={() => setFocus(index)} onKeyDown={event => moveFocus(event, index)}
+              onClick={() => { if (!locked) onSelect(square); }} />;
+          })}
+        </div>
+      </div>}
+    </div>
+  </div>;
+}
+
+export default function BoardVision({ uid, recommendedMode }) {
+  const [mode, setMode] = useState(recommendedMode || "hanging");
+  const [timed, setTimed] = useState(false);
+  const [settings] = useState(() => loadSettings(DEFAULT_THEME));
+  const [progress, setProgress] = useState(() => readVisionProgress(uid));
+  const [session, setSession] = useState(null);
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const [seconds, setSeconds] = useState(RUSH_SECONDS);
+  const [feedback, setFeedback] = useState("");
+  const [correct, setCorrect] = useState([]);
+  const [wrong, setWrong] = useState([]);
+  const [revealed, setRevealed] = useState([]);
+  const [score, setScore] = useState(newVisionScore);
+  const active = useRef(null);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  const advanceTimer = useRef(null);
+  const actions = useRef({});
+  const summaryHeading = useRef(null);
+  const progressKey = mode + (timed ? ".rush" : ".practice");
+  const previous = progress[progressKey] || {};
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; active.current = null; window.clearTimeout(advanceTimer.current); };
+  }, []);
+  useEffect(() => {
+    if (!session || !session.deadline) return undefined;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((session.deadline - Date.now()) / 1000));
+      setSeconds(remaining);
+      if (!remaining) actions.current.finish("Time is up");
+    };
+    tick();
+    const timer = window.setInterval(tick, 100);
+    return () => window.clearInterval(timer);
+  }, [session]);
+  useEffect(() => { if (summary && summaryHeading.current) summaryHeading.current.focus(); }, [summary]);
+
+  async function start() {
+    if (pending.current) return;
+    pending.current = true;
+    setLoading(true);
+    setError(false);
+    try {
+      const pack = (await import("../data/patternPuzzles")).default;
+      if (!mounted.current) return;
+      const queue = createVisionQueue(pack, mode, timed ? RUSH_LENGTH : PRACTICE_LENGTH, Math.random, previous.recent);
+      if (!queue.length) throw new Error("No eligible positions");
+      const startedAt = Date.now();
+      const next = { queue, mode, timed, startedAt, deadline: timed ? startedAt + RUSH_SECONDS * 1000 : 0 };
+      active.current = { ...next, index: 0, correct: [], wrong: [], score: newVisionScore(), locked: false, recent: [queue[0].id] };
+      setScore(active.current.score);
+      setCorrect([]);
+      setWrong([]);
+      setRevealed([]);
+      setFeedback("");
+      setSeconds(RUSH_SECONDS);
+      setSummary(null);
+      setSession({ ...next, index: 0 });
+    } catch (_) { if (mounted.current) setError(true); }
+    finally { pending.current = false; if (mounted.current) setLoading(false); }
+  }
+
+  function finish(reason) {
+    const current = active.current;
+    if (!current) return;
+    active.current = null;
+    window.clearTimeout(advanceTimer.current);
+    const now = Date.now();
+    const expired = current.timed && now >= current.deadline;
+    const elapsed = Math.max(0, Math.round((Math.min(now, current.deadline || now) - current.startedAt) / 1000));
+    const result = saveVisionProgress(uid, current.mode, current.timed, current.score, current.recent.slice().reverse(), undefined, !current.timed || expired || reason !== "Session finished");
+    setProgress(readVisionProgress(uid));
+    setSummary({ ...current.score, ...result, timed: current.timed, elapsed, reason: expired ? "Time is up" : reason });
+    setSession(null);
+  }
+  actions.current.finish = finish;
+
+  function advance() {
+    const current = active.current;
+    if (!current) return;
+    if (current.deadline && Date.now() >= current.deadline) { finish("Time is up"); return; }
+    if (current.index + 1 >= current.queue.length) { finish("Session complete"); return; }
+    current.index += 1;
+    current.recent.push(current.queue[current.index].id);
+    current.correct = [];
+    current.wrong = [];
+    current.locked = false;
+    setCorrect([]);
+    setWrong([]);
+    setRevealed([]);
+    setFeedback("");
+    setSession(value => ({ ...value, index: current.index }));
+  }
+  function select(square) {
+    const current = active.current;
+    if (!current || current.locked || current.correct.includes(square) || current.wrong.includes(square)) return;
+    if (current.deadline && Date.now() >= current.deadline) { finish("Time is up"); return; }
+    const targets = current.queue[current.index].targets;
+    const hit = targets.includes(square);
+    if (hit) {
+      current.correct = [...current.correct, square];
+      setCorrect(current.correct);
+    } else {
+      current.wrong = [...current.wrong, square];
+      setWrong(current.wrong);
+    }
+    const complete = hit && current.correct.length === targets.length;
+    current.score = recordVisionSelection(current.score, hit, complete);
+    setScore(current.score);
+    setFeedback(complete ? "All targets found" : hit ? "Correct" : "Not a target");
+    if (complete) {
+      current.locked = true;
+      advanceTimer.current = window.setTimeout(advance, 220);
+    }
+  }
+  function skip() {
+    const current = active.current;
+    if (!current || current.locked) return;
+    if (current.deadline && Date.now() >= current.deadline) { finish("Time is up"); return; }
+    current.score = recordVisionSkip(current.score, current.queue[current.index].targets.length - current.correct.length);
+    setScore(current.score);
+    if (current.timed) { advance(); return; }
+    current.locked = true;
+    setRevealed(current.queue[current.index].targets.filter(square => !current.correct.includes(square)));
+    setFeedback("Answers shown");
+  }
+
+  if (session) {
+    const entry = session.queue[session.index];
+    const completed = correct.length === entry.targets.length;
+    const instruction = visionInstruction(session.mode, entry.turn);
+    return <article className="training-position vision-position">
+      <VisionBoard entry={entry} correct={correct} wrong={wrong} revealed={revealed} locked={completed || revealed.length > 0} onSelect={select} settings={settings} />
+      <div className="training-panel">
+        <header className="training-prompt">
+          <h1>{VISION_MODES[session.mode].label}</h1>
+          <h2>{instruction.title}</h2>
+          <p className="vision-hint">{instruction.hint}</p>
+          <p className="training-puzzle-count vision-found">{correct.length} / {entry.targets.length} found</p>
+          <div className="vision-session-meta"><span>{session.timed ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : `Position ${session.index + 1}/${session.queue.length}`}</span><span>{session.timed ? `${visionRushScore(score)} points` : `${score.solved} solved`}</span></div>
+          {session.timed && <div className="training-session-progress" role="progressbar" aria-label="Time remaining" aria-valuemin={0} aria-valuemax={RUSH_SECONDS} aria-valuenow={seconds}><span style={{ width: `${seconds / RUSH_SECONDS * 100}%` }} /></div>}
+        </header>
+        <div className="training-controls vision-controls">
+          <div className="vision-stats"><div><strong>{score.correct}</strong><small>Correct</small></div><div><strong>{visionAccuracy(score)}%</strong><small>Accuracy</small></div><div><strong>{score.streak}</strong><small>Streak</small></div></div>
+          <p className="vision-feedback" role="status">{feedback}</p>
+          <div className="training-move-actions"><button className="training-action-secondary" type="button" disabled={completed} onClick={revealed.length ? advance : skip}>{session.timed ? "Skip position" : revealed.length ? "Next position" : "Show targets"}</button><button className="training-action-secondary" type="button" onClick={() => finish("Session finished")}>Finish session</button></div>
+        </div>
+      </div>
+    </article>;
+  }
+
+  return <section className="training-start vision-setup">
+    {summary && <div className="vision-summary">
+      <h2 ref={summaryHeading} tabIndex={-1}>{summary.reason}</h2>
+      <div className="vision-stats"><div><strong>{summary.correct}</strong><small>Correct</small></div><div><strong>{visionAccuracy(summary)}%</strong><small>Accuracy</small></div><div><strong>{summary.solved}</strong><small>Solved</small></div></div>
+      <p>Streak: {summary.bestStreak} · Skipped: {summary.skipped} · Time: {Math.floor(summary.elapsed / 60)}:{String(summary.elapsed % 60).padStart(2, "0")}</p>
+      {summary.timed && <p>Rush score: {visionRushScore(summary)} points · Personal best: {summary.best} points</p>}
+      {!summary.saved && <p role="alert">Your browser could not save this session.</p>}
+    </div>}
+    <h1>Board Vision</h1>
+    <p>Spot hanging pieces and threats.</p>
+    <form className="pattern-form vision-form" onSubmit={event => { event.preventDefault(); start(); }}>
+      <fieldset className="vision-exercises" disabled={loading}>
+        <legend className="vision-sr-only">Exercise</legend>
+        {Object.entries(VISION_MODES).map(([key, value]) => <label key={key} className="vision-exercise-card">
+          <input type="radio" name="vision-exercise" value={key} checked={mode === key} onChange={() => setMode(key)} />
+          <span className="vision-card-content">
+            <VisionPreview mode={key} settings={settings} />
+            <strong>{value.label}</strong>
+            <span className="vision-card-description">{VISION_PREVIEWS[key].description}</span>
+            <span className="vision-choice-indicator" aria-hidden="true" />
+          </span>
+        </label>)}
+      </fieldset>
+      <fieldset className="vision-session-options" disabled={loading}>
+        <legend className="vision-sr-only">Session</legend>
+        {[{ value: "practice", label: "20 positions" }, { value: "rush", label: "60 second rush" }].map(option => <label key={option.value}>
+          <input type="radio" name="vision-session" value={option.value} checked={timed === (option.value === "rush")} onChange={() => setTimed(option.value === "rush")} />
+          <span>{option.label}</span>
+        </label>)}
+      </fieldset>
+      {recommendedMode && <p className="vision-recommendation">Recommended: {VISION_MODES[recommendedMode].label}</p>}
+      {timed && <p className="vision-best">Best: {previous.best || 0} points · Streak: {previous.bestStreak || 0}</p>}
+      <div className="pattern-actions"><button type="submit" disabled={loading}>{loading ? "Loading positions…" : "Start Board Vision"}</button></div>
+    </form>
+    {error && <p role="alert" className="pattern-load-error">Could not load positions. Try again.</p>}
+  </section>;
+}
