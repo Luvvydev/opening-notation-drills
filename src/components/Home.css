@@ -219,3 +219,9 @@
   .home-opening-thumb { flex-basis: 128px; width: 128px; height: 128px; }
   .home-opening-thumb > div { transform: scale(.8); transform-origin: top left; }
 }
+
+/* Homepage overview video occupies the existing hero media column. */
+.home-overview-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; min-width: 0; border: 1px solid #343941; border-radius: 9px; background: #101214; box-shadow: 0 20px 60px #0003; }
+@media (min-width: 1900px) {
+  .home-overview-video { max-width: 760px; justify-self: end; }
+}

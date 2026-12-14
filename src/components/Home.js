@@ -7,7 +7,6 @@ import { BOARD_THEMES, DEFAULT_THEME } from "../theme/boardThemes";
 import SEO from "./SEO";
 import { useAuth } from "../auth/AuthProvider";
 import { trackEvent } from "../utils/trackEvent";
-import HomeOpeningDemo from "./HomeOpeningDemo";
 import WorkspaceIcon from "./WorkspaceIcon";
 import "./Home.css";
 
@@ -479,7 +478,10 @@ class Home extends Component {
             <div className="home-hero-actions"><button className="home-primary-button" type="button" onClick={() => this.goToReview()}>Review a game free <WorkspaceIcon name="arrow" /></button><Link className="home-text-link" to="/openings/library">Browse openings <WorkspaceIcon name="arrow" /></Link></div>
             <p className="home-account-note">Unlimited game reviews and free opening lessons. No account needed.</p>
           </div>
-          <HomeOpeningDemo boardTheme={this.state.boardTheme} />
+          <video className="home-overview-video" aria-label="ChessDrills overview" controls playsInline preload="none" poster={`${process.env.PUBLIC_URL}/media/homepage-overview.webp`} width="1920" height="1080">
+            <source src={`${process.env.PUBLIC_URL}/media/homepage-overview.mp4`} type="video/mp4" />
+            Your browser does not support embedded video.
+          </video>
         </section>
         <div className="home-workspace-content">
           {resume && <Link className="home-resume-row" to={`/openings?opening=${encodeURIComponent(resume.key)}`}><WorkspaceIcon name="openings" /><div><span>CONTINUE TRAINING</span><strong>{resume.title}</strong><small>{this.state.perOpening[resume.key].completed}/{resume.lines.length} lines learned</small></div><span>Continue <WorkspaceIcon name="arrow" /></span></Link>}

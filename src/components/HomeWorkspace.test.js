@@ -77,6 +77,11 @@ test('guest homepage shows the full opening library without a separate puzzle sh
   expect(screen.queryByText(/0\/.*lines learned/)).toBeNull();
   expect(screen.queryByText('Mistake Puzzles')).toBeNull();
   expect(screen.queryByLabelText('Move in chess notation')).toBeNull();
+  const video = screen.getByLabelText('ChessDrills overview');
+  expect(video.controls).toBe(true);
+  expect(video.autoplay).toBe(false);
+  expect(video.querySelector('source').getAttribute('src')).toContain('/media/homepage-overview.mp4');
+  expect(screen.queryByLabelText('Interactive London opening demo')).toBeNull();
   expect(screen.getByText(/Enter your username, select a game/)).toBeTruthy();
 });
 
