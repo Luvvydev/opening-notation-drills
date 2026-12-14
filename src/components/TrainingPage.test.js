@@ -54,13 +54,13 @@ test("guests see the paid offer while review stays available without signup", ()
 test.each([null, { uid: "free" }])("visitors without Premium can watch the guide but cannot start practice (%j)", async (user) => {
   useAuth.mockReturnValue({ user, membershipActive: false });
   const screen = render(<MemoryRouter initialEntries={["/training?mode=patterns"]}><TrainingPage /></MemoryRouter>);
-  const watch = await waitForElement(() => screen.getByRole("button", { name: "Watch the guide" }));
+  const video = await waitForElement(() => screen.getByLabelText("How to train pattern recognition"));
   expect(screen.queryByRole("button", { name: "Start practice" })).toBeNull();
   expect(screen.getByLabelText("Difficulty").disabled).toBe(true);
   expect(screen.getByRole("link", { name: "Unlock practice with Premium" }).getAttribute("href")).toBe("/about");
-  expect(screen.queryByLabelText("How to train pattern recognition")).toBeNull();
-  fireEvent.click(watch);
-  expect(screen.getByLabelText("How to train pattern recognition").querySelector("source").src).toContain("pattern-recognition-guide.mp4");
+  expect(video.querySelector("source").src).toContain("pattern-recognition-guide.mp4");
+  expect(video.controls).toBe(true);
+  expect(video.autoplay).toBe(false);
   expect(trainingRequest).not.toHaveBeenCalled();
 });
 test("a correct saved move records an attempt and updates progress", async () => {

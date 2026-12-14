@@ -260,7 +260,7 @@
 }
 .pattern-setup-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
   grid-template-areas: "guide setup";
   margin-top: 24px;
   border: 1px solid #303640;
@@ -316,39 +316,25 @@
   border-right: 1px solid #303640;
   background: #11151a;
 }
-.training-page .pattern-guide-toggle {
-  display: grid;
-  gap: 0;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: #e4c565;
-  text-align: left;
-}
-.training-page .pattern-guide-toggle:hover { background: #1b2128; color: #ffe49b; }
-.training-page .pattern-guide-toggle:focus-visible,
 .pattern-guide-video:focus-visible { outline: 2px solid #f4c542; outline-offset: -3px; }
-.pattern-guide-toggle picture { display: block; min-width: 0; }
-.pattern-guide-toggle img, .pattern-guide-video {
+.pattern-guide-video {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
+  height: auto;
+  object-fit: contain;
   background: #0b0e11;
 }
-.pattern-guide-toggle img { height: auto; }
-.pattern-guide-label { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 10px 18px; font-size: 14px; }
 
 @media (max-width: 980px) {
   .pattern-setup { max-width: 580px; margin-inline: auto; }
   .training-page.training-page-practice:has(> .pattern-setup) .training-mode-nav { max-width: 580px; margin-inline: auto; }
   .pattern-setup-workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "setup" "guide";
+    grid-template-areas: "guide" "setup";
     margin-top: 18px;
   }
-  .pattern-guide { border-right: 0; border-top: 1px solid #303640; }
+  .pattern-guide { border-right: 0; border-bottom: 1px solid #303640; }
 }
 .pattern-session-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #aab3bf; font-size: 13px; font-variant-numeric: tabular-nums; }
 .pattern-summary { margin: 0 auto 14px; }

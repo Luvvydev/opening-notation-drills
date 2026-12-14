@@ -74,16 +74,17 @@ test("Stockfish is optional, left of the board, and remembers the choice", async
   expect(view.getByRole("button", { name: "Stockfish bar" }).getAttribute("aria-pressed")).toBe("true");
 });
 
-test("the guide can be opened and closed from the setup", () => {
+test("the guide is visible on setup without autoplay or an animated preview", async () => {
   const view = render(<MemoryRouter><PatternTraining uid="player" /></MemoryRouter>);
-  expect(view.queryByLabelText("How to train pattern recognition")).toBeNull();
-  expect(view.queryByText("All training lessons")).toBeNull();
-  fireEvent.click(view.getByRole("button", { name: "Watch the guide" }));
   const video = view.getByLabelText("How to train pattern recognition");
   expect(video.querySelector("source").src).toContain("pattern-recognition-guide.mp4");
-  const close = view.getByRole("button", { name: "Hide guide" });
-  expect(close.getAttribute("aria-expanded")).toBe("true");
-  fireEvent.click(close);
+  expect(video.controls).toBe(true);
+  expect(video.autoplay).toBe(false);
+  expect(video.getAttribute("preload")).toBe("none");
+  expect(video.getAttribute("poster")).toContain("pattern-recognition-guide-poster.jpg");
+  expect(view.container.querySelector(".pattern-guide img")).toBeNull();
+  expect(view.queryByRole("button", { name: "Watch the guide" })).toBeNull();
+  expect(view.queryByText("All training lessons")).toBeNull();
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start practice" })); });
   expect(view.queryByLabelText("How to train pattern recognition")).toBeNull();
-  expect(view.getByRole("button", { name: "Watch the guide" }).getAttribute("aria-expanded")).toBe("false");
 });

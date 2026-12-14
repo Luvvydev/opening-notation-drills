@@ -15,7 +15,6 @@ const LEVELS = Object.keys(PATTERN_LEVEL_THEMES).map(Number);
 const GUIDE = (process.env.PUBLIC_URL || "") + "/media/pattern-recognition-guide";
 const GUIDE_VERSION = "?v=6";
 const GUIDE_POSTER = GUIDE + "-poster.jpg";
-const PATTERN_PREVIEW = GUIDE + "-preview.webp";
 const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal" };
 
 function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish }) {
@@ -273,7 +272,6 @@ export default function PatternTraining({ uid, membershipLink }) {
   const [remaining, setRemaining] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [autoNext, setAutoNext] = useState(true);
-  const [guideOpen, setGuideOpen] = useState(false);
   const [loadingPuzzles, setLoadingPuzzles] = useState(false);
   const [puzzleLoadError, setPuzzleLoadError] = useState(false);
   const startPending = useRef(false);
@@ -286,7 +284,6 @@ export default function PatternTraining({ uid, membershipLink }) {
   const actions = useRef({});
   const ending = useRef(false);
   const summaryHeading = useRef(null);
-  const guidePlayer = useRef(null);
   const deadline = session && session.deadline;
 
   useEffect(() => {
@@ -297,7 +294,6 @@ export default function PatternTraining({ uid, membershipLink }) {
     return () => window.clearInterval(interval);
   }, [deadline]);
   useEffect(() => { if (summary) summaryHeading.current.focus(); }, [summary]);
-  useEffect(() => { if (guideOpen && guidePlayer.current) guidePlayer.current.focus(); }, [guideOpen]);
 
   useEffect(() => {
     mounted.current = true;
@@ -327,7 +323,6 @@ export default function PatternTraining({ uid, membershipLink }) {
     actions.current = {};
     setRemaining(minutes * 60);
     setFlipped(false);
-    setGuideOpen(false);
     setSummary(null);
     setSession({ queue, index: 0, level, deadline: Date.now() + minutes * 60000 });
   }
@@ -380,6 +375,12 @@ export default function PatternTraining({ uid, membershipLink }) {
         <p className="pattern-quick-start">Drill easy tactics until you spot them faster in your own games.</p>
       </header>
       <div className="pattern-setup-workspace">
+        <div className="pattern-guide">
+          <video id="pattern-guide-video" className="pattern-guide-video" controls playsInline preload="none" poster={GUIDE_POSTER} aria-label="How to train pattern recognition">
+            <source src={GUIDE + ".mp4" + GUIDE_VERSION} type="video/mp4" />
+            <a href={GUIDE + ".mp4" + GUIDE_VERSION}>Download the guide</a>
+          </video>
+        </div>
         <div className="pattern-setup-main">
           <h2 id="pattern-session-settings">Session settings</h2>
           <form className="pattern-form" aria-labelledby="pattern-session-settings" onSubmit={(event) => { event.preventDefault(); start(); }}>
@@ -406,22 +407,6 @@ export default function PatternTraining({ uid, membershipLink }) {
             </div>
           </form>
           {puzzleLoadError && <p className="pattern-load-error" role="alert">Could not load puzzles. Try again.</p>}
-        </div>
-        <div className="pattern-guide">
-          {guideOpen && <video id="pattern-guide-video" ref={guidePlayer} className="pattern-guide-video" tabIndex={0} controls autoPlay playsInline preload="metadata" poster={GUIDE_POSTER} aria-label="How to train pattern recognition">
-            <source src={GUIDE + ".mp4" + GUIDE_VERSION} type="video/mp4" />
-            <a href={GUIDE + ".mp4" + GUIDE_VERSION}>Download the guide</a>
-          </video>}
-          <button className="pattern-guide-toggle" type="button" aria-expanded={guideOpen} aria-controls={guideOpen ? "pattern-guide-video" : undefined} onClick={() => setGuideOpen((open) => !open)}>
-            {!guideOpen && <picture>
-              <source media="(prefers-reduced-motion: reduce)" srcSet={GUIDE_POSTER} />
-              <img src={PATTERN_PREVIEW} alt="" width="800" height="450" />
-            </picture>}
-            <span className="pattern-guide-label">
-              <span aria-hidden="true">{guideOpen ? "−" : "▸"}</span>
-              {guideOpen ? "Hide guide" : "Watch the guide"}
-            </span>
-          </button>
         </div>
       </div>
     </section>
