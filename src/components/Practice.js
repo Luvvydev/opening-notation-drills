@@ -15,7 +15,7 @@ const calcWidth = ({ screenWidth, screenHeight }) => {
   const desktop = (screenWidth || window.innerWidth) > 1100;
   const height = window.innerHeight || screenHeight;
   const maxBoard = desktop ? Math.min(height - 175, available - ((screenWidth || window.innerWidth) >= 1700 ? 490 : (screenWidth || window.innerWidth) >= 1500 ? 460 : 380) - 82, (screenWidth || window.innerWidth) - 520) : Math.min(available - 32, 500);
-  return Math.max(8, Math.floor(Math.max(8, maxBoard) / 8) * 8);
+  return desktop ? Math.max(260, Math.floor(maxBoard)) : Math.max(8, Math.floor(Math.max(8, maxBoard) / 8) * 8);
 }
 
 class Practice extends Component {
@@ -78,6 +78,7 @@ class Practice extends Component {
         />
         <TopNav active="about" title="Chess Notation Drills" />
         <div className="page-body">
+          <h1 className="notation-panel-title">Notation Practice</h1>
           <label className="notation-mode">
             <span>Exercise</span>
             <select value={this.state.mode} onChange={event => this.setState({ mode: event.target.value, disableSettings: false })}>

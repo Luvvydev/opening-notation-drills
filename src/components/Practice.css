@@ -167,3 +167,88 @@
 /* Keep the existing notation prompt visible above the board. */
 .notation-practice-page .page-body > div:has(> .piece-motion-board) { display: flex; flex-direction: column; }
 .notation-practice-page .page-body > div:has(> .piece-motion-board) > #movePrompt { order: -1; }
+
+/* Match the board-only Game Review workspace, without changing exercise logic. */
+.notation-panel-title { display: none; }
+@media (min-width: 1101px) {
+  .notation-practice-page { min-height: 100vh; background: #24272b; }
+  .notation-practice-page .page-body {
+    --notation-panel-width: 380px;
+    display: grid;
+    grid-template-columns: minmax(0, min(calc(100vh - 145px), calc(100vw - 490px), calc(100% - var(--notation-panel-width) - 46px))) var(--notation-panel-width);
+    grid-template-rows: auto auto auto auto auto auto 1fr;
+    justify-content: center;
+    align-items: start;
+    column-gap: 16px;
+    row-gap: 0;
+    padding: 66px 18px 24px;
+    position: relative;
+    isolation: isolate;
+  }
+  .notation-practice-page .page-body::before {
+    content: '';
+    grid-column: 2;
+    grid-row: 1 / 8;
+    align-self: stretch;
+    background: #15191f;
+    border: 1px solid #30363e;
+    border-radius: 8px;
+    z-index: -1;
+  }
+  .notation-practice-page .page-body > div:has(> .piece-motion-board),
+  .notation-practice-page .notation-visualization { display: contents; }
+  .notation-practice-page .piece-motion-board,
+  .notation-practice-page .notation-visualization-board {
+    grid-column: 1;
+    grid-row: 1 / 8;
+    justify-self: end;
+    align-self: start;
+    min-width: 0;
+  }
+  .notation-practice-page .notation-panel-title {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+    margin: 20px 16px 16px;
+    font-size: 18px;
+  }
+  .notation-practice-page .notation-mode {
+    grid-column: 2;
+    grid-row: 2;
+    margin: 0 16px 16px;
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .notation-practice-page .notation-mode select { width: 100%; }
+  .notation-practice-page #movePrompt {
+    grid-column: 2;
+    grid-row: 3;
+    order: 0;
+    margin: 0 16px 12px;
+    padding: 20px 12px;
+    background: #22272e;
+    border: 1px solid #30363e;
+    border-radius: 8px;
+  }
+  .notation-practice-page .notation-drill-actions { grid-column: 2; grid-row: 4; margin: 0 16px 8px; }
+  .notation-practice-page .notation-drill-actions:empty { display: none; }
+  .notation-practice-page .notation-drill-actions button { background: #f4c542; color: #15130d; border-color: #f4c542; flex: 1; }
+  .notation-practice-page .notation-drill-feedback { grid-column: 2; grid-row: 5; margin: 0 16px 12px; }
+  .notation-practice-page .settingsContainer {
+    grid-column: 2;
+    grid-row: 6;
+    width: auto;
+    max-width: none;
+    margin: 0 16px;
+    padding-top: 12px;
+    border-top: 1px solid #30363e;
+  }
+  .notation-practice-page .radio-group-container { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .notation-practice-page .radio-container { margin: 4px 0; padding-left: 26px; }
+}
+@media (min-width: 1500px) {
+  .notation-practice-page .page-body { --notation-panel-width: 460px; }
+}
+@media (min-width: 1700px) {
+  .notation-practice-page .page-body { --notation-panel-width: 490px; }
+}

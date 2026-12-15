@@ -85,6 +85,7 @@ export default function VisualizationDrill({ mode, orientation, showNotation, ca
   return (
     <div className="notation-visualization">
       <div id="movePrompt" className="notation-visualization-prompt">{prompt}</div>
+      <div className="notation-visualization-board">
       <Chessboard
         position={isPiece ? { [round.source]: (round.orientation === 'black' ? 'b' : 'w') + pieces[mode] } : emptyBoard}
         allowDrag={() => false}
@@ -96,6 +97,7 @@ export default function VisualizationDrill({ mode, orientation, showNotation, ca
         transitionDuration={0}
         {...(BOARD_THEMES[boardTheme] || BOARD_THEMES[DEFAULT_THEME])}
       />
+      </div>
       <div className="notation-drill-actions">
         {mode === 'colors' ? (
           <>{['Light', 'Dark'].map(color => <button key={color} type="button" disabled={feedback !== null} onClick={() => answer(color === squareColor(round.source))}>{color}</button>)}</>
