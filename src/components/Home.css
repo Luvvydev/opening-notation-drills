@@ -225,3 +225,22 @@
 @media (min-width: 1900px) {
   .home-overview-video { max-width: 760px; justify-self: end; }
 }
+
+/* Shared visual refresh */
+.home-workspace { background: var(--cd-canvas); color: var(--cd-text); }
+.home-workspace-hero { min-height: 0; }
+.home-workspace-hero::before { opacity: .7; }
+.home-hero-description { color: var(--cd-muted); }
+.home-primary-button { background: var(--cd-gold); border-color: var(--cd-gold); border-radius: var(--cd-control-radius); }
+.home-primary-button:hover { background: var(--cd-gold-hover); border-color: var(--cd-gold-hover); }
+.home-quiet-button, .home-library-search input, .home-library-filters { border-radius: var(--cd-control-radius); border-color: var(--cd-border); }
+.home-training-card, .home-opening-card { background: var(--cd-surface); border-color: var(--cd-border); border-radius: var(--cd-radius); }
+.home-overview-video { border-radius: var(--cd-radius); border-color: var(--cd-border); box-shadow: 0 8px 24px #0003; }
+.home-training-copy p, .home-section-heading > span, .home-library-heading p { color: var(--cd-muted); }
+@media (max-width: 600px) {
+  .home-hero-actions { gap: 14px; }
+  .home-hero-actions .home-primary-button { width: 100%; }
+  .home-training-copy { padding: 16px; }
+  .home-library-toolbar { flex-wrap: wrap; }
+  .home-library-summary { margin-left: 0; }
+}

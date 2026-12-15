@@ -1666,6 +1666,45 @@ function isKnightArrow(arrow) {
   return (fileDiff === 1 && rankDiff === 2) || (fileDiff === 2 && rankDiff === 1);
 }
 
+function OverviewTooltips() {
+  const [tip, setTip] = useState(null);
+  const popup = useRef(null);
+  useEffect(() => {
+    const selector = '.gr-overview-card [data-overview-tooltip]';
+    const show = e => {
+      const target = e.target.closest?.(selector);
+      if (target) setTip({ target, text: target.dataset.overviewTooltip });
+    };
+    const hide = () => setTip(null);
+    const leave = e => {
+      const target = e.target.closest?.(selector);
+      if (target && !target.contains(e.relatedTarget)) hide();
+    };
+    const escape = e => { if (e.key === 'Escape') hide(); };
+    const listeners = [['pointerover', show], ['pointerout', leave], ['focusin', show], ['focusout', leave], ['keydown', escape], ['pointerdown', hide]];
+    listeners.forEach(([event, handler]) => document.addEventListener(event, handler));
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    return () => {
+      listeners.forEach(([event, handler]) => document.removeEventListener(event, handler));
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!tip || !popup.current) return;
+    const a = tip.target.getBoundingClientRect();
+    const b = popup.current.getBoundingClientRect();
+    const above = a.top - b.height - 8;
+    Object.assign(popup.current.style, {
+      left: `${Math.max(8, Math.min(window.innerWidth - b.width - 8, a.left + (a.width - b.width) / 2))}px`,
+      top: `${Math.max(8, Math.min(window.innerHeight - b.height - 8, above >= 8 ? above : a.bottom + 8))}px`,
+      visibility: 'visible',
+    });
+  }, [tip]);
+  return tip ? createPortal(<div ref={popup} className="gr-review-skill-popup" role="tooltip" style={{ visibility: 'hidden' }}>{tip.text}</div>, document.body) : null;
+}
+
 function ReviewSkillIcon({ skill, side, category }) {
   const anchor = useRef(null);
   const popup = useRef(null);
@@ -1887,6 +1926,61 @@ function ReviewBoardPlayer({ player, avatarUrl, clock, placement, side }) {
       <span className="gr-board-player-clock" aria-label={`${side} remaining time: ${clock === '--:--' ? 'unavailable' : clock}`} title={clock === '--:--' ? 'Clock data unavailable' : 'Remaining time at this move'}>{clock}</span>
     </div>
   );
+}
+
+// Overview commentary uses completed engine evaluations, never generated advice.
+function getOverviewSummary(game, analysis) {
+  const positions = analysis?.positions;
+  const moves = game?.moves || [];
+  if (!positions || positions.length !== moves.length + 1 || !moves.length || positions.some(p => !p?.lines?.length)) return 'The game summary will be available when analysis is complete.';
+  const values = positions.map(getPositionWinPercentage);
+  const candidates = [];
+  const add = (priority, text) => candidates.push({ priority, text });
+  const phase = i => i < 20 ? 'opening' : i < 60 ? 'middlegame' : 'later stages';
+  for (const [side, sign, color] of [['White', 1, 'w'], ['Black', -1, 'b']]) {
+    const scores = values.map(v => sign === 1 ? v : 100 - v);
+    const subject = game.searchedPlayerSide ? (game.searchedPlayerSide === side.toLowerCase() ? 'You' : 'Your opponent') : side;
+    const won = game.result === (sign === 1 ? '1-0' : '0-1');
+    const lost = game.result === (sign === 1 ? '0-1' : '1-0');
+    moves.forEach((move, i) => {
+      if (move.color !== color) return;
+      const before = positions[i].lines[0], after = positions[i+1].lines[0];
+      const drop = scores[i] - scores[i+1];
+      if (before.mate * sign > 0 && !(after.mate * sign > 0) && after.mate !== 0) add(58, `${subject} had a chance to finish the game with checkmate, but missed it.`);
+      if (after.mate * sign < 0 && !(before.mate * sign < 0)) add(85, `${subject} left the king vulnerable to a forced checkmate.`);
+      if (scores[i] >= 75 && scores[i+1] <= 55) add(80 + drop / 100, `${subject} had the upper hand, but let a strong position slip away.`);
+      if (drop >= 30 && move.classification === 'blunder') add(75 + drop / 100, `${subject} lost a lot of ground after a costly mistake in the ${phase(i)}.`);
+      if (drop >= 20 && move.classification === 'miss') add(70, `${subject} missed a chance to take control of the game.`);
+      if (drop >= 15 && move.classification === 'mistake') add(50 + drop / 100, `${subject} lost ground in the ${phase(i)}.`);
+    });
+    if (won && scores.some((v,i) => v <= 25 && scores.slice(i+1).some(n => n >= 75))) add(90, `${subject} fought back from a difficult position and went on to win.`);
+    if (won && scores.length > 12 && scores.slice(-10).every(v => v >= 75)) add(60, `${subject} kept control in the closing stages and secured the win.`);
+    if (lost && scores.length > 20 && scores.slice(12).every(v => v <= 40)) add(65, `${subject} fell behind early and never quite got back into the game.`);
+    if (won && scores.slice(1).every(v => v >= 40)) add(55, `${subject} stayed in contention throughout the game and came away with the win.`);
+    const own = moves.filter(m => m.color === color);
+    const brilliant = own.filter(m => m.classification === 'brilliant').length;
+    if (brilliant) add(40, `${subject} found ${brilliant} brilliant ${brilliant === 1 ? 'move' : 'moves'} in the review.`);
+    const errors = own.filter(m => ['blunder','mistake','miss'].includes(m.classification)).length;
+    if (own.length >= 10 && errors === 0) add(35, `${subject} played steadily without any major mistakes.`);
+  }
+  if (values.every(v => v >= 35 && v <= 65)) add(45, 'Neither player managed to pull far ahead in this closely contested game.');
+  if (game.result === '1/2-1/2' && values.some(v => v >= 75 || v <= 25)) add(42, 'The game ended in a draw despite a clear advantage at one point.');
+  if (values.some(v => v >= 75) && values.some(v => v <= 25)) add(48, 'Both players held a clear advantage at different points in the game.');
+  return candidates.sort((a,b) => b.priority-a.priority)[0]?.text || 'The game is ready to review. Explore the moves to see where each player could improve.';
+}
+
+function OverviewEvaluationGraph({ positions, moves }) {
+  if (!positions?.length || positions.some(p => !p?.lines?.length)) return null;
+  const points = positions.map((p,i) => [i * 320 / Math.max(1, positions.length-1), 76 * (1-getPositionWinPercentage(p)/100)]);
+  const path = points.map(p => p.join(',')).join(' ');
+  return <div className="gr-overview-graph">
+    <svg viewBox="0 0 320 76" preserveAspectRatio="none" role="img" aria-label="Evaluation throughout the game, White advantage above the midpoint and Black below">
+      <polygon points={`0,76 ${path} 320,76`} fill="#d5d9de" />
+      <line x1="0" x2="320" y1="38" y2="38" stroke="#858b94" />
+      <polyline points={path} fill="none" stroke="#fff" strokeWidth="1.3" />
+      {moves.map((m,i) => ['blunder','mistake','miss','brilliant','critical'].includes(m.classification) && points[i+1] ? <circle key={i} cx={points[i+1][0]} cy={points[i+1][1]} r="2.5" fill={reviewColors[m.classification] || '#e5b64e'} /> : null)}
+    </svg>
+  </div>;
 }
 
 function OverviewAvatar({ name, avatarUrl, searched, won }) {
@@ -4641,8 +4735,11 @@ function GameReview({ active = true }) {
           const mobileWidth = (frameWidth || mobileCap) - playEvalSpace;
           nextWidth = Math.max(160, Math.min(mobileCap, mobileWidth, isCompactPractice || sidebarMode === 'moves' ? practiceCap : 620));
         } else {
-          const desktopWidth = frameWidth ? frameWidth - playEvalSpace - (hasLoadedGame && sidebarMode !== 'play' && sidebarMode !== 'puzzles' ? 30 : 0) : desktopCap;
-          nextWidth = Math.max(260, Math.min(desktopCap, desktopWidth));
+          const reviewPanelWidth = viewportWidth >= 1700 ? 490 : viewportWidth >= 1500 ? 460 : 380;
+          const workspaceWidth = node.closest('.workspace-main')?.clientWidth || viewportWidth;
+          const sharedCap = Math.min(desktopCap - 30, viewportWidth - 520, workspaceWidth - reviewPanelWidth - 82);
+          const desktopWidth = frameWidth ? Math.min(sharedCap, frameWidth - Math.max(30, playEvalSpace)) : sharedCap;
+          nextWidth = Math.max(260, Math.min(desktopCap - 30, desktopWidth));
         }
 
         setBoardWidth(nextWidth);
@@ -4810,7 +4907,7 @@ function GameReview({ active = true }) {
   return (
     <div className={`gr-page gr-page-refresh${isCompactPractice ? ' gr-practice-active' : ''}${sidebarMode === 'moves' ? ' gr-moves-active' : ''}${isMobileSummary ? ' gr-mobile-summary' : ''}`}>
       <TopNav title="Game Review" hideHero />
-      <div className="gr-shell gr-shell-review" style={shellProgressStyle} ref={workspaceRef}>
+      <div className={`gr-shell gr-shell-review${showBoardPlayers ? ' gr-shell-with-players' : ''}${shouldShowOverviewView ? ' gr-shell-overview' : ''}`} style={shellProgressStyle} ref={workspaceRef}>
         {!isPlayMode && isFullReviewProgressActive && (
           <div className="gr-top-progress-shell" aria-hidden="true">
             <div className="gr-top-progress-track">
@@ -5484,28 +5581,8 @@ function GameReview({ active = true }) {
               ) : shouldShowOverviewView ? (
                 <div className="gr-sidebar-view gr-sidebar-view-overview">
                   <section className="gr-view-section gr-loader-summary-card gr-overview-card">
-                    <div className="gr-overview-actions">
-                      <button
-                        type="button"
-                        className={`gr-button ${mistakePuzzleCount > 0 ? '' : 'gr-button-primary '}gr-open-review-btn gr-open-review-btn-top`}
-                        onClick={() => setSidebarMode('moves')}
-                        disabled={!hasLoadedGame}
-                      >
-                        <FontAwesomeIcon icon={faListOl} />
-                        <span>{hasFullReview ? 'Review game' : 'Open moves'}</span>
-                      </button>
-                      {!hasFullReview ? (
-                        <button type="button" className="gr-button gr-overview-practice-btn is-waiting" disabled aria-label="Practice puzzles unlock when the review finishes">
-                          <FontAwesomeIcon icon={faChessKnight} />
-                          <span>Practice</span>
-                        </button>
-                      ) : mistakePuzzleCount > 0 ? (
-                        <button type="button" className="gr-button gr-button-primary gr-overview-practice-btn is-ready" onClick={handlePracticeThisGame} aria-label={`Practice ${mistakePuzzleCount} mistakes from this game`}>
-                          <FontAwesomeIcon icon={faChessKnight} />
-                          <span>Practice</span>
-                        </button>
-                      ) : null}
-                    </div>
+                    <OverviewTooltips />
+
 
                     {!hasFullReview || isFullReviewProgressActive || engineError ? (
                       <div className={`gr-status-strip is-${statusTone}`}>
@@ -5515,20 +5592,23 @@ function GameReview({ active = true }) {
                     ) : null}
                     {engineError ? <div className="gr-error">{engineError}</div> : null}
 
-                    <div className="gr-scoreboard-players gr-scoreboard-players-overview">
-                      <div className="gr-score-player">
-                        <OverviewAvatar name={stagePlayerSummary.white.name} avatarUrl={playerVisuals.white} searched={gameData?.searchedPlayerSide === 'white'} won={gameData?.result === '1-0'} />
-                        <div className="gr-score-name">{stagePlayerSummary.white.name}</div>
-                        <div className="gr-score-accuracy">{hasFullReview ? gameAnalysis.accuracy.white.toFixed(1) : '--'}</div>
-                        {hasFullReview && <FairPlayIndicator player={stagePlayerSummary.white.name} result={fairPlayResult?.white} />}
+                    {hasFullReview && <>
+                      <div className="gr-overview-coach">
+                        <img src={`/coaches/${reviewSettings.coachTheme === 'princess' ? 'princess-coach' : 'learn-coach'}.svg`} alt="ChessDrills coach" />
+                        <p>{getOverviewSummary(gameData, gameAnalysis)}</p>
                       </div>
-                      <div className="gr-score-center-pill">{gameData ? gameData.result : '*'}</div>
-                      <div className="gr-score-player">
-                        <OverviewAvatar name={stagePlayerSummary.black.name} avatarUrl={playerVisuals.black} searched={gameData?.searchedPlayerSide === 'black'} won={gameData?.result === '0-1'} />
-                        <div className="gr-score-name">{stagePlayerSummary.black.name}</div>
-                        <div className="gr-score-accuracy">{hasFullReview ? gameAnalysis.accuracy.black.toFixed(1) : '--'}</div>
-                        {hasFullReview && <FairPlayIndicator player={stagePlayerSummary.black.name} result={fairPlayResult?.black} />}
-                      </div>
+                      <OverviewEvaluationGraph positions={gameAnalysis.positions} moves={gameData.moves} />
+                    </>}
+                    <div className="gr-overview-player-grid">
+                      <span className="gr-overview-label" aria-hidden="true" />
+                      <div className="gr-overview-player gr-overview-white"><OverviewAvatar name={stagePlayerSummary.white.name} avatarUrl={playerVisuals.white} searched={gameData?.searchedPlayerSide === 'white'} won={gameData?.result === '1-0'} /><div className="gr-score-name" title={stagePlayerSummary.white.name}>{stagePlayerSummary.white.name}</div></div>
+                      <div className="gr-overview-player gr-overview-black"><OverviewAvatar name={stagePlayerSummary.black.name} avatarUrl={playerVisuals.black} searched={gameData?.searchedPlayerSide === 'black'} won={gameData?.result === '0-1'} /><div className="gr-score-name" title={stagePlayerSummary.black.name}>{stagePlayerSummary.black.name}</div></div>
+                      <span className="gr-overview-label">Accuracy</span>
+                      <div className="gr-overview-white gr-overview-stat"><span className="gr-score-accuracy">{hasFullReview ? gameAnalysis.accuracy.white.toFixed(1) : "--"}</span></div>
+                      <div className="gr-overview-black gr-overview-stat"><span className="gr-score-accuracy">{hasFullReview ? gameAnalysis.accuracy.black.toFixed(1) : "--"}</span></div>
+                      <span className="gr-overview-label">Fair Play</span>
+                      <div className="gr-overview-white">{hasFullReview && <FairPlayIndicator player={stagePlayerSummary.white.name} result={fairPlayResult?.white} />}</div>
+                      <div className="gr-overview-black">{hasFullReview && <FairPlayIndicator player={stagePlayerSummary.black.name} result={fairPlayResult?.black} />}</div>
                     </div>
 
                     <div className="gr-count-table" aria-label="Move classification summary">
@@ -5551,22 +5631,20 @@ function GameReview({ active = true }) {
                           if (target) { setCurrentPly(target.ply); setSidebarMode('moves'); }
                         };
                         return (
-                          <div key={row.key} className="gr-count-row gr-count-row-compact">
-                            <button type="button" className="gr-count-side gr-tooltip-anchor" disabled={!whiteCount}
-                              title={`${whiteCount} ${row.label.toLowerCase()} moves by White${whiteCount ? '. Click to inspect.' : ''}`}
-                              data-tooltip={`${whiteCount} White ${row.label.toLowerCase()} moves`}
+                          <div key={row.key} className={`gr-count-row gr-count-row-compact gr-overview-count-${row.key}`}>
+                            <span className="gr-count-label">{row.label}</span>
+                            <button type="button" className="gr-count-side" disabled={!whiteCount}
+                              data-overview-tooltip={`${whiteCount} ${row.label.toLowerCase()} moves by White${whiteCount ? '. Click to inspect.' : ''}`}
                               aria-label={`White: ${whiteCount} ${row.label} moves. Jump to first.`}
                               onClick={() => jumpTo('w')}>{whiteCount}</button>
-                            <button type="button" className="gr-count-icon-button gr-tooltip-anchor" disabled={!whiteCount && !blackCount}
-                              title={`${row.label}: White ${whiteCount}, Black ${blackCount}. Click to inspect.`}
-                              data-tooltip={`${row.label}: White ${whiteCount}, Black ${blackCount}`}
+                            <button type="button" className="gr-count-icon-button" disabled={!whiteCount && !blackCount}
+                              data-overview-tooltip={`${row.label}: White ${whiteCount}, Black ${blackCount}. Click to inspect.`}
                               aria-label={`${row.label}: White ${whiteCount}, Black ${blackCount}. Jump to first.`}
                               onClick={() => jumpTo(whiteCount ? 'w' : 'b')}>
                               <span className={`gr-count-icon gr-count-icon-${row.key}`} aria-hidden="true">{row.symbol}</span>
                             </button>
-                            <button type="button" className="gr-count-side gr-tooltip-anchor" disabled={!blackCount}
-                              title={`${blackCount} ${row.label.toLowerCase()} moves by Black${blackCount ? '. Click to inspect.' : ''}`}
-                              data-tooltip={`${blackCount} Black ${row.label.toLowerCase()} moves`}
+                            <button type="button" className="gr-count-side" disabled={!blackCount}
+                              data-overview-tooltip={`${blackCount} ${row.label.toLowerCase()} moves by Black${blackCount ? '. Click to inspect.' : ''}`}
                               aria-label={`Black: ${blackCount} ${row.label} moves. Jump to first.`}
                               onClick={() => jumpTo('b')}>{blackCount}</button>
                           </div>
@@ -5576,8 +5654,7 @@ function GameReview({ active = true }) {
 
                     {hasFullReview && gameRatings && (
                       <div className="gr-game-rating" aria-label="Estimated game ratings">
-                        <div className="gr-game-rating-title" tabIndex={0} aria-describedby="gr-game-rating-tooltip">Game Rating
-                          <span id="gr-game-rating-tooltip" className="gr-game-rating-tooltip" role="tooltip">This gives an estimate of a player's rating based on a single game.</span>
+                        <div className="gr-game-rating-title" tabIndex={0} aria-label="Game Rating. This gives an estimate of a player's rating based on a single game." data-overview-tooltip="This gives an estimate of a player's rating based on a single game.">Game Rating
                         </div>
                         <div className="gr-game-rating-values">
                           {['white', 'black'].map(side => {
@@ -5586,7 +5663,7 @@ function GameReview({ active = true }) {
                               ? `${side}: estimated ${estimate.rating} Elo, ${estimate.meaningfulMoves} meaningful moves${estimate.lowConfidence ? ', low confidence' : ''}`
                               : `${side}: not enough meaningful moves`;
                             const won = gameData?.result === (side === 'white' ? '1-0' : '0-1');
-                            return <div key={side} className={`gr-game-rating-player gr-game-rating-${side}${won ? ' is-winner' : ''}`} title={description} aria-label={description}>
+                            return <div key={side} className={`gr-game-rating-player gr-game-rating-${side}${won ? ' is-winner' : ''}`} data-overview-tooltip={description} aria-label={description}>
                               <span className="gr-game-rating-number">{estimate ? estimate.rating : '—'}</span>
                               {estimate?.lowConfidence && <span className="gr-game-rating-confidence">Low confidence</span>}
                             </div>;
@@ -5605,6 +5682,28 @@ function GameReview({ active = true }) {
                     </div>)}
                   </div>}
                   </section>
+                    <div className="gr-overview-actions">
+                      <button
+                        type="button"
+                        className={`gr-button ${mistakePuzzleCount > 0 ? '' : 'gr-button-primary '}gr-open-review-btn gr-open-review-btn-top`}
+                        onClick={() => setSidebarMode('moves')}
+                        disabled={!hasLoadedGame}
+                      >
+                        <FontAwesomeIcon icon={faListOl} />
+                        <span>{hasFullReview ? 'Review game' : 'Open moves'}</span>
+                      </button>
+                      {!hasFullReview ? (
+                        <button type="button" className="gr-button gr-overview-practice-btn is-waiting" disabled aria-label="Practice puzzles unlock when the review finishes">
+                          <FontAwesomeIcon icon={faChessKnight} />
+                          <span>Practice</span>
+                        </button>
+                      ) : mistakePuzzleCount > 0 ? (
+                        <button type="button" className="gr-button gr-button-primary gr-overview-practice-btn is-ready" onClick={handlePracticeThisGame} aria-label={`Practice ${mistakePuzzleCount} mistakes from this game`}>
+                          <FontAwesomeIcon icon={faChessKnight} />
+                          <span>Practice</span>
+                        </button>
+                      ) : null}
+                    </div>
                 </div>
               ) : (
                 <div className="gr-sidebar-view gr-sidebar-view-moves">

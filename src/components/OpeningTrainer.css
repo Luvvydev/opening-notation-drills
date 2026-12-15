@@ -3551,3 +3551,74 @@
 @media (min-width: 1101px) {
   .ot-container > .topnav { display: none; }
 }
+
+/* Desktop opening workspace: use the loaded Game Review board baseline. */
+@media (min-width: 1101px) {
+  .ot-container:not(.ot-mobile) > .ot-top-line:not(.ot-puzzle-topline) {
+    box-sizing: border-box;
+    height: 30px;
+    margin: 0 auto;
+    padding: 8px 0 0;
+  }
+  .ot-container:not(.ot-mobile) > .ot-top-line:not(.ot-puzzle-topline) .ot-top-line-row { margin: 0; }
+  .ot-container:not(.ot-mobile) > .ot-top-line:not(.ot-puzzle-topline) .ot-progress-bar-top { height: 8px; }
+  .ot-main {
+    width: calc(var(--ot-preferred-board-width) + var(--ot-side-width) + 18px);
+    max-width: 100%;
+    gap: 16px;
+  }
+  .ot-main > .ot-board {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .ot-main > .ot-board > .ot-board-head {
+    box-sizing: border-box;
+    width: calc(100% - 28px);
+    height: 32px;
+    margin: 0;
+    padding-bottom: 4px;
+  }
+  .ot-main > .ot-board > .ot-board-head .ot-opening-select {
+    box-sizing: border-box;
+    height: 28px;
+    padding-block: 2px;
+  }
+  .ot-main > .ot-side {
+    position: relative;
+    top: 0;
+    margin-top: 32px;
+    height: var(--ot-rendered-board-size);
+    min-height: 0;
+  }
+  .ot-main > .ot-side > .ot-panel {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .ot-container:not(.ot-mobile) .ot-puzzle-side {
+    /* Match the board inside the two existing padded frames. */
+    margin-top: 26px;
+    height: var(--ot-rendered-board-size);
+    min-height: 0;
+  }
+  .ot-container:not(.ot-mobile) .ot-puzzle-side > .ot-puzzle-panel {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+@media (min-width: 1500px) { .ot-main { --ot-side-width: 460px; } }
+@media (min-width: 1700px) { .ot-main { --ot-side-width: 490px; } }
+
+/* Keep opening side panels distinct from the charcoal workspace. */
+.ot-panel,
+.ot-puzzle-panel {
+  background: var(--cd-surface, #15191f);
+}

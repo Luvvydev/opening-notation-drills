@@ -478,3 +478,49 @@
 .vision-board { aspect-ratio: 1; }
 .vision-board > [aria-hidden="true"] { position: relative; z-index: 0; pointer-events: none; }
 .vision-square-grid { z-index: 1; }
+
+/* Shared visual refresh */
+.training-offer, .training-start, .training-history-panel, .training-page .vision-setup { background: var(--cd-surface); border-color: var(--cd-border); border-radius: var(--cd-radius); }
+.training-track { background: var(--cd-surface); border-color: #54452c; border-radius: var(--cd-radius); }
+.training-track-mistakes { border-color: #32444b; }
+.training-track-preview { box-shadow: none; }
+.training-page .training-hub-heading h1 { font-size: clamp(30px, 3vw, 44px); }
+.training-page .training-track h2 { font-size: clamp(22px, 1.8vw, 30px); }
+@media (min-width: 1101px) {
+  .training-track { min-height: 280px; padding: clamp(20px, 2vw, 30px); }
+}
+.training-page .training-action, .training-page .pattern-actions > button { border-radius: var(--cd-control-radius); }
+.training-page .training-action-secondary { background: var(--cd-surface); border-color: var(--cd-border); }
+.vision-hub-entry { background: var(--cd-surface); border-color: #62532f; border-left: 3px solid var(--cd-gold); border-radius: var(--cd-radius); }
+.vision-card-content { border-radius: var(--cd-radius); border-color: var(--cd-border); }
+.vision-stats strong, .pattern-session-meta, .vision-session-meta { font-variant-numeric: tabular-nums; }
+.vision-controls .vision-feedback { min-height: 2.8em; }
+.pattern-form select { border-radius: var(--cd-control-radius); }
+@media (max-width: 640px) {
+  .vision-hub-entry { padding: 14px; }
+  .pattern-form select { font-size: 16px; }
+}
+
+/* Match the desktop review square area, reserving the evaluation rail separately. */
+@media (min-width: 1101px) {
+  .training-page.training-page-practice .training-position {
+    --training-review-panel: 380px;
+    --training-review-board: min(calc(100vh - 175px), calc(100vw - 520px), calc(100vw - var(--rail-width, 218px) - var(--training-review-panel) - 82px));
+    grid-template-columns: minmax(0, calc(var(--training-review-board) + 26px)) var(--training-review-panel);
+    justify-content: center;
+  }
+  .training-position .training-pattern-board { max-width: var(--training-review-board); justify-self: end; }
+}
+@media (min-width: 1500px) { .training-page.training-page-practice .training-position { --training-review-panel: 460px; } }
+@media (min-width: 1700px) { .training-page.training-page-practice .training-position { --training-review-panel: 490px; } }
+
+/* Let the board determine the desktop row height, not the panel content. */
+@media (min-width: 1101px) {
+  .training-position > .training-panel {
+    box-sizing: border-box;
+    min-height: 0;
+    height: 0;
+    min-height: 100%;
+    overflow-y: auto;
+  }
+}

@@ -5,6 +5,7 @@ const paths = {
   review: 'M6 3h12v18H6z M9 7h6 M9 11h6 M9 15h4',
   puzzles: 'M9 3h6v5h3a3 3 0 1 1 0 6h-3v7H9v-5H6a3 3 0 1 1 0-6h3z',
   openings: 'M12 5C8 2 4 3 2 4v15c4-2 7-1 10 1 3-2 6-3 10-1V4c-3-1-6-2-10 1z M12 5v15',
+  guide: 'M5 3h11l3 3v15H5z M16 3v4h3 M8 10h8 M8 14h8 M8 18h5',
   notation: 'M4 4h16v16H4z M4 9h16 M4 14h16 M9 4v16 M14 4v16',
   computer: 'M3 4h18v13H3z M8 21h8 M12 17v4',
   trophy: 'M8 3h8v7a4 4 0 0 1-8 0z M8 5H4v3a4 4 0 0 0 4 4 M16 5h4v3a4 4 0 0 1-4 4 M12 14v7 M8 21h8',

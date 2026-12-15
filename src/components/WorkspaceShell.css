@@ -95,3 +95,25 @@
     display: none;
   }
 }
+
+/* Shared visual refresh */
+.workspace-shell { background: var(--cd-canvas); color: var(--cd-text); }
+.workspace-rail { background: #111419; border-color: var(--cd-border); }
+.workspace-nav-link { border-radius: var(--cd-control-radius); color: var(--cd-muted); }
+.workspace-nav-link:hover { background: var(--cd-surface-raised); }
+.workspace-nav-link.is-active { color: var(--cd-gold); background: #29261b; box-shadow: inset 3px 0 var(--cd-gold); }
+.workspace-header .topnav-startfree, .workspace-header .topnav-streak, .workspace-header .topnav-profile, .workspace-icon-button { border-radius: var(--cd-control-radius); }
+.workspace-header .topnav-startfree { background: var(--cd-gold); }
+
+/* Shared charcoal canvas for board workspaces; keep panels and navigation dark. */
+.workspace-shell.is-board-workspace:has(.gr-page-refresh, .ot-container, .training-position) {
+  --cd-board-canvas: #24272b;
+  background: var(--cd-board-canvas);
+}
+.workspace-shell.is-board-workspace .gr-page-refresh,
+.workspace-shell.is-board-workspace .ot-container {
+  background: var(--cd-board-canvas, #24272b);
+}
+.workspace-shell.is-board-workspace .ot-container::before {
+  background: none;
+}

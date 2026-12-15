@@ -516,3 +516,15 @@
   .profile-training-main .profile-training-action { flex-shrink: 0; }
   .profile-trend-row { gap: 6px; font-size: 12px; }
 }
+
+/* Shared visual refresh */
+.profile-card { --profile-surface: var(--cd-surface); --profile-outline: var(--cd-border); box-shadow: none; }
+.profile-card h1 { font-weight: 700; }
+.profile-overview, .profile-card .activity-section, .profile-appearance, .profile-card .profile-membership-tools { border-radius: var(--cd-radius); }
+.profile-overview .profile-training-focus { background: #201e17; border-color: #51472d; border-left: 3px solid var(--cd-gold); }
+.profile-overview .profile-weakness-card { --profile-training-accent: var(--cd-gold); }
+.profile-overview .profile-training-action { color: #17150f; }
+.profile-overview .profile-training-action:hover { background: var(--cd-gold-hover); border-color: var(--cd-gold-hover); }
+.profile-weakness-stats > div { background: var(--cd-surface-raised); border-color: var(--cd-border); border-radius: var(--cd-control-radius); }
+.profile-card button, .profile-card input { border-radius: var(--cd-control-radius); }
+.profile-card input:focus { border-color: var(--cd-gold); }

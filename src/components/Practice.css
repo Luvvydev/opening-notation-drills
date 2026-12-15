@@ -136,7 +136,7 @@
 /* Let Notation Practice use the same desktop board scale as Game Review. */
 @media (min-width: 1101px) {
   .notation-practice-page .page-body { padding-top: 12px; }
-  .notation-practice-page .settingsContainer { max-width: min(calc(100vh - 300px), calc(100vw - 250px)); }
+  .notation-practice-page .settingsContainer { max-width: min(calc(100vh - 175px), calc(100vw - 520px)); }
 }
 
 .notation-mode {

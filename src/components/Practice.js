@@ -14,7 +14,7 @@ const calcWidth = ({ screenWidth, screenHeight }) => {
   // Keep the original compact sizing on mobile and tablets.
   const desktop = (screenWidth || window.innerWidth) > 1100;
   const height = window.innerHeight || screenHeight;
-  const maxBoard = desktop ? Math.min(height - 300, available - 64) : Math.min(available - 32, 500);
+  const maxBoard = desktop ? Math.min(height - 175, available - ((screenWidth || window.innerWidth) >= 1700 ? 490 : (screenWidth || window.innerWidth) >= 1500 ? 460 : 380) - 82, (screenWidth || window.innerWidth) - 520) : Math.min(available - 32, 500);
   return Math.max(8, Math.floor(Math.max(8, maxBoard) / 8) * 8);
 }
 

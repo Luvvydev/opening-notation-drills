@@ -216,3 +216,9 @@
   .landing-showcase-card.is-right { right: 0; }
   .landing-review { gap: 30px; }
 }
+
+/* Shared visual refresh */
+/* Preserve the landing page's existing pink campaign accent and tactic dimensions. */
+.landing-preview { border-color: var(--cd-border); border-radius: var(--cd-radius); box-shadow: 0 8px 24px #0003; }
+.landing-preview-action { border-radius: var(--cd-control-radius); }
+.landing-page .landing-button { border-radius: var(--cd-control-radius); }

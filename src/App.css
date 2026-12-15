@@ -101,3 +101,17 @@ body {
     background: rgba(255, 255, 255, 0.22);
   }
 }
+
+/* Shared visual refresh */
+:root {
+  --cd-canvas: #0b0d10;
+  --cd-surface: #15191f;
+  --cd-surface-raised: #1b2028;
+  --cd-border: #303640;
+  --cd-text: #edf0f4;
+  --cd-muted: #aab3bf;
+  --cd-gold: #f4c542;
+  --cd-gold-hover: #ffda6c;
+  --cd-radius: 10px;
+  --cd-control-radius: 8px;
+}

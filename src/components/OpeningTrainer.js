@@ -612,9 +612,9 @@ this._countedSeenForRun = false;
       // Match Game Review's desktop sizing while leaving room for the trainer panel.
       // The desktop board card also caps this preferred size to its content width.
       const viewportHeight = Number(window.innerHeight) || 800;
-      const panelWidth = 380;
-      const desktopSpace = Math.max(260, Math.min(vw - panelWidth - 64, viewportWidth - 490));
-      return Math.max(260, Math.floor(Math.min(viewportHeight - 145, desktopSpace)));
+      const reviewPanelWidth = viewportWidth >= 1700 ? 490 : viewportWidth >= 1500 ? 460 : 380;
+      const desktopSpace = Math.min(vw - reviewPanelWidth - 82, viewportWidth - 520);
+      return Math.max(260, Math.floor(Math.min(viewportHeight - 175, desktopSpace))) + 28;
     } catch (_) {
       return 500;
     }
@@ -3661,7 +3661,7 @@ renderPuzzleMode = () => {
             {puzzleBoard}
           </div>
 
-          <div className="ot-puzzle-side">
+          <div className="ot-puzzle-side" style={{ "--ot-rendered-board-size": `${boardWidth}px` }}>
             <div className="ot-puzzle-panel ot-puzzle-panel-compact ot-puzzle-panel-minimal">
               {hasPack ? (
                 <>
@@ -5694,7 +5694,7 @@ render() {
           </div>
 
           
-          <div className="ot-side">
+          <div className="ot-side" style={{ "--ot-rendered-board-size": `${boardWidth}px` }}>
             <div className="ot-panel">
               <div className="ot-panel-body">
               {this.renderCoachArea(line, doneYourMoves, totalYourMoves, coachExpected)}
