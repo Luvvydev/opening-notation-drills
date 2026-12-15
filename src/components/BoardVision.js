@@ -18,20 +18,30 @@ export const visionInstruction = (mode, turn) => {
 };
 
 const VISION_PREVIEWS = {
-  hanging: { description: "Spot winning captures.", pieces: { 5: "♞", 10: "♗", 15: "♔", 0: "♚" }, target: 5 },
-  undefended: { description: "Spot unprotected pieces.", pieces: { 6: "♜", 12: "♔", 0: "♚", 13: "♙" }, target: 6 },
-  threats: { description: "Spot pieces in danger.", pieces: { 1: "♜", 9: "♘", 15: "♔", 3: "♚" }, target: 9 }
+  hanging: { description: "Find enemy pieces you can capture for a gain.", fen: "r1bqk2r/ppp2ppp/2n5/4p3/2B1P3/5Nn1/PPPP1PPP/RNBQK2R w KQkq - 0 1", target: "g3" },
+  undefended: { description: "Find enemy pieces with no defender.", fen: "r1bqk2r/ppp2ppp/2n2n2/3p4/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 0 1", target: "a8" },
+  threats: { description: "Find your pieces the opponent could win.", fen: "r1bqk2r/ppp2ppp/2n2n2/3p4/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 1", target: "c4" }
 };
 
-function VisionPreview({ mode, settings }) {
-  const { pieces, target } = VISION_PREVIEWS[mode];
-  const theme = BOARD_THEMES[settings.boardTheme] || BOARD_THEMES[DEFAULT_THEME];
-  return <svg className="vision-preview" viewBox="0 0 128 128" aria-hidden="true" focusable="false">
-    {Array.from({ length: 16 }, (_, i) => <rect key={i} x={i % 4 * 32} y={Math.floor(i / 4) * 32} width="32" height="32"
-      fill={(i % 4 + Math.floor(i / 4)) % 2 ? theme.darkSquareStyle.backgroundColor : theme.lightSquareStyle.backgroundColor} />)}
-    <rect x={target % 4 * 32 + 1.5} y={Math.floor(target / 4) * 32 + 1.5} width="29" height="29" fill="#f4c542" fillOpacity=".45" stroke="#f4c542" strokeWidth="3" />
-    {Object.entries(pieces).map(([i, piece]) => <text key={i} x={i % 4 * 32 + 16} y={Math.floor(i / 4) * 32 + 25} textAnchor="middle" fontSize="28" fill="#17191d" fontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif">{piece}</text>)}
-  </svg>;
+export function VisionPreview({ mode, settings, id = `vision-preview-${mode}` }) {
+  const { fen, target } = VISION_PREVIEWS[mode];
+  const frame = useRef(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => { if (frame.current) setWidth(Math.floor(frame.current.clientWidth / 8) * 8 || 96); };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (observer && frame.current) observer.observe(frame.current);
+    window.addEventListener("resize", measure);
+    return () => { if (observer) observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
+  return <span className="vision-preview" ref={frame} aria-hidden="true">
+    {width > 0 && <Chessboard id={id} width={width} position={fen} orientation="white"
+      {...(BOARD_THEMES[settings.boardTheme] || BOARD_THEMES[DEFAULT_THEME])}
+      pieceTheme={PIECE_THEMES[settings.pieceTheme] || undefined} showNotation={false}
+      squareStyles={{ [target]: { backgroundColor: "rgba(244,197,66,.55)", boxShadow: "inset 0 0 0 3px #f4c542" } }}
+      transitionDuration={0} arePiecesDraggable={false} />}
+  </span>;
 }
 
 function VisionBoard({ entry, correct, wrong, revealed, onSelect, locked, settings }) {
@@ -245,7 +255,7 @@ export default function BoardVision({ uid, recommendedMode }) {
       {!summary.saved && <p role="alert">Your browser could not save this session.</p>}
     </div>}
     <h1>Board Vision</h1>
-    <p>Spot hanging pieces and threats.</p>
+    <p>Train yourself to spot hanging pieces, undefended pieces and threats.</p>
     <form className="pattern-form vision-form" onSubmit={event => { event.preventDefault(); start(); }}>
       <fieldset className="vision-exercises" disabled={loading}>
         <legend className="vision-sr-only">Exercise</legend>
@@ -255,7 +265,6 @@ export default function BoardVision({ uid, recommendedMode }) {
             <VisionPreview mode={key} settings={settings} />
             <strong>{value.label}</strong>
             <span className="vision-card-description">{VISION_PREVIEWS[key].description}</span>
-            <span className="vision-choice-indicator" aria-hidden="true" />
           </span>
         </label>)}
       </fieldset>

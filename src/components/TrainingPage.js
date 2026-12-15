@@ -16,6 +16,7 @@ import "./TrainingPage.css";
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const PatternTraining = lazy(() => import("./PatternTraining"));
 const BoardVision = lazy(() => import("./BoardVision"));
+const VisionPreview = lazy(() => import("./BoardVision").then(module => ({ default: module.VisionPreview })));
 const PATTERN_INTRO = "One game might give you one shot at spotting a fork. Ten minutes of easy puzzles can give you a dozen.";
 const TRAINING_MEMBERSHIP_LINK = { pathname: "/about", state: { from: "/training" } };
 
@@ -397,6 +398,7 @@ function TrainingHub({ preview = false, signedIn = false, uid }) {
   }, []);
   const focus = !preview && uid ? dailyWeaknessPriorities(null, uid)[0] : null;
   const media = (process.env.PUBLIC_URL || "") + "/media/";
+  const [visionSettings] = useState(() => loadSettings(DEFAULT_THEME));
   return <>
     <header className="training-hub-heading">
       <h1>Daily training</h1>
@@ -438,12 +440,19 @@ function TrainingHub({ preview = false, signedIn = false, uid }) {
           <img src={media + "training-mistakes-preview.webp"} alt={preview ? "Example Game Review position with the missed move marked." : ""} width="384" height="384" />
         </div>
       </section>
+      <section className="training-track training-track-vision">
+        <div className="training-track-copy">
+          <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
+          <h2>Board Vision</h2>
+          <p>Spot hanging pieces, undefended pieces and direct threats.</p>
+          <p className="vision-free-label">Free practice for everyone.</p>
+          <Link className="training-action training-action-secondary" to="/training?mode=vision">Start Board Vision <WorkspaceIcon name="arrow" /></Link>
+        </div>
+        <div className="training-track-preview vision-hub-preview" aria-hidden="true">
+          <Suspense fallback={null}><VisionPreview mode="threats" settings={visionSettings} id="vision-hub-preview" /></Suspense>
+        </div>
+      </section>
     </div>
-    <section className="vision-hub-entry">
-      <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
-      <div><h2>Board Vision</h2><p>Spot hanging pieces, undefended pieces and direct threats. Free practice for everyone.</p></div>
-      <Link className="training-action training-action-secondary" to="/training?mode=vision">Start Board Vision <WorkspaceIcon name="arrow" /></Link>
-    </section>
   </>;
 }
 

@@ -524,3 +524,50 @@
     overflow-y: auto;
   }
 }
+
+/* Board Vision selection and Daily Training cards share the library styling. */
+.training-page.training-page-practice:has(> .vision-setup) {
+  max-width: 1280px;
+  padding-inline: clamp(16px, 3vw, 40px);
+}
+.training-page .vision-setup {
+  max-width: none;
+  margin-top: clamp(16px, 2vw, 28px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.training-page .vision-setup > h1 { font-size: clamp(30px, 3vw, 44px); font-weight: 740; }
+.training-page .vision-setup > p { max-width: none; margin: 8px 0 0; font-size: 15px; color: var(--cd-muted); }
+.vision-form { margin-top: 24px; gap: 20px; }
+.vision-exercises { gap: 16px; }
+.vision-card-content { padding: clamp(14px, 2vw, 24px); gap: 12px; background: var(--cd-surface); }
+.vision-preview { display: block; width: min(100%, 240px); aspect-ratio: 1; overflow: hidden; border-radius: 5px; pointer-events: none; }
+.vision-card-content strong { font-size: 18px; }
+.vision-card-description { font-size: 14px; line-height: 1.45; }
+.vision-exercise-card input:checked + .vision-card-content { background: #22231f; border-color: var(--cd-gold); box-shadow: inset 0 0 0 1px var(--cd-gold); }
+.vision-session-options { background: var(--cd-surface); }
+.vision-session-options label > span { font-size: 14px; }
+.training-page .vision-form .pattern-actions > button { min-height: 48px; }
+.vision-summary { max-width: none; text-align: center; }
+.training-track-vision { border-color: var(--cd-border); }
+.training-track-vision .vision-free-label { color: #d8c38a; font-size: 13px; }
+.vision-hub-preview .vision-preview { width: 100%; }
+@media (min-width: 1171px) {
+  .training-track-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .training-track-grid .training-track { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .training-track-grid .training-track-preview { grid-row: 1; justify-self: center; max-width: 220px; }
+  .training-track-grid .training-track-copy { height: 100%; }
+  .training-track-grid .training-track { grid-template-rows: auto 1fr; }
+}
+@media (max-width: 640px) {
+  .vision-card-content { grid-template-columns: 96px minmax(0, 1fr); gap: 5px 14px; padding: 12px; }
+  .vision-preview { width: 96px; }
+  .vision-card-content strong { font-size: 16px; }
+  .vision-card-description { font-size: 13px; }
+}
+.vision-preview { flex-shrink: 0; }
+@media (min-width: 1171px) {
+  .training-track-grid .training-track-copy { grid-row: 2; }
+}
