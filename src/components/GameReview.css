@@ -3870,20 +3870,32 @@
 }
 
 .gr-overview-actions:has(.gr-overview-practice-btn) {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+}
+
+.gr-overview-actions > .gr-button {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding-inline: 8px;
+  gap: 6px;
+}
+
+.gr-overview-actions > .gr-button svg {
+  flex-shrink: 0;
 }
 
 .gr-overview-actions .gr-open-review-btn {
   margin: 0;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   white-space: nowrap;
 }
 
 .gr-overview-practice-btn {
   position: relative;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   font-weight: 800;
   white-space: nowrap;
 }

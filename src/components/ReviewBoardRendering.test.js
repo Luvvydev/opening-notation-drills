@@ -52,7 +52,7 @@ test('lazy review renders actual pieces on first visit and retains its board whe
   fireEvent.click(view.getByLabelText('Paste or upload PGN'));
   fireEvent.change(view.getByPlaceholderText('Paste a PGN here'), { target: { value: '1. e4 e5 2. Nf3 Nc6 *' } });
   fireEvent.click(view.getByText('Load PGN'));
-  await view.findByText(/^Open review$/i);
+  await view.findByText(/^Review game$/i);
   expect(square('e2')).toBe(board);
   fireEvent.keyDown(document.body, { key: 'ArrowRight' });
   await waitForElement(() => pawnAt('e4') || undefined);
@@ -120,7 +120,7 @@ test.each([
     fireEvent.change(view.getByPlaceholderText(`Enter a ${source} username`), { target: { value: 'Example' } });
     const game = await view.findByRole('button', { name: 'Review Example versus Opponent' });
     fireEvent.click(game);
-    await view.findByText(/^Open review$/i);
+    await view.findByText(/^Review game$/i);
 
     expect(started[0]).toContain('stockfish-17');
     expect(searched).toHaveLength(5);
@@ -173,7 +173,7 @@ test.each(['paid', 'already saved', 'failure', 'free'])('completed %s review res
     fireEvent.click(await view.findByLabelText('Paste or upload PGN'));
     fireEvent.change(view.getByPlaceholderText('Paste a PGN here'), { target: { value: pgn } });
     fireEvent.click(view.getByText('Load PGN'));
-    await view.findByText(/^Open review$/i);
+    await view.findByText(/^Review game$/i);
     expect(view.queryByText(/Saved to Daily Training|positions added to Daily Training|Could not save this review/i)).toBeNull();
     expect(view.queryByText('Engine lines')).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Options' }));
@@ -194,7 +194,7 @@ test.each(['paid', 'already saved', 'failure', 'free'])('completed %s review res
     const searchCount = searches.length;
 
     fireEvent.click(view.getByRole('button', { name: 'Options' }));
-    fireEvent.click(view.getByText('Open review'));
+    fireEvent.click(view.getByText('Review game'));
     expect(view.queryByText('Load a game to review it')).toBeNull();
     const reviewDock = view.container.querySelector('.gr-control-dock');
     const reviewSummary = view.container.querySelector('.gr-move-summary');

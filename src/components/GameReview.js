@@ -5492,17 +5492,17 @@ function GameReview({ active = true }) {
                         disabled={!hasLoadedGame}
                       >
                         <FontAwesomeIcon icon={faListOl} />
-                        <span>{hasFullReview ? 'Open review' : 'Open moves'}</span>
+                        <span>{hasFullReview ? 'Review game' : 'Open moves'}</span>
                       </button>
                       {!hasFullReview ? (
                         <button type="button" className="gr-button gr-overview-practice-btn is-waiting" disabled aria-label="Practice puzzles unlock when the review finishes">
                           <FontAwesomeIcon icon={faChessKnight} />
-                          <span>Practice mistakes</span>
+                          <span>Practice</span>
                         </button>
                       ) : mistakePuzzleCount > 0 ? (
                         <button type="button" className="gr-button gr-button-primary gr-overview-practice-btn is-ready" onClick={handlePracticeThisGame} aria-label={`Practice ${mistakePuzzleCount} mistakes from this game`}>
                           <FontAwesomeIcon icon={faChessKnight} />
-                          <span>Practice your mistakes</span>
+                          <span>Practice</span>
                         </button>
                       ) : null}
                     </div>
