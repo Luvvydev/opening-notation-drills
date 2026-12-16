@@ -184,3 +184,32 @@ test.each([
     expect(winnerBadge).toBeNull();
   }
 });
+
+test('invalid pasted PGN reports a visible, accessible error and clears on edit', () => {
+  const view = render(<MemoryRouter><GameReview /></MemoryRouter>);
+  fireEvent.click(view.getByLabelText('Paste or upload PGN'));
+  const input = view.getByPlaceholderText('Paste a PGN here');
+  fireEvent.click(view.getByText('Load PGN'));
+  expect(view.getByRole('alert').textContent).toBe('Paste a PGN first.');
+  fireEvent.change(input, { target: { value: 'not valid chess' } });
+  expect(view.queryByRole('alert')).toBeNull();
+  fireEvent.click(view.getByText('Load PGN'));
+  expect(view.getByRole('alert').textContent).toBe('Could not parse that PGN.');
+  expect(input.getAttribute('aria-invalid')).toBe('true');
+  expect(view.getByRole('heading', { name: 'Import Game' })).toBeTruthy();
+  fireEvent.change(input, { target: { value: '1. e4 e5 *' } });
+  expect(view.queryByRole('alert')).toBeNull();
+  expect(input.getAttribute('aria-invalid')).toBe('false');
+});
+
+test('invalid uploaded PGN opens the import panel with validation feedback', async () => {
+  const view = render(<MemoryRouter><GameReview /></MemoryRouter>);
+  fireEvent.click(view.getByLabelText('Paste or upload PGN'));
+  const file = new File(['not valid chess'], 'invalid.pgn', { type: 'text/plain' });
+  fireEvent.change(view.container.querySelector('input[type="file"]'), { target: { files: [file] } });
+  await waitForElement(() => view.getByRole('alert'));
+  expect(view.getByRole('alert').textContent).toBe('Could not parse that PGN.');
+  expect(view.getByRole('heading', { name: 'Import Game' })).toBeTruthy();
+  fireEvent.click(view.getByLabelText('Load recent Chess.com games'));
+  expect(view.queryByRole('alert')).toBeNull();
+});

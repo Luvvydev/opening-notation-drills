@@ -3622,3 +3622,24 @@
 .ot-puzzle-panel {
   background: var(--cd-surface, #15191f);
 }
+
+/* Opening puzzles share Learn's desktop board grid and reserve its evaluation rail space. */
+.ot-puzzle-workspace .ot-puzzle-modebar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex-shrink: 0;
+}
+
+.ot-puzzle-workspace .ot-puzzle-panel {
+  border-radius: 14px;
+}
+
+.ot-puzzle-workspace .ot-puzzle-panel-sub {
+  text-align: right;
+}
+
+/* Keep puzzle feedback in the same coach bubble used by the other opening modes. */
+.ot-puzzle-workspace .ot-bubble.ot-puzzle-bubble-solved {
+  border-color: rgba(80, 200, 120, 0.24);
+  background: rgba(80, 200, 120, 0.08);
+}

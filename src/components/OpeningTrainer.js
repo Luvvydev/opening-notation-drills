@@ -348,6 +348,8 @@ class OpeningTrainer extends Component {
     this._openingReplyTimer = null;
     this._autoNextTimer = null;
     this._confettiTimer = null;
+    this._puzzleWrongTimer = null;
+    this._puzzleMoveRun = 0;
     this._streakToastTimer = null;
     this._shareStatusTimer = null;
     this._transpositionNoticeTimer = null;
@@ -465,6 +467,8 @@ class OpeningTrainer extends Component {
       puzzleStatus: "",
       puzzleMistakes: 0,
       puzzleWrongAttempt: null,
+      puzzleLastMove: null,
+      puzzleMovePending: false,
       puzzleSelectedSquare: null,
       puzzleLegalTargets: [],
       puzzleHintArmed: false,
@@ -645,6 +649,12 @@ this._countedSeenForRun = false;
 
   
   componentDidUpdate(prevProps, prevState) {
+    if (prevState.gameMode === "puzzles" && (this.state.gameMode !== "puzzles" || prevState.openingKey !== this.state.openingKey)) {
+      this.cancelPuzzlePlayback();
+      if (this.state.gameMode !== "puzzles" && (this.state.confettiActive || this.state.puzzleMovePending || this.state.puzzleWrongAttempt)) {
+        this.setState({ confettiActive: false, puzzleMovePending: false, puzzleWrongAttempt: null });
+      }
+    }
     if (prevState.openingKey !== this.state.openingKey ||
         prevState.lineId !== this.state.lineId ||
         prevState.gameMode !== this.state.gameMode) {
@@ -722,6 +732,7 @@ this._countedSeenForRun = false;
 componentWillUnmount() {
     this._puzzleLoadRequest = (this._puzzleLoadRequest || 0) + 1;
     this._puzzleUnmounted = true;
+    this.cancelPuzzlePlayback();
     this.cancelOpeningMoveMotion();
     this.clearFeedbackPreviewTimers();
 
@@ -3063,9 +3074,24 @@ onPuzzleModeSelect = (e) => {
   this.setGameMode(nextMode);
 };
 
+clearPuzzleWrongTimer = () => {
+  clearTimeout(this._puzzleWrongTimer);
+  this._puzzleWrongTimer = null;
+};
+
+cancelPuzzlePlayback = () => {
+  this._puzzleMoveRun += 1;
+  this.clearPuzzleWrongTimer();
+  this.cancelOpeningMoveMotion();
+  clearTimeout(this._autoNextTimer);
+  clearTimeout(this._confettiTimer);
+  this._autoNextTimer = null;
+  this._confettiTimer = null;
+};
+
 onPuzzleHintOrSolve = () => {
   if ((this.state.gameMode || 'learn') !== 'puzzles') return;
-  if (this._openingMoveAnimations || this.state.puzzleSolved || this.state.puzzleWrongAttempt) return;
+  if (this._openingMoveAnimations || this.state.puzzleMovePending || this.state.puzzleSolved) return;
 
   const expected = this.state.puzzleSolution[this.state.puzzleMoveIndex];
   if (!expected) return;
@@ -3079,7 +3105,9 @@ onPuzzleHintOrSolve = () => {
     return;
   }
 
+  this.clearPuzzleWrongTimer();
   this.setState({
+    puzzleWrongAttempt: null,
     puzzleHintArmed: true,
     puzzleSelectedSquare: fromSquare,
     puzzleLegalTargets: toSquare ? [toSquare] : [],
@@ -3088,9 +3116,16 @@ onPuzzleHintOrSolve = () => {
 };
 
 loadPuzzleForOpening = (openingKey, opts) => {
+  this.cancelPuzzlePlayback();
   if (!this._openingPuzzleCatalog) {
     const request = this._puzzleLoadRequest = (this._puzzleLoadRequest || 0) + 1;
-    if (this.state.puzzleDataState !== "loading") this.setState({ puzzleDataState: "loading" });
+    if (this.state.puzzleDataState !== "loading") this.setState({
+      puzzleDataState: "loading",
+      puzzleMovePending: false,
+      puzzleWrongAttempt: null,
+      puzzleLastMove: null,
+      confettiActive: false
+    });
     import("./openingTrainer/openingPuzzleCatalog").then((catalog) => {
       if (this._puzzleUnmounted) return;
       this._openingPuzzleCatalog = catalog;
@@ -3104,9 +3139,6 @@ loadPuzzleForOpening = (openingKey, opts) => {
     return;
   }
   if (this.state.puzzleDataState) this.setState({ puzzleDataState: "" });
-  this.cancelOpeningMoveMotion();
-  if (this._autoNextTimer) clearTimeout(this._autoNextTimer);
-  if (this._confettiTimer) clearTimeout(this._confettiTimer);
 
   const pack = this.getOpeningPuzzles(openingKey);
   const options = opts || {};
@@ -3126,6 +3158,8 @@ loadPuzzleForOpening = (openingKey, opts) => {
       puzzleStatus: "",
       puzzleMistakes: 0,
       puzzleWrongAttempt: null,
+      puzzleLastMove: null,
+      puzzleMovePending: false,
       puzzleSelectedSquare: null,
       puzzleLegalTargets: [],
       puzzleHintArmed: false,
@@ -3153,6 +3187,9 @@ loadPuzzleForOpening = (openingKey, opts) => {
       puzzleStatus: "This puzzle could not be loaded.",
       puzzleSolved: false,
       puzzleWrongAttempt: null,
+      puzzleLastMove: null,
+      puzzleMovePending: false,
+      confettiActive: false,
       puzzleSelectedSquare: null,
       puzzleLegalTargets: []
     });
@@ -3176,6 +3213,8 @@ loadPuzzleForOpening = (openingKey, opts) => {
     puzzleStatus: "",
     puzzleMistakes: 0,
     puzzleWrongAttempt: null,
+    puzzleLastMove: null,
+    puzzleMovePending: false,
     puzzleSelectedSquare: null,
     puzzleLegalTargets: [],
     puzzleHintArmed: false,
@@ -3207,15 +3246,16 @@ resetPuzzleProgress = () => {
   this.loadPuzzleForOpening(this.state.openingKey, { index: 0, resetIndex: true });
 };
 
-tryPuzzleMove = (move) => {
-  if (!move || this._openingMoveAnimations || this.state.puzzleSolved || this.state.puzzleWrongAttempt) return;
+tryPuzzleMove = (move, dragged = false) => {
+  if (!move || this._openingMoveAnimations || this.state.puzzleMovePending || this.state.puzzleSolved) return;
   const expected = this.state.puzzleSolution[this.state.puzzleMoveIndex];
   if (!expected) return;
 
+  this.clearPuzzleWrongTimer();
   if (!moveMatchesUci(move, expected)) {
     this.playSfx("illegal");
     this.setState((prev) => ({
-      puzzleStatus: "Wrong move. Retry the puzzle.",
+      puzzleStatus: "Wrong move. Try again.",
       puzzleMistakes: (Number(prev.puzzleMistakes) || 0) + 1,
       puzzleWrongAttempt: {
         from: move && move.from ? move.from : null,
@@ -3226,6 +3266,10 @@ tryPuzzleMove = (move) => {
       puzzleHintArmed: false,
       confettiActive: false
     }));
+    this._puzzleWrongTimer = setTimeout(() => {
+      this._puzzleWrongTimer = null;
+      if (this.state.gameMode === "puzzles") this.setState({ puzzleWrongAttempt: null });
+    }, 550);
     return;
   }
 
@@ -3251,64 +3295,89 @@ tryPuzzleMove = (move) => {
     status = solved ? "Solved." : "Keep going.";
   }
 
+  const run = ++this._puzzleMoveRun;
+  const isCurrent = () => this._puzzleMoveRun === run && this.state.gameMode === "puzzles";
+  const lastMove = replyPlayed || played;
   const finishMove = () => {
-  this.playSfx(solved ? "capture" : "moveSelf");
-
-  if (solved) {
-    if (this._autoNextTimer) clearTimeout(this._autoNextTimer);
-    if (this._confettiTimer) clearTimeout(this._confettiTimer);
-
-    const wantsConfetti = !!(this.state.settings && this.state.settings.showConfetti);
-    const nextPuzzleDelay = wantsConfetti ? 1200 : 450;
-
-    this.setState({
+    if (!isCurrent()) return;
+    const finalState = {
       puzzleFen: game.fen(),
       puzzleMoveIndex: nextIndex,
-      puzzleSolved: true,
+      puzzleSolved: solved,
       puzzleStatus: status,
       puzzleWrongAttempt: null,
+      puzzleLastMove: { from: lastMove.from, to: lastMove.to },
+      puzzleMovePending: false,
       puzzleSelectedSquare: null,
       puzzleLegalTargets: [],
-      puzzleHintArmed: false,
-      confettiActive: wantsConfetti
-    });
+      puzzleHintArmed: false
+    };
+
+    if (!solved) {
+      this.setState(finalState);
+      return;
+    }
+
+    clearTimeout(this._autoNextTimer);
+    clearTimeout(this._confettiTimer);
+    const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const wantsConfetti = !!(this.state.settings && this.state.settings.showConfetti) && !reducedMotion;
+    const nextPuzzleDelay = wantsConfetti ? 1200 : 450;
+    this.setState({ ...finalState, confettiActive: wantsConfetti });
 
     if (wantsConfetti) {
       this._confettiTimer = setTimeout(() => {
-        this.setState({ confettiActive: false });
+        this._confettiTimer = null;
+        if (isCurrent()) this.setState({ confettiActive: false });
       }, 1200);
     }
 
     this._autoNextTimer = setTimeout(() => {
-      this.nextPuzzle();
+      this._autoNextTimer = null;
+      if (isCurrent()) this.nextPuzzle();
     }, nextPuzzleDelay);
-    return;
-  }
+  };
+
+  const landPlayer = () => {
+    if (!isCurrent()) return;
+    this.playSfx(played.captured ? "capture" : "moveSelf");
+    if (!replyPlayed) {
+      finishMove();
+      return;
+    }
+    this.setState({
+      puzzleFen: playerFen,
+      puzzleLastMove: { from: played.from, to: played.to }
+    }, () => {
+      if (!isCurrent()) return;
+      this._openingReplyTimer = setTimeout(() => {
+        this._openingReplyTimer = null;
+        if (!isCurrent()) return;
+        this.animateOpeningMove(replyPlayed, () => {
+          if (!isCurrent()) return;
+          this.playSfx(replyPlayed.captured ? "capture" : "moveOpponent");
+          finishMove();
+        });
+      }, OPENING_REPLY_DELAY_MS);
+    });
+  };
 
   this.setState({
-    puzzleFen: game.fen(),
-    puzzleMoveIndex: nextIndex,
-    puzzleSolved: false,
-    puzzleStatus: status,
+    puzzleMovePending: true,
     puzzleWrongAttempt: null,
+    puzzleHintArmed: false,
     puzzleSelectedSquare: null,
-    puzzleLegalTargets: [],
-    puzzleHintArmed: false
-  });
-  };
-  const board = this._puzzleBoardElement;
-  this.setState({ puzzleHintArmed: false, puzzleSelectedSquare: null, puzzleLegalTargets: [] }, () => {
-    this.animateOpeningMove(played, () => {
-      if (!replyPlayed) { finishMove(); return; }
-      this.setState({ puzzleFen: playerFen }, () => {
-        this.animateOpeningMove(replyPlayed, finishMove, board);
-      });
-    }, board);
+    puzzleLegalTargets: []
+  }, () => {
+    if (!isCurrent()) return;
+    // A dragged piece is already at its destination; click-to-move and replies glide.
+    if (dragged) landPlayer();
+    else this.animateOpeningMove(played, landPlayer);
   });
 };
 
-onPuzzleDrop = ({ sourceSquare, targetSquare, piece }) => {
-  if (this.state.puzzleWrongAttempt) return null;
+onPuzzleDrop = ({ sourceSquare, targetSquare, piece }, dragged = true) => {
+  if (this._openingMoveAnimations || this.state.puzzleMovePending || this.state.puzzleSolved) return null;
   if (!sourceSquare || !targetSquare || !piece) return null;
   if (sourceSquare === targetSquare) {
     this.onPuzzleSquareClick(sourceSquare);
@@ -3318,13 +3387,17 @@ onPuzzleDrop = ({ sourceSquare, targetSquare, piece }) => {
   if ((piece === "wP" && targetSquare.endsWith("8")) || (piece === "bP" && targetSquare.endsWith("1"))) {
     promotion = "q";
   }
-  this.tryPuzzleMove({ from: sourceSquare, to: targetSquare, promotion });
+  this.tryPuzzleMove({ from: sourceSquare, to: targetSquare, promotion }, dragged);
   return null;
 };
 
 onPuzzleSquareClick = (square) => {
-  if (this._openingMoveAnimations || this.state.puzzleWrongAttempt || this.state.puzzleSolved) return;
+  if (this._openingMoveAnimations || this.state.puzzleMovePending || this.state.puzzleSolved) return;
   if (!square) return;
+  if (this.state.puzzleWrongAttempt) {
+    this.clearPuzzleWrongTimer();
+    this.setState({ puzzleWrongAttempt: null });
+  }
   const currentFen = this.state.puzzleFen || "start";
   const selected = this.state.puzzleSelectedSquare;
   const turn = this.state.puzzlePlayerColor || "w";
@@ -3359,7 +3432,7 @@ onPuzzleSquareClick = (square) => {
     sourceSquare: selected,
     targetSquare: square,
     piece: selectedPiece.color + selectedPiece.type.toUpperCase()
-  });
+  }, false);
 };
 
 setPuzzleBoardElement = (element) => {
@@ -3403,7 +3476,9 @@ renderPuzzleMode = () => {
   const preferredBoardWidth = this.state.isMobile
     ? Math.min(this.state.mobileBoardSize || this.state.boardSize, mobilePuzzleBoardMaxWidth || (this.state.mobileBoardSize || this.state.boardSize))
     : this.state.boardSize;
-  const boardWidth = Math.min(preferredBoardWidth, this.state.puzzleBoardMaxSize || preferredBoardWidth);
+  const boardWidth = this.state.isMobile
+    ? Math.min(preferredBoardWidth, this.state.puzzleBoardMaxSize || preferredBoardWidth)
+    : this.getTrainingBoardWidth();
   const currentMode = this.state.gameMode || "learn";
   const modeClass = ` ot-mode-${currentMode}`;
   const hasPack = this.state.puzzlePackSize > 0;
@@ -3411,9 +3486,15 @@ renderPuzzleMode = () => {
   const currentPuzzleNumber = hasPack ? this.state.puzzleIndex + 1 : 0;
   const packProgressPct = hasPack ? Math.max(0, Math.min(100, Math.round((currentPuzzleNumber / this.state.puzzlePackSize) * 100))) : 0;
   const squareStyles = {};
+  if (this.state.puzzleLastMove) {
+    const { from, to } = this.state.puzzleLastMove;
+    squareStyles[from] = { backgroundColor: "rgba(255, 215, 0, 0.45)" };
+    squareStyles[to] = { backgroundColor: "rgba(255, 215, 0, 0.45)" };
+  }
   const selected = this.state.puzzleSelectedSquare;
   if (selected) {
     squareStyles[selected] = {
+      ...(squareStyles[selected] || {}),
       boxShadow: "inset 0 0 0 3px rgba(69, 208, 123, 0.9)"
     };
   }
@@ -3438,8 +3519,19 @@ renderPuzzleMode = () => {
   const orientation = (this.state.puzzlePlayerColor || "w") === "b" ? "black" : "white";
   const puzzleHint = this.state.puzzleHintArmed && !this.state.puzzleSolved && !this.state.puzzleWrongAttempt ? this.state.puzzleSolution[this.state.puzzleMoveIndex] : null;
   const puzzleBoard = (
-    <div className="ot-board ot-puzzle-board-frame" ref={this.setPuzzleBoardElement}>
-      <div className="ot-board-inner ot-opening-board-motion hint-motion-board" data-hint-piece={puzzleHint ? puzzleHint.slice(0, 2) : undefined}>
+    <div className={this.state.isMobile ? "ot-board ot-puzzle-board-frame" : "ot-board"} ref={this.state.isMobile ? this.setPuzzleBoardElement : this.setTrainingBoardElement}>
+      {!this.state.isMobile && (
+        <div className="ot-board-head">
+          <select className="ot-opening-select" value={this.state.openingKey} onChange={this.setOpeningKey} aria-label="Opening">
+            {Object.keys(OPENING_SETS).map((k) => {
+              const s = OPENING_SETS[k];
+              const label = (s && (s.name || s.title || s.label)) || k;
+              return <option key={k} value={k}>{label}</option>;
+            })}
+          </select>
+        </div>
+      )}
+      <div className={"ot-board-inner ot-opening-board-motion hint-motion-board" + (this.state.isMobile ? "" : " ot-board-with-evaluation")} ref={this._openingBoardRef} data-hint-piece={puzzleHint ? puzzleHint.slice(0, 2) : undefined}>
         <HintPieceMotion square={puzzleHint && puzzleHint.slice(0, 2)} />
         <BoardErrorBoundary onReset={this.resetBoardRender}>
           <Chessboard
@@ -3450,7 +3542,7 @@ renderPuzzleMode = () => {
             transitionDuration={0}
             onDrop={this.onPuzzleDrop}
             allowDrag={({ piece }) => {
-              if (this._openingMoveAnimations || this.state.puzzleWrongAttempt || this.state.puzzleSolved) return false;
+              if (this._openingMoveAnimations || this.state.puzzleMovePending || this.state.puzzleSolved) return false;
               const turn = this.state.puzzlePlayerColor || "w";
               return !!piece && piece[0].toLowerCase() === turn;
             }}
@@ -3466,23 +3558,6 @@ renderPuzzleMode = () => {
         {puzzleHint && <HintMoveArrow move={puzzleHint} orientation={orientation} id="opening-puzzle-hint" />}
         {this.renderWrongMoveMarker(this.state.puzzleWrongAttempt?.to, orientation, boardWidth)}
       </div>
-    </div>
-  );
-
-  const desktopModeBar = (
-    <div className="ot-mode-panel-puzzles ot-puzzle-modebar ot-puzzle-modebar-compact">
-      <button className={"ot-puzzle-modebtn" + (currentMode === "learn" ? " active" : "")} onClick={() => this.setGameMode("learn")} type="button">
-        <span className="ot-puzzle-modebtn-label">Learn</span>
-      </button>
-      <button className={"ot-puzzle-modebtn" + (currentMode === "practice" ? " active" : "") + (!this.canTrainOpening() ? " locked" : "")} onClick={() => (this.canTrainOpening() ? this.setGameMode("practice") : this.openMemberGate("practice"))} type="button">
-        <span className="ot-puzzle-modebtn-label">Practice</span>
-      </button>
-      <button className={"ot-puzzle-modebtn" + (currentMode === "drill" ? " active" : "") + (!this.canTrainOpening() ? " locked" : "")} onClick={() => (this.canTrainOpening() ? this.setGameMode("drill") : this.openMemberGate("drill"))} type="button">
-        <span className="ot-puzzle-modebtn-label">Drill</span>
-      </button>
-      <button className={"ot-puzzle-modebtn" + (currentMode === "puzzles" ? " active" : "")} onClick={() => this.setGameMode("puzzles")} type="button">
-        <span className="ot-puzzle-modebtn-label">Puzzles</span>
-      </button>
     </div>
   );
 
@@ -3541,6 +3616,7 @@ renderPuzzleMode = () => {
   if (this.state.isMobile) {
     return (
       <div className={"ot-container ot-mobile ot-puzzle-mobile-root" + modeClass}>
+        <OpeningTrainerConfetti active={this.state.confettiActive} />
         <div className="ot-puzzle-mobile-shell">
           {mobileMenu}
 
@@ -3573,8 +3649,8 @@ renderPuzzleMode = () => {
             </div>
           ) : (
             <div className="ot-puzzle-mobile-statuswrap">
-              <div className="ot-puzzle-empty-title">{this.state.puzzleDataState === "loading" ? "Loading puzzles…" : this.state.puzzleDataState === "error" ? "Could not load puzzles." : "No local pack available."}</div>
-              <div className="ot-puzzle-empty-copy">{this.state.puzzleDataState === "loading" ? "" : this.state.puzzleDataState === "error" ? "Switch modes and try again." : "Generate the pack, then reload this page."}</div>
+              <div className="ot-puzzle-empty-title">{this.state.puzzleDataState === "loading" ? "Loading puzzles…" : this.state.puzzleDataState === "error" ? "Could not load puzzles." : "No puzzles available for this opening."}</div>
+              <div className="ot-puzzle-empty-copy">{this.state.puzzleDataState === "loading" ? "" : this.state.puzzleDataState === "error" ? "Switch modes and try again." : "Choose another opening or try again later."}</div>
               {tags && tags.length ? (
                 <div className="ot-puzzle-tags ot-puzzle-tags-compact ot-puzzle-tags-mobile">
                   {tags.slice(0, 3).map((tag) => <span key={tag} className="ot-puzzle-tag">{tag}</span>)}
@@ -3596,7 +3672,7 @@ renderPuzzleMode = () => {
                   onClick={this.onPuzzleHintOrSolve}
                   title={this.state.puzzleHintArmed ? "Solve" : "Hint"}
                   aria-label={this.state.puzzleHintArmed ? "Solve" : "Hint"}
-                  disabled={!!this.state.puzzleWrongAttempt}
+                  disabled={this.state.puzzleMovePending || this.state.puzzleSolved}
                 >
                   <span aria-hidden="true">{this.state.puzzleHintArmed ? "✓" : "💡"}</span>
                 </button>
@@ -3626,113 +3702,100 @@ renderPuzzleMode = () => {
 
   return (
     <div className={"ot-container" + modeClass}>
+      <OpeningTrainerConfetti active={this.state.confettiActive} />
       <TopNav title="Chess Opening Drills" />
 
-      <div className="ot-top-line ot-puzzle-topline">
+      <div className="ot-top-line">
+        <div className="ot-top-line-row"><div className="ot-top-line-count" /></div>
         <div className="ot-progress-bar ot-progress-bar-top">
           <div className="ot-progress-fill ot-progress-fill-puzzles" style={{ width: packProgressPct + "%" }} />
         </div>
       </div>
 
-      <div className="ot-puzzle-shell ot-puzzle-shell-compact">
-        <div className="ot-puzzle-header ot-puzzle-header-compact">
-          <div className="ot-puzzle-header-main">
-            <div className="ot-puzzle-heading">{openingLabel}</div>
-            <div className="ot-puzzle-heading-meta">
-              {hasPack ? `Puzzle ${currentPuzzleNumber} of ${this.state.puzzlePackSize}` : this.state.puzzleDataState === "loading" ? "Loading puzzles…" : "No pack loaded"}
-            </div>
-          </div>
+      <div className="ot-main ot-puzzle-workspace" style={{ "--ot-preferred-board-width": `${this.state.boardSize}px` }}>
+        {puzzleBoard}
 
-          <div className="ot-puzzle-header-actions">
-            <select className="ot-select ot-puzzle-select" value={this.state.openingKey} onChange={this.setOpeningKey}>
-              {Object.keys(OPENING_SETS).map((k) => {
-                const s = OPENING_SETS[k];
-                const label = (s && (s.name || s.title || s.label)) || k;
-                return <option key={k} value={k}>{label}</option>;
-              })}
-            </select>
-          </div>
-        </div>
-
-        {desktopModeBar}
-
-        <div className="ot-puzzle-grid ot-puzzle-grid-compact">
-          <div className="ot-puzzle-board-card ot-puzzle-board-card-compact">
-            {puzzleBoard}
-          </div>
-
-          <div className="ot-puzzle-side" style={{ "--ot-rendered-board-size": `${boardWidth}px` }}>
-            <div className="ot-puzzle-panel ot-puzzle-panel-compact ot-puzzle-panel-minimal">
-              {hasPack ? (
-                <>
-                  <div className="ot-puzzle-panel-head ot-puzzle-panel-head-minimal">
-                    <div className="ot-puzzle-panel-title"><span role="img" aria-label="puzzles">🧩</span> Puzzles <span className="ot-puzzle-panel-inline-opening">{openingLabel}</span></div>
-                    <div className="ot-puzzle-panel-sub">#{currentPuzzleNumber}</div>
-                  </div>
-
-                  <div className="ot-puzzle-status-wrap ot-puzzle-status-wrap-minimal">
-                    <div className={"ot-puzzle-status" + (this.state.puzzleSolved ? " solved" : "")}>{puzzleStatus}</div>
-                  </div>
-
-                  <div className="ot-puzzle-stat-duo">
-                    <div className="ot-puzzle-stat-card">
-                      <span>Rating</span>
-                      <strong>{this.state.puzzleRating || "-"}</strong>
-                    </div>
-                    <div className="ot-puzzle-stat-card">
-                      <span>Mistakes</span>
-                      <strong>{this.state.puzzleMistakes || 0}</strong>
+        <div className="ot-side" style={{ "--ot-rendered-board-size": `${boardWidth}px` }}>
+          <div className="ot-panel">
+            <div className="ot-panel-body">
+              <div className="ot-coach">
+                <div className="ot-coach-head">
+                  <div className="ot-coach-left">
+                    <div className="ot-coach-title">
+                      <span className="ot-mode-pill" title={openingLabel}><span role="img" aria-label="puzzles">🧩</span> Puzzles</span>
                     </div>
                   </div>
-
-                  <div className="ot-puzzle-panel-grow" />
-
-                  <div className="ot-puzzle-footer-minimal">
-                    <div className="ot-puzzle-footer-minimal-left">
-                      <button
-                        className={"ot-icon-btn ot-compact-icon-btn" + (this.state.puzzleHintArmed ? " ot-hint-btn-on" : "")}
-                        type="button"
-                        onClick={this.onPuzzleHintOrSolve}
-                        title={this.state.puzzleHintArmed ? "Solve" : "Hint"}
-                        aria-label={this.state.puzzleHintArmed ? "Solve" : "Hint"}
-                      disabled={!!this.state.puzzleWrongAttempt}
-                      >
-                        <span aria-hidden="true">{this.state.puzzleHintArmed ? "✓" : "💡"}</span>
-                      </button>
-                      <button
-                        className="ot-icon-btn ot-compact-icon-btn"
-                        type="button"
-                        onClick={this.retryPuzzle}
-                        title="Retry"
-                        aria-label="Retry"
-                      >
-                        <span aria-hidden="true">↻</span>
-                      </button>
+                  {hasPack && (
+                    <div className="ot-card-head-right">
+                      <span className="ot-mini-count" title={`Puzzle ${currentPuzzleNumber} of ${this.state.puzzlePackSize}`}>{currentPuzzleNumber}/{this.state.puzzlePackSize}</span>
+                      <div className="ot-drill-stats">
+                        <div className="ot-drill-stat">
+                          <div className="ot-drill-label">Rating</div>
+                          <div className="ot-drill-value">{this.state.puzzleRating || "-"}</div>
+                        </div>
+                        <div className="ot-drill-stat">
+                          <div className="ot-drill-label">Mistakes</div>
+                          <div className="ot-drill-value">{this.state.puzzleMistakes || 0}</div>
+                        </div>
+                      </div>
                     </div>
-                    <div className="ot-puzzle-footer-minimal-right">
-                      <button className="ot-icon-btn" type="button" onClick={this.prevPuzzle} disabled={currentPuzzleNumber <= 1}>‹</button>
-                      <button className="ot-icon-btn" type="button" onClick={this.nextPuzzle}>›</button>
+                  )}
+                </div>
+                <div className={"ot-bubble" + (hasPack && this.state.puzzleSolved ? " ot-puzzle-bubble-solved" : "")} role="status">
+                  <div className="ot-bubble-row">
+                    {this.renderCoachAvatar("puzzles")}
+                    <div className="ot-coach-copy">
+                      <div className="ot-coach-text">
+                        {hasPack ? puzzleStatus : (
+                          <>
+                            <div className="ot-puzzle-empty-title">{this.state.puzzleDataState === "loading" ? "Loading puzzles…" : this.state.puzzleDataState === "error" ? "Could not load puzzles." : "No puzzles available for this opening."}</div>
+                            <div className="ot-puzzle-empty-copy">{this.state.puzzleDataState === "loading" ? "" : this.state.puzzleDataState === "error" ? "Switch modes and try again." : "Choose another opening or try again later."}</div>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
+                </div>
+                {!hasPack && tags && tags.length ? (
+                  <div className="ot-puzzle-tags ot-puzzle-tags-compact ot-puzzle-tags-minimal">
+                    {tags.slice(0, 4).map((tag) => <span key={tag} className="ot-puzzle-tag">{tag}</span>)}
+                  </div>
+                ) : null}
+              </div>
 
-                  <div className="ot-puzzle-subactions ot-puzzle-subactions-minimal">
-                    <button className="ot-puzzle-linkbtn" type="button" onClick={this.resetPuzzleProgress} disabled={currentPuzzleNumber <= 1}>Reset progress</button>
+              {this.renderModePanel()}
+
+              {hasPack && (
+                <div className="ot-dock">
+                  <div className="ot-dock-left">
+                    <button
+                      className={"ot-icon-btn ot-compact-icon-btn" + (this.state.puzzleHintArmed ? " ot-hint-btn-on" : "")}
+                      type="button"
+                      onClick={this.onPuzzleHintOrSolve}
+                      title={this.state.puzzleHintArmed ? "Solve" : "Hint"}
+                      aria-label={this.state.puzzleHintArmed ? "Solve" : "Hint"}
+                      disabled={this.state.puzzleMovePending || this.state.puzzleSolved}
+                    >
+                      <span aria-hidden="true">{this.state.puzzleHintArmed ? "✓" : "💡"}</span>
+                    </button>
+                    <button
+                      className="ot-icon-btn ot-compact-icon-btn"
+                      type="button"
+                      onClick={this.retryPuzzle}
+                      title="Retry"
+                      aria-label="Retry"
+                    >
+                      <span aria-hidden="true">↻</span>
+                    </button>
                   </div>
-                </>
-              ) : (
-                <>
-                  <div className="ot-puzzle-panel-head ot-puzzle-panel-head-minimal">
-                    <div className="ot-puzzle-panel-title"><span role="img" aria-label="puzzles">🧩</span> Puzzles <span className="ot-puzzle-panel-inline-opening">{openingLabel}</span></div>
+                  <div className="ot-dock-center">
+                    <button className="ot-button ot-button-small ot-button-dock" type="button" onClick={this.resetPuzzleProgress} disabled={currentPuzzleNumber <= 1}>Reset progress</button>
                   </div>
-                  <div className="ot-puzzle-empty-title">{this.state.puzzleDataState === "loading" ? "Loading puzzles…" : this.state.puzzleDataState === "error" ? "Could not load puzzles." : "No local pack available."}</div>
-                  <div className="ot-puzzle-empty-copy">{this.state.puzzleDataState === "loading" ? "" : this.state.puzzleDataState === "error" ? "Switch modes and try again." : "Generate the pack, then reload this page."}</div>
-                  {tags && tags.length ? (
-                    <div className="ot-puzzle-tags ot-puzzle-tags-compact ot-puzzle-tags-minimal">
-                      {tags.slice(0, 4).map((tag) => <span key={tag} className="ot-puzzle-tag">{tag}</span>)}
-                    </div>
-                  ) : null}
-                  <div className="ot-puzzle-footnote ot-puzzle-footnote-compact">Run <code>python3 src/scripts/build_opening_puzzle_packs.py path/to/lichess_db_puzzle.csv.zst</code>.</div>
-                </>
+                  <div className="ot-dock-right">
+                    <button className="ot-icon-btn ot-compact-icon-btn" type="button" onClick={this.prevPuzzle} disabled={currentPuzzleNumber <= 1} title="Previous puzzle" aria-label="Previous puzzle">‹</button>
+                    <button className="ot-icon-btn ot-compact-icon-btn" type="button" onClick={this.nextPuzzle} title="Next puzzle" aria-label="Next puzzle">›</button>
+                  </div>
+                </div>
               )}
             </div>
           </div>
@@ -4472,7 +4535,7 @@ renderCoachArea = (line, doneYourMoves, totalYourMoves, expectedSan) => {
 
   renderModePanel = () => {
     const mode = this.state.gameMode || "learn";
-    const show = !this.state.userHasPlayedThisLine || this.state.completed;
+    const show = mode === "puzzles" || !this.state.userHasPlayedThisLine || this.state.completed;
     if (!show) return null;
 
     const lines = this.getLines();

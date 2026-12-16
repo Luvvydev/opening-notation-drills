@@ -2473,6 +2473,7 @@ function GameReview({ active = true }) {
   const reviewVisited = useRef(false);
   const [source, setSource] = useState(DEFAULT_SOURCE);
   const [pgnText, setPgnText] = useState('');
+  const [pgnImportError, setPgnImportError] = useState('');
   const [gameData, setGameData] = useState(null);
   const reviewTrackedRef = useRef(false);
   const puzzleTrackedRef = useRef(false);
@@ -3491,6 +3492,7 @@ function GameReview({ active = true }) {
     puzzleTrackedRef.current = false;
     trackEvent('game_import_complete', { source: 'game_review' }, null, { persist: false });
     setPgnText(nextPgn);
+    setPgnImportError('');
     setTrainingSource('single');
     setPuzzleIndex(0);
     setPuzzleFen('start');
@@ -3563,9 +3565,10 @@ function GameReview({ active = true }) {
   const handleLoadPgn = useCallback(async () => {
     const parsed = parsePgn(pgnText, orientation);
     if (!parsed.ok) {
-      setEngineError(parsed.error || 'Could not parse that PGN.');
+      setPgnImportError(parsed.error || 'Could not parse that PGN.');
       return;
     }
+    setPgnImportError('');
     if (!await authorizeReview(parsed)) return;
     resetReviewStateFromParsed(parsed, pgnText, orientation);
     queueAutoReview();
@@ -3591,9 +3594,11 @@ function GameReview({ active = true }) {
       const text = String(reader.result || '');
       const parsed = parsePgn(text, orientation);
       if (!parsed.ok) {
-        setEngineError(parsed.error || 'Could not parse that file.');
+        setPgnImportError(parsed.error || 'Could not parse that file.');
+        setSource('pgn');
         return;
       }
+      setPgnImportError('');
       if (!await authorizeReview(parsed)) return;
       resetReviewStateFromParsed(parsed, text, orientation);
       setStatusMessage(`${file.name} loaded.`);
@@ -5274,7 +5279,7 @@ function GameReview({ active = true }) {
                           key={tab.key}
                           type="button"
                           className={source === tab.key ? 'gr-source-tab is-active' : 'gr-source-tab'}
-                          onClick={() => setSource(tab.key)}
+                          onClick={() => { setSource(tab.key); setPgnImportError(''); }}
                           disabled={Boolean(openingRemoteGameId)}
                           aria-label={tab.key === 'pgn' ? 'Paste or upload PGN' : `Load recent ${tab.label} games`}
                         >
@@ -5297,7 +5302,9 @@ function GameReview({ active = true }) {
                         <textarea
                           className="gr-pgn-input"
                           value={pgnText}
-                          onChange={(event) => setPgnText(event.target.value)}
+                          onChange={(event) => { setPgnText(event.target.value); setPgnImportError(''); }}
+                          aria-invalid={Boolean(pgnImportError)}
+                          aria-describedby={pgnImportError ? 'gr-pgn-import-error' : undefined}
                           spellCheck={false}
                           placeholder="Paste a PGN here"
                         />
@@ -5311,6 +5318,7 @@ function GameReview({ active = true }) {
                             <span>Upload</span>
                           </button>
                         </div>
+                        {pgnImportError && <div id="gr-pgn-import-error" className="gr-error" role="alert">{pgnImportError}</div>}
                       </div>
                     ) : (
                       <div className="gr-remote-panel">
