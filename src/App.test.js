@@ -8,7 +8,7 @@ jest.mock("./auth/AuthProvider", () => ({
 }));
 jest.mock("./utils/cloudSync", () => ({ installCloudSync: () => () => {} }));
 jest.mock("./utils/trackEvent", () => ({
-  trackFirstVisit: jest.fn(), trackDay2Return: jest.fn(), trackMembershipMilestones: jest.fn()
+  trackDiscoveryEntry: jest.fn(), trackFirstVisit: jest.fn(), trackDay2Return: jest.fn(), trackMembershipMilestones: jest.fn()
 }));
 jest.mock("./components/Practice", () => () => null);
 jest.mock("./components/StreakModal", () => () => null);

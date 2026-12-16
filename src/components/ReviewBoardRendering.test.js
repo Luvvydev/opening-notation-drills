@@ -34,10 +34,16 @@ beforeEach(() => {
   jest.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   jest.spyOn(window.HTMLMediaElement.prototype, 'play').mockResolvedValue();
 });
-afterEach(() => jest.restoreAllMocks());
+const originalViewport = { width: window.innerWidth, height: window.innerHeight };
+afterEach(() => {
+  jest.restoreAllMocks();
+  window.innerWidth = originalViewport.width;
+  window.innerHeight = originalViewport.height;
+});
 
 test('lazy review renders actual pieces on first visit and retains its board when analysis completes and the route is revisited', async () => {
   window.innerWidth = 1280;
+  window.innerHeight = 900;
   let frameWidth = 480;
   jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => frameWidth);
   const view = render(<MemoryRouter initialEntries={['/my-games']}><Link to="/">Home test</Link><Link to="/my-games">Review test</Link><ReviewWorkspace /></MemoryRouter>);
@@ -47,7 +53,7 @@ test('lazy review renders actual pieces on first visit and retains its board whe
   const square = name => stage().querySelector('[data-squareid="' + name + '"]');
   const pawnAt = name => square(name).querySelector('[data-testid="wP-' + name + '"]');
   expect(pawnAt('e2')).toBeTruthy();
-  await wait(() => expect(stage().querySelector('.gr-board-stack').style.width).toBe('480px'));
+  await wait(() => expect(stage().querySelector('.gr-board-stack').style.width).toBe('450px'));
   const board = square('e2');
   fireEvent.click(view.getByLabelText('Paste or upload PGN'));
   fireEvent.change(view.getByPlaceholderText('Paste a PGN here'), { target: { value: '1. e4 e5 2. Nf3 Nc6 *' } });
@@ -201,6 +207,7 @@ test.each(['paid', 'already saved', 'failure', 'free'])('completed %s review res
     expect(reviewDock.nextElementSibling).toBe(reviewSummary);
     expect(view.queryByText(/Saved to Daily Training|positions added to Daily Training|Could not save this review/i)).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Practice missed moves from this game' }));
+    fireEvent.click(view.getByRole('button', { name: 'Auto next: On' }));
     const progress = view.getByRole('group', { name: 'Puzzle progress' });
     expect(progress.textContent).toBe('');
     const feedback = progress.nextElementSibling;
@@ -223,7 +230,7 @@ test.each(['paid', 'already saved', 'failure', 'free'])('completed %s review res
     expect(feedback.nextElementSibling.textContent).toMatch(/Why is this better/);
     fireEvent.click(view.getByRole('button', { name: 'Options' }));
     expect(view.getByText('Position details').closest('details').open).toBe(false);
-    expect(view.getByText('Build Mistake Pack').closest('details').open).toBe(false);
+    expect(view.queryByText('Build Mistake Pack')).toBeNull(); // A PGN has no recent games to combine.
     expect(view.queryByText(/Saved to Daily Training|positions added to Daily Training/i)).toBeNull();
     fireEvent.click(view.getByText('Leave review'));
     fireEvent.click(view.getByText('Return to review'));

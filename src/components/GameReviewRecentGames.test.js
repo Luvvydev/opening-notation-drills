@@ -174,7 +174,9 @@ test.each([
   fireEvent.click(row);
   const searchedAvatar = await waitForElement(() => view.getByTitle('Searched account'));
   expect(searchedAvatar.querySelector('.gr-score-avatar.is-searched')).toBeTruthy();
-  expect(searchedAvatar.closest('.gr-score-player').querySelector('.gr-score-name').textContent).toBe('Sample-Player');
+  const searchedPlayer = searchedAvatar.closest('.gr-overview-player');
+  expect(searchedPlayer.classList.contains('gr-overview-' + searchedSide)).toBe(true);
+  expect(searchedPlayer.querySelector('.gr-score-name').textContent).toBe('Sample-Player');
 
   const winnerBadge = view.container.querySelector('.gr-score-winner');
   if (winner) {

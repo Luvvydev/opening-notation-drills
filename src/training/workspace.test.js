@@ -93,3 +93,11 @@ test("mastery uses known latest attempts and excludes legacy hint-unknown record
   ], 10)).toEqual({ total: 5, practiced: 4, mastered: 1, due: 3, independent: 1, sample: 3 });
   expect(summarizeMastery([], 10)).toEqual({ total: 0, practiced: 0, mastered: 0, due: 0, independent: 0, sample: 0 });
 });
+
+test("personalization still prioritizes failed or assisted positions without recurring themes", () => {
+  const base = [1, 2, 3, 4, 5].map(id => ({ id: String(id), theme: "Other mistakes" }));
+  const candidates = [...base, { id: "6", theme: "Hanging pieces", lastCorrect: false },
+    { id: "7", theme: "Missing knight forks", lastAssisted: true }];
+  expect(personalizeDueQueue(base, candidates, []).map(item => item.id)).toEqual(["1", "2", "6", "7", "3"]);
+  expect(personalizeDueQueue(base.slice(0, 2), [...base, base[0]], []).map(item => item.id)).toEqual(["1", "2", "3", "4", "5"]);
+});

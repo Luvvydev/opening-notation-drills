@@ -5481,7 +5481,7 @@ function GameReview({ active = true }) {
                       </section>
 
                       <div className="gr-puzzle-action-row">
-                        <button type="button" className="gr-button gr-button-secondary gr-puzzle-action-btn" onClick={togglePuzzleHint} disabled={!puzzleHintAvailable} aria-pressed={puzzleHintOpen} title="Hint (Space)">
+                        <button type="button" className="gr-button gr-button-secondary gr-puzzle-action-btn" onClick={togglePuzzleHint} disabled={!puzzleHintAvailable} aria-pressed={puzzleHintOpen} aria-label={puzzleHintOpen ? 'Hide hint' : 'Hint'} title="Hint (Space)">
                           <FontAwesomeIcon icon={faSearch} />
                           <span>{puzzleHintOpen ? 'Hide hint' : 'Hint'}</span>
                         </button>

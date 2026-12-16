@@ -26,6 +26,8 @@ test("a live pattern session applies the setup and opponent moves, saves clean a
   expect(view.getByText("Black to move")).toBeTruthy();
   expect(mockBoard.position.split(" ")[1]).toBe("b");
   expect(mockBoard.orientation).toBe("black");
+  expect(view.getByRole("button", { name: "Skip puzzle" })).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Auto next: On" }));
   fireEvent.click(view.getByRole("button", { name: "Flip board" }));
   expect(mockBoard.orientation).toBe("white");
   act(() => mockBoard.onDrop({ sourceSquare: "e7", targetSquare: "e5" }));
@@ -39,6 +41,7 @@ test("a live pattern session applies the setup and opponent moves, saves clean a
   expect(HTMLMediaElement.prototype.play.mock.instances.map((audio) => audio.getAttribute("src"))).toEqual([
     "/sounds/move-self.mp3", "/sounds/move-opponent.mp3", "/sounds/move-self.mp3"
   ]);
+  expect(view.getByRole("button", { name: "Next puzzle (arrow)" })).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Next puzzle" }));
   expect(view.getByText("1 of 1 solved on the first try without a hint")).toBeTruthy();
   expect(JSON.parse(window.localStorage.getItem("chessdrills.pattern.player")).days).toBe(1);

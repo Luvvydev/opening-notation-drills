@@ -249,7 +249,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
         </div>
         <div className="pattern-utility">
           <button type="button" className="training-action-secondary" onClick={previous} disabled={!previous || status === "reply"} aria-label="Previous puzzle">‹</button>
-          <button type="button" className="training-action-secondary" onClick={advance} disabled={status === "reply"} aria-label="Next puzzle">›</button>
+          <button type="button" className="training-action-secondary" onClick={advance} disabled={status === "reply"} aria-label={status === "playing" ? "Skip puzzle" : "Next puzzle (arrow)"}>›</button>
           <button type="button" className="training-action-secondary" aria-pressed={autoNext} onClick={toggleAutoNext}>Auto next: {autoNext ? "On" : "Off"}</button>
           <button type="button" className="training-action-secondary" aria-pressed={showEval} onClick={toggleEval}>Stockfish bar</button>
           <button className="training-action-secondary" aria-pressed={flipped} onClick={() => setFlipped(!flipped)}>Flip board</button>

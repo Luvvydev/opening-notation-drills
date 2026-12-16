@@ -38,7 +38,8 @@ export function personalizeDueQueue(base, candidates, priorities) {
     + difficulty(item) - Math.min(2, (Number(item.cleanStreak) || 0) * 0.5);
   const matches = candidates.filter(item => rank.has(key(item)) || difficulty(item))
     .sort((a,b) => score(b) - score(a) || (Number(a.dueAtMs) || 0) - (Number(b.dueAtMs) || 0));
-  for (const diversify of [true, false]) {
+  // Keep the original scheduled order when there is no personalization signal.
+  for (const diversify of matches.length ? [true, false] : [false]) {
     for (const item of [...matches, ...base, ...candidates]) {
       if (selected.size >= 5) break;
       if (selected.has(item.id)) continue;
