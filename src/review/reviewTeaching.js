@@ -1,8 +1,9 @@
 import * as ChessModule from 'chess.js';
 import { getPositionWinPercentage } from './positionEvaluation';
+import { getDisplayClassification } from './trickyClassification';
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
-export const reviewColors = { book: '#b89b77', brilliant: '#22bba5', critical: '#79a9d6', best: '#81b64c', excellent: '#91b96b', good: '#91a96d', forced: '#a0a6ad', inaccuracy: '#e8c04c', mistake: '#ef9949', miss: '#ef6969', blunder: '#ed5555' };
+export const reviewColors = { book: '#b89b77', brilliant: '#22bba5', critical: '#79a9d6', tricky: '#a77ce5', best: '#81b64c', excellent: '#91b96b', good: '#91a96d', forced: '#a0a6ad', inaccuracy: '#e8c04c', mistake: '#ef9949', miss: '#ef6969', blunder: '#ed5555' };
 const errors = ['inaccuracy', 'mistake', 'miss', 'blunder'];
 const names = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
@@ -15,6 +16,9 @@ export function getReviewTeaching(move) {
   if (!move?.afterFen || !move.beforeFen || !move.classification) return null;
   try {
     const game = new Chess(move.afterFen);
+    // The Tricky coach uses a verified conditional continuation, not a generic
+    // error explanation or arrows for a future (not yet legal) tactic.
+    if (getDisplayClassification(move) === 'tricky') return null;
     const after = move.evaluationAfter;
     const reply = legalMove(game, after?.bestMove || after?.lines?.[0]?.firstMove, after?.lines?.[0]?.pv?.[0]);
     if (errors.includes(move.classification) && reply && (reply.captured || /[+#]$/.test(reply.san))) {

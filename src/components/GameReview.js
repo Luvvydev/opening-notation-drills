@@ -46,6 +46,7 @@ import { createReviewWorkerHandle, disposeReviewWorkerHandle, releaseIdleReviewP
 import { trackEvent, getExperimentVariant } from '../utils/trackEvent';
 import { buildSavedReview, buildWeaknessScanReview, TRAINING_POSITIONS_ADDED, trainingRequest } from '../training/workspace';
 import { isCriticalMove as classifyCriticalMove, getSacrificeCandidate as detectSacrificeCandidate } from '../review/tacticalClassification';
+import { annotateTrickyMoves, getDisplayClassification, trickyMotifLabels } from '../review/trickyClassification';
 
 // chess.js 0.11 exports a constructor in the browser and { Chess } in Node.
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
@@ -218,6 +219,7 @@ const CLASSIFICATION_META = {
   best: { label: 'Best', className: 'best' },
   brilliant: { label: 'Brilliant', className: 'brilliant' },
   critical: { label: 'Great', className: 'critical' },
+  tricky: { label: 'Tricky', className: 'tricky' },
   excellent: { label: 'Excellent', className: 'excellent' },
   good: { label: 'Good', className: 'good' },
   inaccuracy: { label: 'Inaccuracy', className: 'inaccuracy' },
@@ -604,7 +606,20 @@ async function classifyEvaluatedGame(moves, evaluatedPositions, options) {
     evaluationBefore: evaluatedPositions[index],
     evaluationAfter: evaluatedPositions[index + 1],
   }));
-  return classifyMissedOpportunities(classified, evaluatedPositions);
+  const baseMoves = classifyMissedOpportunities(classified, evaluatedPositions);
+  // Only full Game Review needs this optional presentation annotation.
+  // Never run human prediction on the Mistake Pack or alter base grades.
+  if (!options.trickyGame) return baseMoves;
+  try {
+    if (options.onTrickyProgress) options.onTrickyProgress(0, 0);
+    return await annotateTrickyMoves(options.trickyGame, baseMoves, {
+      depth, requestId, isCurrent,
+      evaluateFen: verificationEvaluators?.[0] || evaluateFen,
+      onProgress: options.onTrickyProgress,
+    });
+  } catch (_) {
+    return baseMoves;
+  }
 }
 
 function getMatchSummary(sanMoves) {
@@ -1072,6 +1087,7 @@ function createEmptyClassificationBucket() {
     forced: 0,
     brilliant: 0,
     critical: 0,
+    tricky: 0,
     miss: 0,
   };
 }
@@ -1086,7 +1102,7 @@ function getMoveClassificationCounts(moves) {
     if (!move || !move.color) return;
 
     const side = move.color === 'w' ? 'white' : 'black';
-    const key = move.classification;
+    const key = getDisplayClassification(move);
 
     if (!key || counts[side][key] === undefined) return;
     counts[side][key] += 1;
@@ -1513,7 +1529,14 @@ function getMoveInsight(move, classification, match) {
   const bestSan = getBestMoveSan(move.beforeFen, move.bestMove);
   const san = move.san || 'This move';
 
-  switch (move.classification) {
+  switch (getDisplayClassification(move)) {
+    case 'tricky':
+      return {
+        title: `${san} is tricky`,
+        body: `Threat: ${trickyMotifLabels[move.tricky.kind] || 'a tactic'}. If ${move.tricky.reply}, ${move.tricky.punishment}. Best defense: ${move.tricky.defense}.`,
+        tone: 'tricky',
+        bestSan,
+      };
     case 'book':
       return {
         title: `${san} is a book move`,
@@ -1769,7 +1792,13 @@ function BoardOverlay({ move, orientation, classification, boardSize, hideTeachi
   const bestPath = showBestArrow && isKnightArrow(bestArrow)
     ? getKnightArrowPath(bestFrom, bestTo)
     : getArrowPath(bestFrom, bestTo);
-  const badgeText = move.classification === 'miss' ? '×' : move.classification === 'good' ? '✓' : move.classification === 'book'
+  const displayClassification = getDisplayClassification(move);
+  const isTricky = displayClassification === 'tricky';
+  const badgeLeft = isTricky ? clamp(playedBadge.x, 14, boardSize - 14) : playedBadge.left;
+  const badgeTop = isTricky ? clamp(playedBadge.y, 14, boardSize - 14) : playedBadge.top;
+  const calloutInset = clamp(cellSize * 0.53, 32, 50);
+  const calloutLeft = isTricky ? clamp(playedTo.x, calloutInset, boardSize - calloutInset) : playedTo.x;
+  const badgeText = displayClassification === 'tricky' ? '!?' : move.classification === 'miss' ? '×' : move.classification === 'good' ? '✓' : move.classification === 'book'
     ? '📘'
     : move.classification === 'brilliant'
       ? '!!'
@@ -1820,13 +1849,13 @@ function BoardOverlay({ move, orientation, classification, boardSize, hideTeachi
         </svg>
       ) : null}
       {classification ? (
-        <div key={`${move.ply}-${move.classification}`} className={`gr-board-corner-badge gr-board-corner-badge-${className}`} style={{ left: playedBadge.left, top: playedBadge.top }}>
+        <div key={`${move.ply}-${displayClassification}`} className={`gr-board-corner-badge gr-board-corner-badge-${className}`} style={{ left: badgeLeft, top: badgeTop }}>
           {badgeText}
         </div>
       ) : null}
-      {['brilliant', 'critical'].includes(move.classification) ? (
-        <div key={`callout-${move.ply}-${move.classification}`} className={`gr-board-move-callout gr-board-move-callout-${className}`} style={{ left: playedTo.x, top: Math.max(cellSize * 0.48, playedTo.y - cellSize * 0.72) }}>
-          {move.classification === 'brilliant' ? 'Brilliant!' : 'Great Move!'}
+      {['brilliant', 'critical', 'tricky'].includes(displayClassification) ? (
+        <div key={`callout-${move.ply}-${displayClassification}`} className={`gr-board-move-callout gr-board-move-callout-${className}`} style={{ left: calloutLeft, top: Math.max(cellSize * 0.48, playedTo.y - cellSize * 0.72) }}>
+          {displayClassification === 'tricky' ? 'Tricky!' : move.classification === 'brilliant' ? 'Brilliant!' : 'Great Move!'}
         </div>
       ) : null}
     </div>
@@ -1978,7 +2007,7 @@ function OverviewEvaluationGraph({ positions, moves }) {
       <polygon points={`0,76 ${path} 320,76`} fill="#d5d9de" />
       <line x1="0" x2="320" y1="38" y2="38" stroke="#858b94" />
       <polyline points={path} fill="none" stroke="#fff" strokeWidth="1.3" />
-      {moves.map((m,i) => ['blunder','mistake','miss','brilliant','critical'].includes(m.classification) && points[i+1] ? <circle key={i} cx={points[i+1][0]} cy={points[i+1][1]} r="2.5" fill={reviewColors[m.classification] || '#e5b64e'} /> : null)}
+      {moves.map((m,i) => ['blunder','mistake','miss','brilliant','critical','tricky'].includes(getDisplayClassification(m)) && points[i+1] ? <circle key={i} cx={points[i+1][0]} cy={points[i+1][1]} r="2.5" fill={reviewColors[getDisplayClassification(m)] || '#e5b64e'} /> : null)}
     </svg>
   </div>;
 }
@@ -2060,7 +2089,7 @@ function useReviewBoardState({
 }) {
   const currentPosition = gameData && gameData.positions ? gameData.positions[currentPly] : null;
   const currentMove = gameData && gameData.moves && currentPly > 0 ? gameData.moves[currentPly - 1] : null;
-  const currentClassification = currentMove && currentMove.classification ? CLASSIFICATION_META[currentMove.classification] : null;
+  const currentClassification = currentMove && currentMove.classification ? CLASSIFICATION_META[getDisplayClassification(currentMove)] : null;
   const playerSummary = useMemo(() => {
     const headers = gameData && gameData.headers ? gameData.headers : null;
     const white = getHeaderPlayer(headers, 'white');
@@ -2074,7 +2103,7 @@ function useReviewBoardState({
   const currentInsight = useMemo(() => getMoveInsight(currentMove, currentClassification, gameData && gameData.match), [currentMove, currentClassification, gameData]);
   const boardSquareStyles = useMemo(() => {
     if (!currentMove) return {};
-    const color = reviewColors[currentMove.classification] || '#d4b35e';
+    const color = reviewColors[getDisplayClassification(currentMove)] || '#d4b35e';
     const styles = {
       [currentMove.from]: { backgroundColor: `${color}55` },
       [currentMove.to]: { backgroundColor: `${color}88` },
@@ -3410,8 +3439,14 @@ function GameReview({ active = true }) {
       const classification = classifyEvaluatedGame(gameData.moves, evaluatedPositions, {
         depth, multiPv, evaluateFen, requestId,
         isCurrent, verificationEvaluators,
+        trickyGame: gameData,
         onVerificationProgress: (completed, total) => {
-          updateProgress(Math.min(98, 85 + Math.round(13 * completed / total)));
+          updateProgress(Math.min(94, 85 + Math.round(9 * completed / total)));
+        },
+        onTrickyProgress: (completed, total) => {
+          if (!isCurrent()) return;
+          if (!total) setStatusMessage('Checking tactical traps…');
+          updateProgress(94 + (total ? Math.round(5 * completed / total) : 0), true);
         },
       });
       if (verificationEvaluators) pool.runPromise = classification;
@@ -5623,6 +5658,7 @@ function GameReview({ active = true }) {
                       {[
                         { key: 'brilliant', label: 'Brilliant', symbol: '!!' },
                         { key: 'critical', label: 'Great', symbol: '!' },
+                        { key: 'tricky', label: 'Tricky', symbol: '!?' },
                         { key: 'book', label: 'Book', symbol: '▣' },
                         { key: 'best', label: 'Best', symbol: '★' },
                         { key: 'excellent', label: 'Excellent', symbol: '👍' },
@@ -5635,7 +5671,7 @@ function GameReview({ active = true }) {
                         const whiteCount = classificationCounts.white[row.key];
                         const blackCount = classificationCounts.black[row.key];
                         const jumpTo = (color) => {
-                          const target = gameData && gameData.moves && gameData.moves.find((move) => move.classification === row.key && move.color === color);
+                          const target = gameData && gameData.moves && gameData.moves.find((move) => getDisplayClassification(move) === row.key && move.color === color);
                           if (target) { setCurrentPly(target.ply); setSidebarMode('moves'); }
                         };
                         return (
@@ -5819,13 +5855,14 @@ function GameReview({ active = true }) {
                                 return <div key={`${rowIndex}-empty`} className="gr-move-cell is-empty" />;
                               }
 
-                              const meta = move.classification ? CLASSIFICATION_META[move.classification] : null;
+                              const displayClassification = getDisplayClassification(move);
+                              const meta = displayClassification ? CLASSIFICATION_META[displayClassification] : null;
                               const isActive = currentPly === move.ply && !isReviewVariation;
                               const badge = {
-                                brilliant: '!!', critical: '!', book: '▣', best: '★',
+                                brilliant: '!!', critical: '!', tricky: '!?', book: '▣', best: '★',
                                 excellent: '👍', good: '✓', forced: '→',
                                 inaccuracy: '?!', mistake: '?', miss: '×', blunder: '??',
-                              }[move.classification] || '·';
+                              }[displayClassification] || '·';
 
                               return (
                                 <button
@@ -5838,7 +5875,7 @@ function GameReview({ active = true }) {
                                   onClick={() => { exitReviewVariation(); setCurrentPly(move.ply); }}
                                 >
                                   <span className="gr-move-san">{move.san}</span>
-                                  {meta && ['brilliant', 'critical', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(move.classification) ? <span className={`gr-move-badge gr-move-badge-${meta.className}`}>{badge}</span> : null}
+                                  {meta && ['brilliant', 'critical', 'tricky', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(displayClassification) ? <span className={`gr-move-badge gr-move-badge-${meta.className}`}>{badge}</span> : null}
                                 </button>
                               );
                             })}

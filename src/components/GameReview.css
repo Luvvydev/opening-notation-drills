@@ -5288,3 +5288,10 @@
 .gr-page-refresh .gr-sidebar-view-overview .gr-overview-player .gr-score-avatar-frame {
   align-self: start;
 }
+
+/* Tricky uses the existing review badge, move list, coach and summary layout. */
+.gr-board-corner-badge-tricky { background: #a77ce5; color: #20132e; }
+.gr-board-move-callout-tricky { background: #8052ba; color: #fff; }
+.gr-move-badge-tricky, .gr-count-icon-tricky { color: #c4a4f5; background: rgba(167,124,229,.18); }
+.gr-insight-bubble-tricky { border-color: rgba(167,124,229,.48); background: rgba(167,124,229,.08); }
+.gr-overview-count-tricky { --gr-class-color: #a77ce5; }

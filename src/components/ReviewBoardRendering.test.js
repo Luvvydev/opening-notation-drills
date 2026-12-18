@@ -296,3 +296,72 @@ test('the scripted queen reply is skipped when the actual board allows a bishop 
   game.put({ type: 'b', color: 'w' }, 'a5');
   expect(getAggressiveRepertoireReply('queen', 'london', history, game.fen())).toBeNull();
 });
+
+test('verified Tricky move appears in the overview, board destination badge, move list and coach', async () => {
+  const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
+  const game = new Chess();
+  const pgn = '1. a3 a6 2. e4 e5 3. Bc4 Nc6 4. Qh5 Nf6 5. Qxf7# 1-0';
+  ['a3', 'a6', 'e4', 'e5', 'Bc4', 'Nc6'].forEach(san => game.move(san));
+  const before = game.fen();
+  game.move('Qh5');
+  const after = game.fen();
+  const uci = move => move.from + move.to + (move.promotion || '');
+  window.Worker = class extends TestStockfish {
+    constructor(path) {
+      super();
+      this.path = path;
+    }
+    postMessage(command) {
+      if (this.path.includes('human-model')) {
+        const board = new Chess(command.fen);
+        const moves = board.moves({ verbose: true }).map(uci);
+        const weighted = command.fen === before ? { d1h5: .08, g1f3: .45 } : { g7g6: .19, g8f6: .52 };
+        const others = moves.filter(move => weighted[move] === undefined);
+        const rest = 1 - Object.values(weighted).reduce((a, b) => a + b, 0);
+        setTimeout(() => this.onmessage({ data: {
+          id: command.id, moves: moves.map(move => [move, weighted[move] === undefined ? rest / others.length : weighted[move]]),
+        } }), 1);
+        return;
+      }
+      if (command.startsWith('position fen ')) this.fen = command.slice('position fen '.length);
+      if (!command.startsWith('go ')) {
+        super.postMessage(command);
+        return;
+      }
+      const board = new Chess(this.fen);
+      const depth = Number(/depth (\d+)/.exec(command)[1]);
+      let first = uci(board.moves({ verbose: true })[0]);
+      let score = 'cp 0';
+      let pv = first;
+      if (this.fen === before) {
+        first = 'g1f3'; pv = first; score = 'cp 55';
+      } else if (this.fen === after) {
+        first = 'g7g6'; pv = first; score = 'cp -10';
+        if (command.includes('searchmoves g8f6')) {
+          first = 'g8f6'; pv = 'g8f6 h5f7'; score = 'mate -1';
+        }
+      }
+      setTimeout(() => {
+        this.onmessage({ data: `info depth ${depth} multipv 1 score ${score} pv ${pv}` });
+        this.onmessage({ data: `bestmove ${first}` });
+      }, 1);
+    }
+  };
+  const view = render(<MemoryRouter initialEntries={['/my-games']}><ReviewWorkspace /></MemoryRouter>);
+  try {
+    fireEvent.click(await view.findByLabelText('Paste or upload PGN'));
+    fireEvent.change(view.getByPlaceholderText('Paste a PGN here'), { target: { value: pgn } });
+    fireEvent.click(view.getByText('Load PGN'));
+    await view.findByText(/^Review game$/i);
+    const overview = view.getByRole('button', { name: 'White: 1 Tricky moves. Jump to first.' });
+    expect(overview.disabled).toBe(false);
+    fireEvent.click(overview);
+    await view.findByText('Qh5 is tricky');
+    const badge = view.container.querySelector('.gr-board-corner-badge-tricky');
+    expect(badge.textContent).toBe('!?');
+    expect(view.container.querySelector('.gr-board-move-callout-tricky').textContent).toBe('Tricky!');
+    expect(view.getByLabelText('Move 7: Qh5, Tricky').querySelector('.gr-move-badge-tricky').textContent).toBe('!?');
+    expect(view.getByText(/If Nf6, Qxf7#/)).toBeTruthy();
+    expect(view.container.querySelector('[data-squareid="h5"] [data-testid="wQ-h5"]')).toBeTruthy();
+  } finally { view.unmount(); }
+});
