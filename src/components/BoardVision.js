@@ -1,3 +1,5 @@
+import { readDailyVision, recordDailyVisionPosition, VISION_DAILY_TARGET } from "../training/dailyObjectives";
+import { ymdLocal } from "../utils/streak";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Chessboard from "chessboardjsx";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
@@ -91,9 +93,10 @@ function VisionBoard({ entry, correct, wrong, revealed, onSelect, locked, settin
   </div>;
 }
 
-export default function BoardVision({ uid, recommendedMode }) {
+export default function BoardVision({ uid, recommendedMode, daily = false, dailyTraining }) {
   const [mode, setMode] = useState(recommendedMode || "hanging");
   const [timed, setTimed] = useState(false);
+  const [shortPractice, setShortPractice] = useState(() => Boolean(uid && readDailyVision(uid, ymdLocal(), dailyTraining?.[ymdLocal()]).count < VISION_DAILY_TARGET));
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
   const [progress, setProgress] = useState(() => readVisionProgress(uid));
   const [session, setSession] = useState(null);
@@ -114,6 +117,7 @@ export default function BoardVision({ uid, recommendedMode }) {
   const summaryHeading = useRef(null);
   const progressKey = mode + (timed ? ".rush" : ".practice");
   const previous = progress[progressKey] || {};
+  const dailyProgress = readDailyVision(uid, ymdLocal(), dailyTraining?.[ymdLocal()]);
 
   useEffect(() => {
     mounted.current = true;
@@ -140,7 +144,10 @@ export default function BoardVision({ uid, recommendedMode }) {
     try {
       const pack = (await import("../data/patternPuzzles")).default;
       if (!mounted.current) return;
-      const queue = createVisionQueue(pack, mode, timed ? RUSH_LENGTH : PRACTICE_LENGTH, Math.random, previous.recent);
+      const today = readDailyVision(uid, ymdLocal(), dailyTraining?.[ymdLocal()]);
+      const length = daily ? VISION_DAILY_TARGET - today.count || VISION_DAILY_TARGET : timed ? RUSH_LENGTH : shortPractice ? VISION_DAILY_TARGET : PRACTICE_LENGTH;
+      const recent = (daily || shortPractice) && today.count < VISION_DAILY_TARGET ? Object.keys(today.positions) : previous.recent;
+      const queue = createVisionQueue(pack, mode, length, Math.random, recent);
       if (!queue.length) throw new Error("No eligible positions");
       const startedAt = Date.now();
       const next = { queue, mode, timed, startedAt, deadline: timed ? startedAt + RUSH_SECONDS * 1000 : 0 };
@@ -166,8 +173,9 @@ export default function BoardVision({ uid, recommendedMode }) {
     const expired = current.timed && now >= current.deadline;
     const elapsed = Math.max(0, Math.round((Math.min(now, current.deadline || now) - current.startedAt) / 1000));
     const result = saveVisionProgress(uid, current.mode, current.timed, current.score, current.recent.slice().reverse(), undefined, !current.timed || expired || reason !== "Session finished");
+    const objectiveEarned = Boolean(current.objectiveEarned);
     setProgress(readVisionProgress(uid));
-    setSummary({ ...current.score, ...result, timed: current.timed, elapsed, reason: expired ? "Time is up" : reason });
+    setSummary({ ...current.score, ...result, objectiveEarned, timed: current.timed, elapsed, reason: expired ? "Time is up" : reason });
     setSession(null);
   }
   actions.current.finish = finish;
@@ -188,6 +196,10 @@ export default function BoardVision({ uid, recommendedMode }) {
     setFeedback("");
     setSession(value => ({ ...value, index: current.index }));
   }
+  function creditPosition(current) {
+    const result = recordDailyVisionPosition(uid, current.queue[current.index].id, dailyTraining?.[ymdLocal()]);
+    current.objectiveEarned = current.objectiveEarned || result.earned;
+  }
   function select(square) {
     const current = active.current;
     if (!current || current.locked || current.correct.includes(square) || current.wrong.includes(square)) return;
@@ -207,6 +219,7 @@ export default function BoardVision({ uid, recommendedMode }) {
     setFeedback(complete ? "All targets found" : hit ? "Correct" : "Not a target");
     if (complete) {
       current.locked = true;
+      creditPosition(current);
       advanceTimer.current = window.setTimeout(advance, 220);
     }
   }
@@ -218,6 +231,7 @@ export default function BoardVision({ uid, recommendedMode }) {
     setScore(current.score);
     if (current.timed) { advance(); return; }
     current.locked = true;
+    creditPosition(current);
     setRevealed(current.queue[current.index].targets.filter(square => !current.correct.includes(square)));
     setFeedback("Answers shown");
   }
@@ -234,7 +248,7 @@ export default function BoardVision({ uid, recommendedMode }) {
           <h2>{instruction.title}</h2>
           <p className="vision-hint">{instruction.hint}</p>
           <p className="training-puzzle-count vision-found">{correct.length} / {entry.targets.length} found</p>
-          <div className="vision-session-meta"><span>{session.timed ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : `Position ${session.index + 1}/${session.queue.length}`}</span><span>{session.timed ? `${visionRushScore(score)} points` : `${score.solved} solved`}</span></div>
+          <div className="vision-session-meta"><span>{session.timed ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : `Position ${session.index + 1}/${session.queue.length}`}</span><span>{session.timed ? `${visionRushScore(score)} points` : uid ? `Daily ${dailyProgress.count}/${VISION_DAILY_TARGET}` : `${score.solved} solved`}</span></div>
           {session.timed && <div className="training-session-progress" role="progressbar" aria-label="Time remaining" aria-valuemin={0} aria-valuemax={RUSH_SECONDS} aria-valuenow={seconds}><span style={{ width: `${seconds / RUSH_SECONDS * 100}%` }} /></div>}
         </header>
         <div className="training-controls vision-controls">
@@ -252,6 +266,7 @@ export default function BoardVision({ uid, recommendedMode }) {
       <div className="vision-stats"><div><strong>{summary.correct}</strong><small>Correct</small></div><div><strong>{visionAccuracy(summary)}%</strong><small>Accuracy</small></div><div><strong>{summary.solved}</strong><small>Solved</small></div></div>
       <p>Streak: {summary.bestStreak} · Skipped: {summary.skipped} · Time: {Math.floor(summary.elapsed / 60)}:{String(summary.elapsed % 60).padStart(2, "0")}</p>
       {summary.timed && <p>Rush score: {visionRushScore(summary)} points · Personal best: {summary.best} points</p>}
+      {summary.objectiveEarned && <p className="daily-objective-earned">✓ Daily objective complete</p>}
       {!summary.saved && <p role="alert">Your browser could not save this session.</p>}
     </div>}
     <h1>Board Vision</h1>
@@ -268,13 +283,13 @@ export default function BoardVision({ uid, recommendedMode }) {
           </span>
         </label>)}
       </fieldset>
-      <fieldset className="vision-session-options" disabled={loading}>
+      {daily ? <p className="vision-recommendation">Daily objective: {dailyProgress.count}/{VISION_DAILY_TARGET} positions</p> : <fieldset className="vision-session-options" disabled={loading}>
         <legend className="vision-sr-only">Session</legend>
-        {[{ value: "practice", label: "20 positions" }, { value: "rush", label: "60 second rush" }].map(option => <label key={option.value}>
-          <input type="radio" name="vision-session" value={option.value} checked={timed === (option.value === "rush")} onChange={() => setTimed(option.value === "rush")} />
+        {[{ value: "short", label: "5 positions" }, { value: "practice", label: "20 positions" }, { value: "rush", label: "60 second rush" }].map(option => <label key={option.value}>
+          <input type="radio" name="vision-session" value={option.value} checked={option.value === (timed ? "rush" : shortPractice ? "short" : "practice")} onChange={() => { setTimed(option.value === "rush"); setShortPractice(option.value === "short"); }} />
           <span>{option.label}</span>
         </label>)}
-      </fieldset>
+      </fieldset>}
       {recommendedMode && <p className="vision-recommendation">Recommended: {VISION_MODES[recommendedMode].label}</p>}
       {timed && <p className="vision-best">Best: {previous.best || 0} points · Streak: {previous.bestStreak || 0}</p>}
       <div className="pattern-actions"><button type="submit" disabled={loading}>{loading ? "Loading positions…" : "Start Board Vision"}</button></div>

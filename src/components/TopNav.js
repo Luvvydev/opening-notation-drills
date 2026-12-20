@@ -236,8 +236,8 @@ function TopNav(props) {
   const showTrialBanner = !!user && trialActive && trialCountdown.remainingMs > 0;
   const streakTitle = `${streak.current || 0} ${(streak.current || 0) === 1 ? 'day' : 'days'} streak`;
   const streakSubtitle = streak.completedToday
-    ? "You've done your line for today!"
-    : 'Complete a line today to keep it going.';
+    ? "Streak secured for today!"
+    : 'Train today to keep it going.';
 
   if (workspace && !props.shellHeader) return null;
 

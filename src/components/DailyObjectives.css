@@ -1,0 +1,39 @@
+.daily-objectives, .daily-objectives-resume {
+  color: var(--cd-text);
+  background: var(--cd-surface);
+  border: 1px solid var(--cd-border);
+  border-radius: var(--cd-radius);
+  margin-bottom: 20px;
+}
+.daily-objectives { padding: clamp(16px, 2vw, 24px); }
+.daily-objectives-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.daily-objectives .daily-objectives-header h2 { font-size: 20px; font-weight: 720; line-height: 1.25; letter-spacing: -.025em; margin: 0 0 4px; }
+.daily-objectives-count, .daily-objectives-task small, .daily-objectives-resume-copy small { color: var(--cd-muted); font-size: 12px; font-weight: 500; }
+.daily-objectives-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.daily-objectives .daily-objectives-continue { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 15px; border-radius: var(--cd-control-radius); background: var(--cd-gold); color: #18150e; text-decoration: none; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.daily-objectives .daily-objectives-continue:hover { background: var(--cd-gold-hover); color: #18150e; }
+.daily-objectives-continue svg { width: 16px; height: 16px; }
+.daily-objectives-complete { color: #8de1aa; font-size: 13px; white-space: nowrap; }
+.daily-objectives-progress { height: 5px; background: var(--cd-border); border-radius: 4px; overflow: hidden; margin: 14px 0; }
+.daily-objectives-progress > span { display: block; height: 100%; background: var(--cd-gold); border-radius: inherit; transition: width .2s ease; }
+.daily-objectives-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
+.daily-objectives-list li { min-width: 0; }
+.daily-objectives-list a { display: flex; align-items: center; gap: 10px; height: 100%; min-height: 65px; padding: 8px 10px; border: 1px solid var(--cd-border); border-radius: var(--cd-control-radius); text-decoration: none; color: var(--cd-text); }
+.daily-objectives-list a:hover { background: var(--cd-surface-raised); color: var(--cd-text); }
+.daily-objectives-check, .daily-objectives-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: var(--cd-control-radius); background: var(--cd-surface-raised); color: var(--cd-muted); }
+.daily-objectives-list .is-done .daily-objectives-check { background: #203329; color: #8de1aa; }
+.daily-objectives-task, .daily-objectives-resume-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.daily-objectives-task strong, .daily-objectives-resume-copy strong { font-size: 14px; font-weight: 650; }
+.daily-objectives-list a > svg, .daily-objectives-resume > svg { width: 16px; height: 16px; flex: 0 0 16px; color: var(--cd-muted); }
+.daily-objectives-resume { display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-decoration: none; }
+.daily-objectives-resume:hover { color: var(--cd-text); border-color: #84703a; }
+.daily-objectives-resume .daily-objectives-icon { background: #29261b; color: var(--cd-gold); }
+.daily-objectives-resume .daily-objectives-progress { margin: 4px 0 0; max-width: 260px; }
+.daily-objectives-resume-copy small { white-space: normal; }
+.training-page .training-start p.daily-objective-earned, .training-page .vision-summary p.daily-objective-earned { color: #8de1aa; font-size: 13px; margin: 8px 0; }
+@media (max-width: 640px) {
+  .daily-objectives-header { align-items: flex-start; }
+  .daily-objectives .daily-objectives-header h2 { font-size: 18px; }
+  .daily-objectives-list { grid-template-columns: minmax(0, 1fr); }
+  .daily-objectives-list a { min-height: 58px; }
+}

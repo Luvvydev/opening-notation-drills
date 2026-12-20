@@ -2,6 +2,7 @@ import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import * as ChessModule from "chess.js";
 import BoardVision, { visionInstruction } from "./BoardVision";
+import { readDailyVision, recordDailyVisionPosition, readDailyObjectives } from "../training/dailyObjectives";
 import { visionTargets } from "../training/boardVision";
 
 let mockBoard;
@@ -143,4 +144,34 @@ test("setup exposes all exercise and session choices", () => {
   fireEvent.click(rush);
   expect(rush.checked).toBe(true);
   expect(view.getByRole("radio", { name: "20 positions" }).checked).toBe(false);
+});
+
+test("daily Board Vision resumes remaining positions, credits answers shown immediately and preserves accuracy", async () => {
+  ["a", "b", "c"].forEach(id => recordDailyVisionPosition("member", id));
+  const view = render(<BoardVision uid="member" daily />);
+  expect(view.getByText(/3\/5 positions/)).toBeTruthy();
+  expect(view.queryByRole("radio", { name: "20 positions" })).toBeNull();
+  await start(view);
+  expect(view.getByText("Position 1/2")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "a8, empty" }));
+  expect(readDailyVision("member").count).toBe(3);
+  fireEvent.click(view.getByRole("button", { name: "Show targets" }));
+  expect(readDailyVision("member").count).toBe(4);
+  expect(view.getByText("Daily 4/5")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Next position" }));
+  fireEvent.click(view.getByRole("button", { name: "d4, white knight" }));
+  expect(readDailyObjectives("member").vision).toBe(true);
+  expect(view.getByText("Daily 5/5")).toBeTruthy();
+  act(() => { jest.advanceTimersByTime(220); });
+  expect(view.getByText(/Daily objective complete/)).toBeTruthy();
+});
+
+test("normal practice defaults to five positions for an unfinished signed-in daily objective and saves before leaving", async () => {
+  const view = render(<BoardVision uid="member" />);
+  expect(view.getByRole("radio", { name: "5 positions" }).checked).toBe(true);
+  expect(view.getByRole("radio", { name: "20 positions" })).toBeTruthy();
+  await start(view);
+  fireEvent.click(view.getByRole("button", { name: "Show targets" }));
+  view.unmount();
+  expect(readDailyVision("member").count).toBe(1);
 });

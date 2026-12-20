@@ -61,7 +61,7 @@ export function getStreakState() {
   }
 
   const last = raw.lastCompletedDate || null;
-  const current = Number(raw.current) || 0;
+  const current = last && last >= addDaysLocal(today, -3) && last <= today ? Number(raw.current) || 0 : 0;
   const best = Number(raw.best) || 0;
 
   return {
@@ -87,9 +87,9 @@ function weekdayNameLocal(date = new Date()) {
 // Returns:
 // - state: latest streak state after the operation
 // - didMarkToday: true only on the first completed line of the day
-// - continued: true if today continued yesterday's streak
+// - continued: true if today continued the streak within its grace period
 // - newBest: true if best streak increased
-export function markLineCompletedTodayDetailed() {
+export function markLineCompletedTodayDetailed({ celebrate = true } = {}) {
   const today = ymdLocal();
   const before = getStreakState();
 
@@ -109,10 +109,11 @@ export function markLineCompletedTodayDetailed() {
     lastCompletedDate: null
   };
 
-  const yesterday = addDaysLocal(today, -1);
+  const graceStart = addDaysLocal(today, -3);
 
   let nextCurrent = 1;
-  const continued = raw.lastCompletedDate === yesterday;
+  // Up to two missed days preserve the streak, but do not add training days.
+  const continued = Boolean(raw.lastCompletedDate && raw.lastCompletedDate >= graceStart && raw.lastCompletedDate < today);
   if (continued) {
     nextCurrent = (Number(raw.current) || 0) + 1;
   }
@@ -135,7 +136,8 @@ export function markLineCompletedTodayDetailed() {
     continued: continued,
     newBest: newBest,
     today: after.today,
-    weekday: weekdayNameLocal(new Date())
+    weekday: weekdayNameLocal(new Date()),
+    celebrate
   };
 
   notifyUpdated(detail);

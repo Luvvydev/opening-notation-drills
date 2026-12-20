@@ -4,6 +4,8 @@ import { useAuth } from "../auth/AuthProvider";
 import { publicProfileUrl } from "../utils/publicProfileUrl";
 import SEO from "./SEO";
 import TopNav from "./TopNav";
+import ProfileAchievements from "./ProfileAchievements";
+import { activityDayCount } from "../training/achievements";
 import Chessboard from "chessboardjsx";
 import { BOARD_THEMES, PIECE_THEMES, getPublicBoardAppearance } from "../theme/boardThemes";
 import "./ActivityHeatmap.css";
@@ -379,7 +381,7 @@ export default function PublicProfile() {
       try {
         // Member-only stats are stored under users/{uid}/memberStats/summary.
         const statsSnap = await getDoc(doc(db, "users", profile.uid, "memberStats", "summary"));
-        if (alive) setLiveStats(statsSnap.exists() ? statsSnap.data() : null);
+        if (alive) setLiveStats(statsSnap.exists() ? { uid: profile.uid, data: statsSnap.data() } : null);
       } catch (_) {
         if (alive) setLiveStats(null);
       }
@@ -390,10 +392,11 @@ export default function PublicProfile() {
   }, [profile, canReadMemberStats]);
 
   const membershipStatus = getMembershipStatus(profile);
+  const memberStats = canReadMemberStats && liveStats?.uid === profile?.uid ? liveStats?.data : null;
   const stats = TRAINING_STATS.map(([key, label]) => ({
     key,
     label,
-    value: (canReadMemberStats ? pickNumber(liveStats, [key]) : null)
+    value: (canReadMemberStats ? pickNumber(memberStats, [key]) : null)
       ?? pickNumber(profile?.publicStats, [key])
   }));
   const canShowRanks = canReadMemberStats || profile?.isSyntheticLeaderboardProfile;
@@ -530,6 +533,7 @@ export default function PublicProfile() {
                   </dl>
                   {(weeklyRank || allTimeRank) && <p className="pp-note">Ranks appear for players in the top 200.</p>}
                 </details>}
+                {!profile.isSyntheticLeaderboardProfile && <ProfileAchievements key={profile.uid} publicView metrics={{ ...Object.fromEntries(stats.map(({ key, value }) => [key, value])), activeDays: activityDayCount(profile.activityDays) }} />}
               </section>
             </div>
 

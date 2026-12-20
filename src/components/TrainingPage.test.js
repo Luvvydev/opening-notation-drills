@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { loadDueTraining, loadTrainingHistory, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
 import { createReviewWorkerHandle, disposeReviewWorkerHandle, sendCommandsToWorker } from "../review/stockfishWorker";
 import TrainingPage from "./TrainingPage";
+import { readDailyObjectives, readDailyMistakes } from "../training/dailyObjectives";
 jest.mock("../auth/AuthProvider", () => ({ useAuth: jest.fn() }));
 jest.mock("../utils/trackEvent", () => ({ trackEvent: jest.fn() }));
 jest.mock("../training/workspace", () => {
@@ -70,12 +71,16 @@ test("a correct saved move records an attempt and updates progress", async () =>
   expect(screen.getByText("Correct")).toBeTruthy();
   expect(trainingRequest.mock.calls.find(([data]) => data.action === "attempt")[0].correct).toBe(true);
   expect(screen.getByRole("progressbar", { name: "Session progress" }).getAttribute("aria-valuenow")).toBe("1");
+  expect(readDailyObjectives("member").tactics).toBe(true);
+  expect(readDailyMistakes("member").count).toBe(1);
 });
 test("revealing a move records a failed attempt", async () => {
   const screen = render(<MemoryRouter initialEntries={["/training?mode=mistakes"]}><TrainingPage /></MemoryRouter>);
   await waitForElement(() => screen.getByRole("heading", { name: "White to move" }));
   await act(async () => { fireEvent.click(screen.getByText("Show answer")); });
   expect(trainingRequest.mock.calls.find(([data]) => data.action === "attempt")[0].correct).toBe(false);
+  expect(readDailyObjectives("member").tactics).toBeUndefined();
+  expect(readDailyMistakes("member").count).toBe(1);
 });
 test("expired accounts cannot enable saved puzzle writes", async () => {
   useAuth.mockReturnValue({ user: { uid: "expired" }, userDoc: {}, membershipActive: false });

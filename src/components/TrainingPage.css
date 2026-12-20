@@ -421,7 +421,7 @@
  .vision-form { grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .vision-exercises, .vision-session-options { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 12px; }
 .vision-exercises { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.vision-session-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 4px; background: #101318; border: 1px solid #303640; border-radius: 8px; }
+.vision-session-options { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 4px; background: #101318; border: 1px solid #303640; border-radius: 8px; }
 .pattern-form.vision-form fieldset > label { grid-column: auto; position: relative; display: block; cursor: pointer; }
 .vision-sr-only, .vision-form fieldset input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .vision-card-content { display: flex; flex-direction: column; align-items: center; gap: 10px; height: 100%; box-sizing: border-box; padding: 18px 10px 14px; text-align: center; border: 1px solid #303640; border-radius: 10px; background: #191e25; }

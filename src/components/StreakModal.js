@@ -12,7 +12,7 @@ export default function StreakModal() {
   useEffect(() => {
     function onUpdated(e) {
       const detail = e && e.detail ? e.detail : null;
-      if (!detail) return;
+      if (!detail || detail.celebrate === false) return;
 
       // Only show when it is for today and it looks like a real increment
       if (detail.today !== today) return;

@@ -1,5 +1,7 @@
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { getStreakState } from "./streak";
+import { DAILY_OBJECTIVES_UPDATED } from "../training/dailyObjectives";
+import { markActivityToday } from "./activityDays";
 
 const STORAGE_KEY = "notation_trainer_opening_progress_v2";
 const CUSTOM_REPS_KEY = "notation_trainer_custom_lines_v1";
@@ -206,10 +208,18 @@ export function installCloudSync(getCurrentUser) {
   const onStreak = () => {
     const u = getCurrentUser();
     if (!u) return;
-    schedule(() => {
-      writeUserPatch(u.uid, { dailyStreak: getStreakState() }).catch(() => {});
-      schedulePublicProfileWrite(u.uid);
-    });
+    // A streak and an activity update may arrive together; do not debounce one away.
+    writeUserPatch(u.uid, { dailyStreak: getStreakState() }).catch(() => {});
+    schedulePublicProfileWrite(u.uid);
+  };
+
+  const onDailyObjective = (event) => {
+    const u = getCurrentUser();
+    const detail = event.detail;
+    if (!u || !detail || detail.uid !== u.uid) return;
+    // Merge true flags only; simultaneous devices cannot erase another objective.
+    writeUserPatch(u.uid, { dailyTraining: { [detail.date]: detail.completed } }).catch(() => {});
+    if (detail.key !== "opening" && detail.key !== "visionPosition" && detail.key !== "mistakePosition") markActivityToday();
   };
 
   const onProgress = () => {
@@ -249,6 +259,7 @@ export function installCloudSync(getCurrentUser) {
   };
 
   window.addEventListener("streak:updated", onStreak);
+  window.addEventListener(DAILY_OBJECTIVES_UPDATED, onDailyObjective);
   window.addEventListener("progress:updated", onProgress);
   window.addEventListener("learnprogress:updated", onLearnProgress);
   window.addEventListener("customreps:updated", onCustom);
@@ -256,6 +267,7 @@ export function installCloudSync(getCurrentUser) {
 
   return () => {
     window.removeEventListener("streak:updated", onStreak);
+    window.removeEventListener(DAILY_OBJECTIVES_UPDATED, onDailyObjective);
     window.removeEventListener("progress:updated", onProgress);
     window.removeEventListener("learnprogress:updated", onLearnProgress);
     window.removeEventListener("customreps:updated", onCustom);

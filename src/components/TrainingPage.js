@@ -8,6 +8,9 @@ import { trackEvent } from "../utils/trackEvent";
 import { LiveEvaluationBar } from "./EvaluationBar";
 import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
 import WorkspaceIcon from "./WorkspaceIcon";
+import DailyObjectives from "./DailyObjectives";
+import { recordDailyObjective, recordDailyMistakePosition } from "../training/dailyObjectives";
+import { ymdLocal } from "../utils/streak";
 import { recommendedVisionMode } from "../training/boardVision";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
@@ -38,7 +41,7 @@ function MoveArrow({ move, orientation, id, correct }) {
   </svg>;
 }
 
-function SavedPosition({ item, onSaved, settings, playSound, index, total, completed, onNext, onPrevious, autoNext, toggleAutoNext, savedResult }) {
+function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound, index, total, completed, onNext, onPrevious, autoNext, toggleAutoNext, savedResult }) {
   const [fen, setFen] = useState(item.fen);
   const [selected, setSelected] = useState(null);
   const [hintShown, setHintShown] = useState(false);
@@ -83,6 +86,8 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
     setSaveFailed(false);
     try {
       const result = await trainingRequest({ action: "attempt", itemId: item.id, ...nextAttempt });
+      // Credit the saved review before checking the component is still mounted.
+      recordDailyMistakePosition(uid, item.id, dailyTraining?.[ymdLocal()]);
       if (!mounted.current) return;
       setRecorded(result.duplicate ? "duplicate" : "saved");
       if (result.duplicate) {
@@ -90,7 +95,7 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
         return;
       }
       trackEvent("saved_puzzle_attempt", { correct: nextAttempt.correct }, null, { persist: false });
-      onSaved(item.id, nextAttempt.correct, true);
+      onSaved(item.id, nextAttempt.correct, true, !nextAttempt.assisted);
     } catch (_) { if (mounted.current) setSaveFailed(true); }
     finally { saving.current = false; if (mounted.current) setBusy(false); }
   }
@@ -258,13 +263,14 @@ function SavedPosition({ item, onSaved, settings, playSound, index, total, compl
   </article>;
 }
 
-function DailyPractice({ uid }) {
+function DailyPractice({ uid, dailyTraining }) {
   const [queue, setQueue] = useState(null);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
   const [index, setIndex] = useState(0);
   const [autoNext, setAutoNext] = useState(true);
   const [results, setResults] = useState({});
+  const [objectiveEarned, setObjectiveEarned] = useState(false);
   const [settings, setSettings] = useState(() => loadSettings(DEFAULT_THEME));
   const sounds = useRef({});
 
@@ -349,17 +355,21 @@ function DailyPractice({ uid }) {
   return <>
     {celebrating && <div className="training-celebration" aria-hidden="true">{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: (10 + (i * 17 % 80)) + "%", animationDelay: (i % 5 * .04) + "s", backgroundColor: ["#f4c542", "#56c482", "#e5e9ef"][i % 3] }} />)}</div>}
     {hasPuzzle ? <div ref={nextFocus} className="training-puzzle" tabIndex={-1} aria-label={"Puzzle " + (index + 1)}>
-      <SavedPosition key={queue[index].id} item={queue[index]} index={index} total={queue.length}
+      <SavedPosition key={queue[index].id} item={queue[index]} uid={uid} dailyTraining={dailyTraining} index={index} total={queue.length}
         settings={settings} playSound={playSound} completed={completed}
         onNext={() => setIndex(index + 1)}
         onPrevious={index > 0 ? () => setIndex(index - 1) : null}
         savedResult={results[queue[index].id]} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
-        onSaved={(id, correct, counted) => setResults((value) => ({ ...value, [id]: { correct, counted } }))} />
+        onSaved={(id, correct, counted, unassisted) => {
+           setResults((value) => ({ ...value, [id]: { correct, counted } }));
+           if (correct && counted && unassisted && recordDailyObjective(uid, "tactics")) setObjectiveEarned(true);
+         }} />
     </div> : sessionComplete ? <section className="training-start training-finish">
       <div className="training-finish-icon" aria-hidden="true">{completed === queue.length ? "✓" : "→"}</div>
       <h2 ref={nextFocus} tabIndex={-1}>{completed === queue.length ? "Session complete" : "End of puzzle queue"}</h2>
       <div className="training-finish-score" aria-hidden="true">{firstTry}<span> / {queue.length}</span></div>
       <p>{firstTry} of {queue.length} correct on the first try</p>
+      {objectiveEarned && <p className="daily-objective-earned">✓ Daily objective complete</p>}
       <div className="training-finish-results" aria-label="Puzzle results">
         {queue.map((item, i) => <span key={item.id} className={results[item.id] ? (results[item.id].correct ? "is-correct" : "is-retry") : "is-skipped"} aria-label={`Puzzle ${i + 1}: ${results[item.id] ? (results[item.id].correct ? "Correct" : "Needs practice") : "Skipped"}`}>{results[item.id] ? (results[item.id].correct ? "✓" : "↻") : "·"}</span>)}
       </div>
@@ -403,6 +413,7 @@ function TrainingHub({ preview = false, signedIn = false, uid }) {
     <header className="training-hub-heading">
       <h1>Daily training</h1>
     </header>
+    <DailyObjectives />
     <div className="training-track-grid">
       <section className="training-track training-track-patterns">
         <div className="training-track-copy">
@@ -457,9 +468,11 @@ function TrainingHub({ preview = false, signedIn = false, uid }) {
 }
 
 export default function TrainingPage() {
-  const { user, membershipActive, authLoading, userDocLoading } = useAuth();
+  const { user, userDoc, membershipActive, authLoading, userDocLoading } = useAuth();
   const location = useLocation();
-  const mode = new URLSearchParams(location.search).get("mode");
+  const params = new URLSearchParams(location.search);
+  const mode = params.get("mode");
+  const dailyVision = Boolean(user?.uid && params.get("daily") === "1");
   const waiting = authLoading || (user && userDocLoading);
   const canPractice = Boolean(user && membershipActive);
   if (waiting) return <div className="training-page training-page-practice"><TrainingPlaceholder /></div>;
@@ -477,8 +490,8 @@ export default function TrainingPage() {
         <PatternTraining key={canPractice ? user.uid : "preview"} uid={canPractice ? user.uid : undefined}
           membershipLink={{ ...TRAINING_MEMBERSHIP_LINK, state: { from: "/training?mode=patterns" } }} />
       </Suspense> : mode === "vision" ? <Suspense fallback={<p role="status">Loading Board Vision…</p>}>
-        <BoardVision key={user?.uid || "guest"} uid={user?.uid} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid)) : null} />
-      </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid} uid={user.uid} /> : <TrainingHub uid={user.uid} />}
+        <BoardVision key={`${user?.uid || "guest"}:${dailyVision}`} uid={user?.uid} daily={dailyVision} dailyTraining={userDoc?.dailyTraining} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid)) : null} />
+      </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid} uid={user.uid} dailyTraining={userDoc?.dailyTraining} /> : <TrainingHub uid={user.uid} />}
 
     </div>;
   }

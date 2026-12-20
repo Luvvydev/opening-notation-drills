@@ -8,6 +8,7 @@ import SEO from "./SEO";
 import { useAuth } from "../auth/AuthProvider";
 import { trackEvent } from "../utils/trackEvent";
 import WorkspaceIcon from "./WorkspaceIcon";
+import DailyObjectives from "./DailyObjectives";
 import "./Home.css";
 
 // chess.js 0.11 exports a constructor in the browser and { Chess } in Node.
@@ -484,6 +485,7 @@ class Home extends Component {
           </video>
         </section>
         <div className="home-workspace-content">
+          {this.props.user && <DailyObjectives compact />}
           {resume && <Link className="home-resume-row" to={`/openings?opening=${encodeURIComponent(resume.key)}`}><WorkspaceIcon name="openings" /><div><span>CONTINUE TRAINING</span><strong>{resume.title}</strong><small>{this.state.perOpening[resume.key].completed}/{resume.lines.length} lines learned</small></div><span>Continue <WorkspaceIcon name="arrow" /></span></Link>}
           <section className="home-training-section" aria-labelledby="home-training-heading"><div className="home-section-heading"><h2 id="home-training-heading">Choose your training</h2><span>Review a game or practice an opening.</span></div>
             <div className="home-training-grid">

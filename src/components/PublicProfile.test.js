@@ -1,5 +1,5 @@
 import React from "react";
-import { render, waitForElement } from "@testing-library/react";
+import { fireEvent, render, waitForElement } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { getDoc, getDocs } from "firebase/firestore";
 import { useAuth } from "../auth/AuthProvider";
@@ -83,4 +83,26 @@ test("a bare profile route has a missing profile message and makes no database r
   const view = showProfile("/u/");
   expect(view.getByText("Profile not found")).toBeTruthy();
   expect(getDoc).not.toHaveBeenCalled();
+});
+
+test("public achievements preserve the existing member-only stats boundary", async () => {
+  useAuth.mockReturnValue({ user: { uid: "member-viewer" }, isMember: true });
+  getDoc.mockImplementation(async path => snapshot(path === "publicProfiles/chessplayer" ? publicData : { linesLearned: 10, streakBest: 7 }));
+  const view = showProfile();
+  const button = await waitForElement(() => view.getByRole("button", { name: /Achievements/ }));
+  fireEvent.click(button);
+  expect(view.getByText("Consistency")).toBeTruthy();
+  expect(view.getByText("Repertoire")).toBeTruthy();
+  expect(view.queryByText("Precision")).toBeNull();
+});
+
+test("visitors can see earned activity awards without member stats reads", async () => {
+  const activityDays = Object.fromEntries(Array.from({ length: 30 }, (_, i) => ["2026-11-" + String(i + 1).padStart(2, "0"), 1]));
+  getDoc.mockImplementation(async path => snapshot(path === "publicProfiles/chessplayer" ? { ...publicData, activityDays } : null));
+  const view = showProfile();
+  const button = await waitForElement(() => view.getByRole("button", { name: /Achievements/ }));
+  fireEvent.click(button);
+  expect(view.getByText("Regular")).toBeTruthy();
+  expect(view.queryByText("Repertoire")).toBeNull();
+  expect(getDoc).toHaveBeenCalledTimes(1);
 });

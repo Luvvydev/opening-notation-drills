@@ -10,6 +10,7 @@ import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes"
 import "./OpeningTrainer.css";
 import { HintPieceMotion, HintMoveArrow } from "./HintMotion";
 import { LiveEvaluationBar } from "./EvaluationBar";
+import { recordDailyObjective } from "../training/dailyObjectives";
 import { getStreakState, markLineCompletedTodayDetailed } from "../utils/streak";
 import { getActivityDays, markActivityToday, touchActivityToday } from "../utils/activityDays";
 import { X_SVG_DATA_URI, pickRandomLineId, countMovesForSide, countDoneMovesForSide, groupLines, detectCustomInputFormat, parseCustomLineInput, lineToSanText, lineToPgn, encodeSharedCustomLine, decodeSharedCustomLine, getLineStartFen } from "./openingTrainer/otUtils";
@@ -2318,6 +2319,7 @@ onCompletedLine = () => {
 
   const prestigeWasReady = this.getOpeningPrestigeSummary().isComplete;
   const completionState = this.bumpCompletedForMode(wasClean) || {};
+  recordDailyObjective(this.props.user?.uid, "opening");
   const nextProgressForPrestige = completionState.progress || this.state.progress;
   const nextLearnProgressForPrestige = completionState.learnProgress || this.state.learnProgress;
   const prestigeIsReady = this.getOpeningPrestigeSummaryFor(nextProgressForPrestige, nextLearnProgressForPrestige, this.state.openingKey).isComplete;

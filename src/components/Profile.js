@@ -3,6 +3,8 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Link, useLocation } from "react-router-dom";
 import TopNav from "./TopNav";
 import WorkspaceIcon from "./WorkspaceIcon";
+import ProfileAchievements from "./ProfileAchievements";
+import { privateAchievementStats } from "../training/achievements";
 import { useAuth } from "../auth/AuthProvider";
 import { db, functions, serverTimestamp } from "../firebase";
 import { doc, onSnapshot, runTransaction, setDoc } from "firebase/firestore";
@@ -15,7 +17,8 @@ import { getActivityDays } from "../utils/activityDays";
 import { publicProfileUrl } from "../utils/publicProfileUrl";
 import { OPENING_CATALOG } from "../openings/openingCatalog";
 import { loadProgress, loadLearnProgress, getOpeningCompletionSummary } from "./openingTrainer/otStorage";
-import { getStreakState } from "../utils/streak";
+import { getStreakState, ymdLocal } from "../utils/streak";
+import { DAILY_OBJECTIVES_UPDATED, mergeDailyObjectives, readDailyObjectives, readDailyMistakes, personalizedTrainingStatus } from "../training/dailyObjectives";
 import { readWeaknessAccounts, readWeaknessTrend } from "../review/weaknessInsights";
 
 import { loadMasteryProgress } from "../training/workspace";
@@ -302,6 +305,7 @@ export default function Profile() {
   const [username, setUsername] = useState("");
   const [userData, setUserData] = useState(null);
   const [activityTick, setActivityTick] = useState(0);
+  const [dailyDate, setDailyDate] = useState(ymdLocal);
   const [weaknessAccount, setWeaknessAccount] = useState("auto");
   const [weaknessGroup, setWeaknessGroup] = useState("auto");
   const [showBoardPreview, setShowBoardPreview] = useState(true);
@@ -396,6 +400,10 @@ export default function Profile() {
 
   useEffect(() => {
     const refresh = () => setActivityTick((x) => x + 1);
+    const refreshDay = () => setDailyDate(ymdLocal());
+    const interval = window.setInterval(refreshDay, 60000);
+    window.addEventListener("focus", refreshDay);
+    window.addEventListener(DAILY_OBJECTIVES_UPDATED, refresh);
     window.addEventListener("weakness:updated", refresh);
     window.addEventListener("weakness:cloud-updated", refresh);
     window.addEventListener("storage", refresh);
@@ -405,6 +413,9 @@ export default function Profile() {
     window.addEventListener("learnprogress:updated", refresh);
     window.addEventListener("streak:updated", refresh);
     return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshDay);
+      window.removeEventListener(DAILY_OBJECTIVES_UPDATED, refresh);
       window.removeEventListener("weakness:updated", refresh);
       window.removeEventListener("weakness:cloud-updated", refresh);
       window.removeEventListener("storage", refresh);
@@ -915,8 +926,10 @@ async function syncPublicProfile(patch) {
   ), null);
   const progressHighlight = bestImprovement || biggestSetback;
   const comparisonSample = weaknessTrend?.comparisons?.find(item => item.sampleSize)?.sampleSize;
-  const nextSessionSize = Math.min(5, mastery?.stats?.due || 0);
-  const needsSavedMistakes = mastery?.stats?.total === 0;
+  const remoteDaily = userData?.dailyTraining?.[dailyDate] || userDoc?.dailyTraining?.[dailyDate];
+  const tacticsDone = mergeDailyObjectives(readDailyObjectives(user.uid, dailyDate), remoteDaily).tactics;
+  const reviewed = readDailyMistakes(user.uid, dailyDate, remoteDaily).count;
+  const trainingStatus = personalizedTrainingStatus({ tacticsDone, reviewed, mastery });
   const masteredPositions = mastery?.stats?.mastered || 0;
 
   return (
@@ -1007,6 +1020,8 @@ async function syncPublicProfile(patch) {
             <li>Openings cleared <strong>{trainingSnapshot.openingsCompleted || 0}</strong></li>
             <li>Prestige <strong>{trainingSnapshot.totalPrestige || 0}</strong></li>
           </ul>
+
+          <ProfileAchievements key={user?.uid} metrics={privateAchievementStats(localProgress, localStreakState, getActivityDays(), userData?.activityDays)} />
 
           <details className="profile-account-settings" open={editingUsername || editingDisplayName ? true : undefined}>
             <summary>Account details</summary>
@@ -1125,15 +1140,11 @@ async function syncPublicProfile(patch) {
             {masteryAccess && <div className="profile-training-session">
               <div>
                 <h4>Personalized training</h4>
-                {!mastery ? <p role="status">Checking your next session…</p>
-                  : mastery.error ? <p>Couldn’t load your next session.</p>
-                  : nextSessionSize > 0 ? <p><strong>{nextSessionSize}</strong> {nextSessionSize === 1 ? "position" : "positions"} from your games</p>
-                  : needsSavedMistakes ? <p>Save a mistake from Game Review to start.</p>
-                  : <p>You’re caught up.</p>}
+                <p role={trainingStatus.loading ? "status" : undefined} className={trainingStatus.complete ? "profile-training-milestone" : undefined}>{trainingStatus.complete && <span aria-hidden="true">✓ </span>}{trainingStatus.message}</p>
                 {masteredPositions > 0 && <p className="profile-training-milestone"><span aria-hidden="true">✓ </span>{masteredPositions} {masteredPositions === 1 ? "position" : "positions"} mastered</p>}
               </div>
-              <Link className="profile-focus-btn" to={needsSavedMistakes ? "/my-games" : "/training?mode=mistakes"}>
-                {nextSessionSize > 0 ? "Train my mistakes" : needsSavedMistakes ? "Review a game" : "Open training"} →
+              <Link className="profile-focus-btn" to={trainingStatus.link}>
+                {trainingStatus.action} →
               </Link>
             </div>}
             {weaknessTrend && <div className="profile-trends">

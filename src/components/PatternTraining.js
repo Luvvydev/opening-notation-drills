@@ -1,3 +1,4 @@
+import { recordDailyObjective, PATTERN_DAILY_TARGET } from "../training/dailyObjectives";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Chessboard from "chessboardjsx";
 import * as ChessModule from "chess.js";
@@ -343,7 +344,9 @@ export default function PatternTraining({ uid, membershipLink }) {
     const saved = !results.length || savePatternProgress(uid, nextProgress);
     setProgress(nextProgress);
     if (results.length && LEVELS.includes(nextProgress.level)) setLevel(nextProgress.level);
-    setSummary({ correct: results.filter(Boolean).length, total: results.length, level: session.level, saved });
+    const correct = results.filter(Boolean).length;
+    const objectiveEarned = saved && correct >= PATTERN_DAILY_TARGET && recordDailyObjective(uid, "tactics");
+    setSummary({ correct, total: results.length, level: session.level, saved, objectiveEarned });
     setSession(null);
   }
 
@@ -367,6 +370,7 @@ export default function PatternTraining({ uid, membershipLink }) {
       <h2 ref={summaryHeading} tabIndex={-1}>Session complete</h2>
       <p>{summary.correct} of {summary.total} solved on the first try without a hint</p>
       {progress.level > summary.level && summary.total > 0 && <p>Next difficulty {progress.level} to {progress.level + 99}</p>}
+      {summary.objectiveEarned && <p className="daily-objective-earned">✓ Daily objective complete</p>}
       {!summary.saved && <p role="alert">This browser could not save your training progress.</p>}
     </section>}
     <section className="pattern-setup" aria-labelledby="pattern-setup-title">
