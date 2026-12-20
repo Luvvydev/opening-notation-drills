@@ -61,7 +61,7 @@ test.each(['w', 'b'])('detects an actual legal mate trap for %s without changing
   expect(base.tricky).toBeUndefined();
 });
 
-test.each(['best', 'excellent', 'brilliant', 'critical', 'miss', 'mistake', 'blunder', 'book', 'forced'])('never upgrades %s', async classification => {
+test.each(['brilliant', 'critical', 'miss', 'mistake', 'blunder', 'book', 'forced'])('never upgrades %s', async classification => {
   const {base, game, options} = fixture();
   const [move] = await annotateTrickyMoves(game, [{ ...base, classification }], options);
   expect(move.tricky).toBeNull();
@@ -153,6 +153,133 @@ test('recognizes a low-frequency but severe mate trap, without counting safe pop
   options.predict.mockImplementation(async request => request.fen === base.beforeFen ? predict(request) :
     moves.map(move => [move, move === defense ? .62 : move === tempting ? .085 : .295 / (moves.length - 2)]));
   const [move] = await annotateTrickyMoves(game, [base], options);
-  expect(move.tricky).toMatchObject({ kind: 'mate', trapProbability: .085, version: 2 });
+  expect(move.tricky).toMatchObject({ kind: 'mate', trapProbability: .085, version: 3 });
   expect(move.tricky.expectedPunishment).toBeGreaterThanOrEqual(3);
+});
+
+test.each(['best', 'excellent'])('can show Tricky without changing a strong base grade (%s)', async classification => {
+  const {base, game, options} = fixture();
+  const evaluate = options.evaluateFen.getMockImplementation();
+  if (classification === 'best') {
+    options.evaluateFen.mockImplementation(async (fen, args) => fen === base.beforeFen
+      ? { bestMove: base.uci, lines: [{ firstMove: base.uci, depth: args.depth, cp: 10, pv: [base.san] }] }
+      : evaluate(fen, args));
+  }
+  const [move] = await annotateTrickyMoves(game, [{ ...base, classification }], options);
+  expect(move.classification).toBe(classification);
+  expect(getDisplayClassification(move)).toBe('tricky');
+  expect(move.tricky.kind).toBe('mate');
+});
+
+test('preserves an engine-best move when the likely defense is obvious', async () => {
+  const {base, game, options, after, defense, tempting} = fixture();
+  const predict = options.predict.getMockImplementation();
+  const moves = after.moves({ verbose: true }).map(toUci);
+  options.predict.mockImplementation(async request => request.fen === base.beforeFen ? predict(request) :
+    moves.map(move => [move, move === defense ? .65 : move === tempting ? .32 : .03 / (moves.length - 2)]));
+  const [move] = await annotateTrickyMoves(game, [{ ...base, classification: 'best' }], options);
+  expect(getDisplayClassification(move)).toBe('best');
+});
+
+// Real game positions from the GothamChess examples. Engine lines captured at depth 14;
+// deterministic policy weights isolate the verification behavior from the model runtime.
+const practicalPositions = [
+  {
+    name: '01-dobrikov-gothamchess', fen: '1r4k1/6p1/7p/p2P4/2PR4/2K2N2/P2R2PP/1q6 b - - 2 32',
+    san: 'a4', grade: 'inaccuracy', kind: 'mate',
+    root: { depth: 14, firstMove: 'b8e8', cp: -44,
+      pv: ['Re8'] },
+    defense: { depth: 14, firstMove: 'd2c2', cp: -6,
+      pv: ['Rc2'] },
+    branch: { depth: 14, firstMove: 'd5d6', mate: -2,
+      pv: ['d6', 'Rb3+', 'axb3', 'Qxb3#'] },
+  },
+  {
+    name: '02-snorlax-gothamchess', fen: '2rqk2r/1b2np1p/pb2p1p1/1p1pP3/1P1P1P2/P2B1N2/3B2PP/R2Q1R1K b k - 2 19',
+    san: 'Rc4', grade: 'excellent', kind: 'sacrifice',
+    root: { depth: 14, firstMove: 'd8d7', cp: 88,
+      pv: ['Qd7'] },
+    defense: { depth: 14, firstMove: 'f4f5', cp: 87,
+      pv: ['f5'] },
+    branch: { depth: 14, firstMove: 'd3c4', cp: -96,
+      pv: ['Bxc4', 'dxc4', 'a4', 'Nf5', 'axb5', 'axb5', 'Qe1', 'O-O', 'h3', 'Qc7'] },
+  },
+  {
+    name: '03-petpal13-professorbroccoli1', fen: '1n2k1nr/3q4/bp1b1p1p/p1p1p1P1/4P3/1P3NP1/PBPP1P2/R2QK2R b KQk - 0 14',
+    san: 'Qg4', grade: 'inaccuracy', kind: 'mate',
+    root: { depth: 14, firstMove: 'b8c6', cp: -56,
+      pv: ['Nc6'] },
+    defense: { depth: 14, firstMove: 'd2d3', cp: 38,
+      pv: ['d3'] },
+    branch: { depth: 14, firstMove: 'g5f6', mate: -2,
+      pv: ['gxf6', 'Qxe4+', 'Qe2', 'Qxe2#'] },
+  },
+  {
+    name: '06-valeunatalina-trilbo', fen: '1rb2rk1/p4ppp/2p2n2/3pq3/8/2NQB3/PPP3PP/2KR3R w - - 2 15',
+    san: 'Rhf1', grade: 'inaccuracy', kind: 'pressure',
+    root: { depth: 14, firstMove: 'e3a7', cp: -2,
+      pv: ['Bxa7'] },
+    defense: { depth: 14, firstMove: 'c8a6', cp: -55,
+      pv: ['Ba6'] },
+    branch: { depth: 14, firstMove: 'f6e4', cp: 310,
+      pv: ['Ne4', 'Bf4', 'Qh5', 'Bxb8', 'Ba6', 'Qxa6', 'Nxc3', 'Bg3', 'Qe2', 'Qxe2'] },
+  },
+  {
+    name: '07-bacelliedison-shesha63', fen: 'r4rk1/3b2pp/p3p2b/3pP3/1q1P2BP/2NQ4/1PP5/R3KR2 w Q - 2 23',
+    san: 'Ke2', grade: 'best', kind: 'pressure',
+    root: { depth: 14, firstMove: 'e1e2', cp: -76,
+      pv: ['Ke2'] },
+    defense: { depth: 14, firstMove: 'b4e7', cp: -64,
+      pv: ['Qe7'] },
+    branch: { depth: 14, firstMove: 'd7b5', cp: 292,
+      pv: ['Bb5', 'Bxe6+', 'Kh8', 'Nxb5', 'axb5', 'Rxa8', 'Rxa8', 'Qc3', 'Qe7', 'Bxd5'] },
+  },
+  {
+    name: '08-fitimkelmendi-kylez23', fen: 'r1bq1rk1/pp4bp/2p1pnp1/3p2N1/2PPp2P/1P2P1PB/PB3P2/2RQR1K1 b - - 3 16',
+    san: 'Re8', grade: 'excellent', kind: 'pressure',
+    root: { depth: 14, firstMove: 'd8d6', cp: -7,
+      pv: ['Qd6'] },
+    defense: { depth: 14, firstMove: 'h3g2', cp: 39,
+      pv: ['Bg2'] },
+    branch: { depth: 14, firstMove: 'b2a3', cp: -130,
+      pv: ['Ba3', 'h6', 'f4', 'hxg5', 'hxg5', 'Nh7', 'Kg2', 'e5', 'dxe5', 'Bxh3+'] },
+  },
+  {
+    name: 'routine recapture after a6', fen: 'rnbqkbnr/p4ppp/1p1p4/1Np1p3/2B1P3/5N2/PPPP1PPP/R1BQK2R b KQkq - 1 5',
+    san: 'a6', grade: 'inaccuracy', kind: null,
+    root: { depth: 14, firstMove: 'c8e6', cp: 42,
+      pv: ['Be6'] },
+    defense: { depth: 14, firstMove: 'c4d5', cp: 132,
+      pv: ['Bd5'] },
+    branch: { depth: 14, firstMove: 'b5d6', cp: -262,
+      pv: ['Nxd6+', 'Bxd6', 'd4', 'cxd4', 'c3', 'Nc6', 'cxd4', 'Bb4+', 'Ke2', 'exd4'] },
+  },
+];
+
+test.each(practicalPositions.map(position => [position.name, position]))('verifies the practical consequence in %s', (_, {fen, san, grade, kind, root, defense, branch}) => {
+  const before = new Chess(fen), after = new Chess(fen);
+  const played = after.move(san);
+  const move = { ...played, classification: grade, ply: 1, uci: toUci(played),
+    beforeFen: fen, afterFen: after.fen(), evaluationBefore: { bestMove: root.firstMove, lines: [root] },
+    evaluationAfter: { bestMove: defense.firstMove, lines: [defense] } };
+  const policy = (board, weights) => {
+    const legal = board.moves({verbose:true}).map(toUci);
+    const rest = legal.filter(uci => weights[uci] === undefined);
+    const remaining = 1 - Object.values(weights).reduce((a,b) => a+b,0);
+    return legal.map(uci => [uci, weights[uci] === undefined ? remaining/rest.length : weights[uci]]);
+  };
+  const options = {
+    depth: 12, isCurrent: () => true,
+    predict: async ({fen: position}) => position === fen ? policy(before, {[move.uci]: .10})
+      : policy(after, {[defense.firstMove]: .15, [branch.firstMove]: .65}),
+    evaluateFen: async (position, {searchMoves}) => {
+      const line = position === fen ? root : searchMoves ? (searchMoves[0] === branch.firstMove ? branch : null) : defense;
+      return line ? {bestMove: line.firstMove, lines:[line]} : {lines:[]};
+    }
+  };
+  return annotateTrickyMoves({positions:[{fen},{fen: after.fen()}]}, [move], options).then(([result]) => {
+    expect(result.classification).toBe(grade);
+    if (kind) expect(result.tricky).toMatchObject({kind, reply: branch.pv[0], punishment: branch.pv[1]});
+    else expect(result.tricky).toBeNull();
+  });
 });

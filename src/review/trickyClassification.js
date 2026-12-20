@@ -6,11 +6,12 @@ import { findLineTactic } from './trainingTactics';
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const values = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 const files = 'abcdefgh';
-const eligible = ['good', 'inaccuracy'];
-const MAX_CANDIDATES = 8;
-const MAX_SEARCHES = 24;
+const eligible = ['best', 'excellent', 'good', 'inaccuracy'];
+const MAX_CANDIDATES = 16;
+const MAX_SEARCHES = 56;
 const MAX_REPLIES = 5;
-const MAX_TIME = 25000;
+const MAX_TIME = 35000;
+const MAX_POLICY_CANDIDATES = 40;
 // A dangerous reply need not be the most likely choice. Weight verified error
 // probability by the size of its engine-confirmed punishment, in win-chance
 // percentage points. These are provisional practical-danger thresholds.
@@ -20,7 +21,7 @@ const MIN_EXPECTED_PUNISHMENT = 3;
 
 export const trickyMotifLabels = {
   mate: 'checkmate', fork: 'a fork', discovered: 'a discovered attack',
-  skewer: 'a skewer', sacrifice: 'a tactical sacrifice',
+  skewer: 'a skewer', sacrifice: 'a tactical sacrifice', pressure: 'a tactical opportunity',
 };
 
 // Presentation only: accuracy, weaknesses, training and Fair Play still use
@@ -59,6 +60,7 @@ function threatBoard(game, color) {
 function attacks(game, from, to, piece) {
   const x = files.indexOf(from[0]), y = Number(from[1]);
   const dx = files.indexOf(to[0]) - x, dy = Number(to[1]) - y;
+  if (!dx && !dy) return false;
   if (piece.type === 'n') return Math.abs(dx * dy) === 2;
   if (piece.type === 'p') return Math.abs(dx) === 1 && dy === (piece.color === 'w' ? 1 : -1);
   if (piece.type === 'k') return Math.max(Math.abs(dx), Math.abs(dy)) === 1;
@@ -131,23 +133,52 @@ function createdMotifs(before, played, after, beforeEval, afterEval) {
   return threats;
 }
 
+// Quiet moves can unpin a piece, defend a contested square or prepare a
+// multi-move attack. A null turn is only a discovery aid, not an evaluation.
+function createsPressure(before, after, played) {
+  const next = threatBoard(after, played.color);
+  if (next) {
+    const prior = new Set(before.moves({ verbose: true }).filter(m => m.captured || /[+#]$/.test(m.san)).map(uci));
+    if (next.moves({ verbose: true }).some(m => (m.captured || /[+#]$/.test(m.san)) && !prior.has(uci(m)))) return true;
+  }
+  const piece = after.get(played.to);
+  if (!piece) return false;
+  const oldPiece = before.get(played.from);
+  const opponentCaptures = new Set(after.moves({ verbose: true }).filter(m => m.captured).map(m => m.to));
+  return after.board().some((row, r) => row.some((target, f) => {
+    if (!target) return false;
+    const square = files[f] + (8 - r);
+    if (target.color === played.color && !opponentCaptures.has(square)) return false;
+    if (attacks(after, played.to, square, piece) && !attacks(before, played.from, square, oldPiece)) return true;
+    // A newly controlled square near the king can support a mating net.
+    if (target.type !== 'k' || target.color === played.color) return false;
+    return [-1, 0, 1].some(dx => [-1, 0, 1].some(dy => {
+      const file = files[f + dx], rank = 8 - r + dy;
+      if (!file || rank < 1 || rank > 8) return false;
+      const to = file + rank;
+      return attacks(after, played.to, to, piece) && !attacks(before, played.from, to, oldPiece);
+    }));
+  }));
+}
+
 function candidateFor(move, previous) {
   if (!eligible.includes(move.classification) || move.inBook || move.promotion ||
       !move.beforeFen || !move.afterFen || !move.uci) return null;
   const beforeLine = move.evaluationBefore?.lines?.[0], afterLine = move.evaluationAfter?.lines?.[0];
   if (!finiteScore(beforeLine) || !finiteScore(afterLine) ||
       Number.isFinite(beforeLine.mate) || Number.isFinite(afterLine.mate)) return null;
-  if (chance(afterLine, move.color) < 30 || chance(afterLine, move.color) > 95) return null;
+  if (chance(afterLine, move.color) < 25 || chance(afterLine, move.color) > 95) return null;
   const before = new Chess(move.beforeFen);
   const played = legal(before, move.uci);
-  if (!played || before.moves().length <= 1 || played.promotion || isRetreat(played) ||
+  if (!played || before.moves().length <= 1 || played.promotion ||
       (played.captured && previous?.captured && previous.to === played.to)) return null;
   const after = new Chess(before.fen());
   after.move(played);
   if (after.fen() !== move.afterFen || after.game_over()) return null;
   const motifs = createdMotifs(before, played, after, move.evaluationBefore, move.evaluationAfter);
-  if (!motifs.length) return null;
-  return { move, before, after, played, motifs };
+  const pressure = createsPressure(before, after, played);
+  if (!motifs.length && !pressure) return null;
+  return { move, before, after, played, motifs, pressure };
 }
 
 function material(game, color) {
@@ -197,6 +228,41 @@ function verifyThreat(candidate, line, replyUci) {
     return { kind: matched.kind, reply: reply.san, punishment, line: line.pv.slice(0, 7) };
   }
   return null;
+}
+
+// The existing motif verifier handles immediate forks and mates. Also allow
+// longer forced attacks, unpins and positional sacrifices, but only with a
+// legal engine continuation and a concrete consequence in that continuation.
+function verifyPracticalThreat(candidate, line, replyUci) {
+  const game = new Chess(candidate.after.fen());
+  const reply = legal(game, replyUci);
+  if (!reply || line.pv?.[0] !== reply.san || line.pv.length < 2) return null;
+  const color = candidate.move.color;
+  const initial = material(game, color);
+  const offered = candidate.motifs.find(m => m.kind === 'sacrifice' && reply.captured && reply.to === m.square);
+  let punishment, accepted = false, forcing = false, gained = false, routineRecapture = false;
+  const variation = line.pv.slice(0, 10);
+  for (let i = 0; i < variation.length; i += 1) {
+    const step = game.moves({ verbose: true }).find(m => m.san === variation[i]);
+    if (!step) return null;
+    game.move(step);
+    if (i === 1) {
+      punishment = step.san;
+      accepted = !!offered && !!step.captured;
+      // Do not call a routine recapture of a more valuable attacker a trap.
+      routineRecapture = !!reply.captured && !!step.captured && step.to === reply.to &&
+        values[reply.piece] >= values[reply.captured] && !accepted;
+      const piece = game.get(step.to);
+      forcing = !!step.captured || /[+#]$/.test(step.san) || game.board().some((row, r) => row.some((target, f) =>
+        target && target.color !== color && target.type !== 'p' && attacks(game, step.to, files[f] + (8 - r), piece)));
+    }
+    if (i >= 2 && step.color !== color && material(game, color) - initial >= 1) gained = true;
+    if (i >= 1 && step.color === color && material(game, color) - initial >= 1 &&
+        !game.moves({ verbose: true }).some(next => next.captured && next.to === step.to)) gained = true;
+  }
+  const mate = Number.isFinite(line.mate) && line.mate * (color === 'w' ? 1 : -1) > 0;
+  const kind = forcing && mate ? 'mate' : accepted ? 'sacrifice' : forcing && gained && !routineRecapture ? 'pressure' : null;
+  return kind ? { kind, reply: reply.san, punishment, line: variation } : null;
 }
 
 // Maia is conditioned on a Lichess scale. Imported ratings are provisional
@@ -288,31 +354,54 @@ export async function annotateTrickyMoves(game, moves, options) {
       // Yield occasionally even when candidate detection works from local boards.
       if (index % 3 === 2) await new Promise(resolve => setTimeout(resolve, 0));
     }
+    // Rank candidates using the full predicted defender distribution and
+    // already-computed engine lines, not the actual historical reply.
     candidates.sort((a, b) => Number(b.motifs.some(m => m.kind === 'mate' || m.kind === 'sacrifice')) -
-      Number(a.motifs.some(m => m.kind === 'mate' || m.kind === 'sacrifice')) || b.motifs.length - a.motifs.length);
-    const queue = candidates.slice(0, MAX_CANDIDATES);
+      Number(a.motifs.some(m => m.kind === 'mate' || m.kind === 'sacrifice')) ||
+      b.motifs.length - a.motifs.length || Number(isRetreat(a.played)) - Number(isRetreat(b.played)));
+    const ranked = [];
+    for (const candidate of candidates.slice(0, MAX_POLICY_CANDIDATES)) {
+      if (!current()) break;
+      const { move, before, after } = candidate;
+      const history = game.positions.slice(Math.max(0, move.ply - 8), move.ply - 1).map(position => position.fen);
+      const selfElo = ratings[move.color], oppoElo = ratings[opposite(move.color)];
+      const playedPolicy = getPolicy(await predictor.predict({ fen: move.beforeFen, priorFens: history, selfElo, oppoElo }), before);
+      const playedProbability = playedPolicy?.get(move.uci);
+      const offer = candidate.motifs.some(m => m.kind === 'sacrifice');
+      if (playedProbability === undefined || playedProbability >= (offer ? .40 : .25)) continue;
+      const replyPolicy = getPolicy(await predictor.predict({
+        fen: move.afterFen, priorFens: [...history, move.beforeFen].slice(-7),
+        selfElo: oppoElo, oppoElo: selfElo,
+      }), after);
+      if (!replyPolicy) continue;
+      const initialDefense = move.evaluationAfter.lines[0];
+      const defenseProbability = replyPolicy.get(move.evaluationAfter.bestMove || initialDefense.firstMove) || 0;
+      const knownRisk = move.evaluationAfter.lines.slice(1).reduce((sum, line) =>
+        sum + (replyPolicy.get(line.firstMove) || 0) * Math.max(0, chance(line, move.color) - chance(initialDefense, move.color)), 0);
+      const legalReplies = new Map(after.moves({ verbose: true }).map(step => [uci(step), step]));
+      const temptingOffer = [...replyPolicy].reduce((sum, [reply, probability]) => {
+        const step = legalReplies.get(reply);
+        return sum + (step?.captured && candidate.motifs.some(m => m.kind === 'sacrifice' && m.square === step.to) ? probability : 0);
+      }, 0);
+      const likelyMistake = Math.max(0, ...[...replyPolicy].filter(([reply]) => reply !== (move.evaluationAfter.bestMove || initialDefense.firstMove)).map(([, probability]) => probability));
+      const score = knownRisk + 20 * temptingOffer + 8 * likelyMistake + 3 * (1 - defenseProbability) +
+        (candidate.motifs.some(m => m.kind === 'mate') ? 8 : 0) - 4 * playedProbability;
+      ranked.push({ ...candidate, playedProbability, replyPolicy, score });
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    const queue = ranked.slice(0, MAX_CANDIDATES);
     for (let index = 0; index < queue.length && current() && searches < MAX_SEARCHES; index += 1) {
       const candidate = queue[index];
-      const { move, before, after } = candidate;
+      const { move, before, after, playedProbability, replyPolicy } = candidate;
       try {
-        const history = game.positions.slice(Math.max(0, move.ply - 8), move.ply - 1).map(position => position.fen);
-        const selfElo = ratings[move.color], oppoElo = ratings[opposite(move.color)];
-        const playedPolicy = getPolicy(await predictor.predict({ fen: move.beforeFen, priorFens: history, selfElo, oppoElo }), before);
-        if (!current()) break;
-        if (!playedPolicy?.has(move.uci) || playedPolicy.get(move.uci) >= .20) continue;
-        const replyPolicy = getPolicy(await predictor.predict({
-          fen: move.afterFen, priorFens: [...history, move.beforeFen].slice(-7),
-          selfElo: oppoElo, oppoElo: selfElo,
-        }), after);
-        if (!current()) break;
-        if (!replyPolicy) continue;
-
         const root = await evaluate(move.beforeFen);
         const defense = await evaluate(move.afterFen);
-        if (!root || !defense || root.firstMove === move.uci || !Number.isFinite(root.cp) || !Number.isFinite(defense.cp)) continue;
+        if (!root || !defense || !Number.isFinite(root.cp) || !Number.isFinite(defense.cp)) continue;
         const loss = chance(root, move.color) - chance(defense, move.color);
-        if (loss < 1.5 || loss > 11 || Math.abs(root.cp - defense.cp) > 150 ||
-            chance(defense, move.color) < 30 || chance(defense, move.color) > 95) continue;
+        if (loss > 13 || Math.abs(root.cp - defense.cp) > 180 ||
+            chance(defense, move.color) < 25 || chance(defense, move.color) > 95) continue;
+        const bestOrEqual = root.firstMove === move.uci || move.classification === 'best';
+        if (bestOrEqual && (playedProbability >= .18 || (replyPolicy.get(defense.firstMove) || 0) > .25)) continue;
         const best = legal(before, root.firstMove);
         const defenseMove = legal(after, defense.firstMove);
         if (!best || !defenseMove || defense.pv[0] !== defenseMove.san) continue;
@@ -320,8 +409,8 @@ export async function annotateTrickyMoves(game, moves, options) {
         bestAfter.move(best);
         const bestKinds = new Set(createdMotifs(before, best, bestAfter,
           { lines: [root] }, { lines: [root] }).map(motif => motif.kind));
-        candidate.motifs = candidate.motifs.filter(motif => !bestKinds.has(motif.kind));
-        if (!candidate.motifs.length) continue;
+        // An identical immediate mate in a better move is not a special setup.
+        if (!bestOrEqual && bestKinds.has('mate') && candidate.motifs.some(m => m.kind === 'mate')) continue;
 
         const replies = [...replyPolicy].filter(([reply, probability]) => reply !== defense.firstMove && probability >= MIN_REPLY_PROBABILITY)
           .sort((a, b) => b[1] - a[1]).slice(0, MAX_REPLIES);
@@ -331,17 +420,19 @@ export async function annotateTrickyMoves(game, moves, options) {
           const line = await evaluate(move.afterFen, reply);
           if (!line) continue;
           const punishmentSwing = chance(line, move.color) - chance(defense, move.color);
-          if (punishmentSwing < 15) continue;
-          const threat = verifyThreat(candidate, line, reply);
+          if (punishmentSwing < 14) continue;
+          const threat = verifyThreat(candidate, line, reply) || verifyPracticalThreat(candidate, line, reply);
           if (!threat) continue;
           trapProbability += probability;
           expectedPunishment += probability * punishmentSwing;
           if (!example) example = threat;
-          if (trapProbability >= MIN_TRAP_PROBABILITY && expectedPunishment >= MIN_EXPECTED_PUNISHMENT) break;
+          if (trapProbability >= MIN_TRAP_PROBABILITY && expectedPunishment >= MIN_EXPECTED_PUNISHMENT &&
+              (example.kind === 'mate' || (trapProbability >= .20 && expectedPunishment >= 5))) break;
         }
-        if (example && trapProbability >= MIN_TRAP_PROBABILITY && expectedPunishment >= MIN_EXPECTED_PUNISHMENT && current()) {
+        if (example && trapProbability >= MIN_TRAP_PROBABILITY && expectedPunishment >= MIN_EXPECTED_PUNISHMENT &&
+            (example.kind === 'mate' || (trapProbability >= .20 && expectedPunishment >= 5)) && current()) {
           result[candidate.index].tricky = { ...example, defense: defenseMove.san,
-            playedProbability: playedPolicy.get(move.uci), trapProbability, expectedPunishment, version: 2 };
+            playedProbability, trapProbability, expectedPunishment, version: 3 };
         }
       } catch (_) {
         // Model/engine failures are optional evidence failures, not review failures.
@@ -351,6 +442,8 @@ export async function annotateTrickyMoves(game, moves, options) {
         if (onProgress && isCurrent()) onProgress(index + 1, queue.length);
       }
     }
+  } catch (_) {
+    // Prediction may fail during candidate ranking as well as verification.
   } finally { predictor.dispose(); }
   return result;
 }
