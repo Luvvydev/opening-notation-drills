@@ -283,3 +283,63 @@ test.each(practicalPositions.map(position => [position.name, position]))('verifi
     else expect(result.tricky).toBeNull();
   });
 });
+
+// Both replies lose the knight after ...h6, but Black's material advantage
+// comes with compensation. Real depth-16 engine lines sit below the generic
+// tactical-pressure thresholds; the newly defended capture square is key.
+function pieceTrapFixture(san = 'Re8', classification = 'good') {
+  const fen = 'r1bq1rk1/pp4bp/2p1pnp1/3p2N1/2PPp2P/1P2P1PB/PB3P2/2RQR1K1 b - - 3 16';
+  const before = new Chess(fen), after = new Chess(fen);
+  const played = after.move(san);
+  const root = { depth: 16, firstMove: classification === 'best' ? toUci(played) : 'd8e7',
+    cp: 0, pv: [classification === 'best' ? san : 'Qe7'] };
+  const defense = { depth: 16, firstMove: 'h3g2', cp: 6, pv: ['Bg2'] };
+  const branches = {
+    b2a3: { depth: 16, firstMove: 'b2a3', cp: -112,
+      pv: ['Ba3', 'h6', 'f4', 'hxg5', 'hxg5', 'Nh7'] },
+    f2f3: { depth: 16, firstMove: 'f2f3', cp: -151,
+      pv: ['f3', 'h6', 'f4', 'hxg5', 'hxg5', 'Nh7'] },
+  };
+  const move = { ...played, classification, ply: 1, uci: toUci(played), beforeFen: fen,
+    afterFen: after.fen(), evaluationBefore: {bestMove: root.firstMove, lines: [root]},
+    evaluationAfter: {bestMove: defense.firstMove, lines: [defense]} };
+  const policy = (board, weights) => {
+    const legal = board.moves({verbose: true}).map(toUci);
+    const rest = legal.filter(uci => weights[uci] === undefined);
+    const remaining = 1 - Object.values(weights).reduce((a,b) => a+b,0);
+    return legal.map(uci => [uci, weights[uci] === undefined ? remaining/rest.length : weights[uci]]);
+  };
+  const options = {
+    depth: 14, isCurrent: () => true,
+    predict: async ({fen: position}) => position === fen ? policy(before, {[move.uci]: .193})
+      : policy(after, {[defense.firstMove]: .10, b2a3: .234, f2f3: .139, c4d5: .257}),
+    evaluateFen: async (position, {searchMoves}) => {
+      const line = position === fen ? root : searchMoves ? branches[searchMoves[0]] : defense;
+      return line ? {bestMove: line.firstMove, lines: [line]} : {lines: []};
+    },
+  };
+  return {move, options, game: {positions: [{fen}, {fen: after.fen()}]}, branches};
+}
+
+test.each(['good', 'best'])('verifies a concrete trapped-piece setup at realistic reply probabilities (%s)', async classification => {
+  const {move, options, game} = pieceTrapFixture('Re8', classification);
+  const [result] = await annotateTrickyMoves(game, [move], options);
+  expect(result.classification).toBe(classification);
+  expect(getDisplayClassification(result)).toBe('tricky');
+  expect(result.tricky).toMatchObject({kind: 'pressure', reply: 'Ba3', punishment: 'h6'});
+  expect(result.tricky.trapProbability).toBeCloseTo(.373);
+});
+
+test('does not relax pressure thresholds when the setup does not newly guard the trapped piece’s capture', async () => {
+  const {move, options, game} = pieceTrapFixture('Kh8');
+  const [result] = await annotateTrickyMoves(game, [move], options);
+  expect(result.tricky).toBeNull();
+});
+
+test('requires a legal continuation that actually wins the trapped piece', async () => {
+  const {move, options, game, branches} = pieceTrapFixture();
+  branches.b2a3.pv = ['Ba3', 'h6', 'f4'];
+  branches.f2f3.pv = ['f3', 'h6', 'f4', 'hxg5', 'Qz9'];
+  const [result] = await annotateTrickyMoves(game, [move], options);
+  expect(result.tricky).toBeNull();
+});

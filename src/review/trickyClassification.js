@@ -18,6 +18,11 @@ const MAX_POLICY_CANDIDATES = 40;
 const MIN_REPLY_PROBABILITY = .02;
 const MIN_TRAP_PROBABILITY = .06;
 const MIN_EXPECTED_PUNISHMENT = 3;
+// A concrete piece trap can still be dangerous when compensation limits the
+// engine swing. Require a substantial predicted risk and a verified piece loss.
+const MIN_PIECE_TRAP_SWING = 10;
+const MIN_PIECE_TRAP_PROBABILITY = .20;
+const MIN_PIECE_TRAP_PUNISHMENT = 3;
 
 export const trickyMotifLabels = {
   mate: 'checkmate', fork: 'a fork', discovered: 'a discovered attack',
@@ -265,6 +270,58 @@ function verifyPracticalThreat(candidate, line, replyUci) {
   return kind ? { kind, reply: reply.san, punishment, line: variation } : null;
 }
 
+// Detect a specific quiet setup: the played piece newly guards a capture
+// square of an opponent minor/major piece. A subsequent pawn attack must
+// actually win that piece in a legal PV, including the opponent's response.
+// This is narrower than merely seeing an attack or a favorable engine score.
+function verifyPieceTrap(candidate, line, replyUci) {
+  const { before, after, played, move } = candidate;
+  if (played.captured || /[+#]$/.test(played.san)) return null;
+  const game = new Chess(after.fen());
+  const reply = legal(game, replyUci);
+  if (!reply || line.pv?.[0] !== reply.san || line.pv.length < 4) return null;
+  game.move(reply);
+  const attack = game.moves({ verbose: true }).find(step => step.san === line.pv[1]);
+  if (!attack || attack.piece !== 'p' || attack.captured) return null;
+  const initialMaterial = material(game, move.color);
+  // Compare to the position before the reply as well, so an unrelated
+  // material concession on the reply cannot manufacture a piece trap.
+  const baseline = Math.max(initialMaterial, material(after, move.color));
+  game.move(attack);
+  const pawn = game.get(attack.to);
+  const movedPiece = after.get(played.to);
+  const oldPiece = before.get(played.from);
+  const targets = [];
+  game.board().forEach((row, r) => row.forEach((piece, f) => {
+    const square = files[f] + (8 - r);
+    if (!piece || piece.color === move.color || !['n', 'b', 'r', 'q'].includes(piece.type) ||
+        before.get(square)?.type !== piece.type || after.get(square)?.color !== piece.color ||
+        !attacks(game, attack.to, square, pawn)) return;
+    const guardedCapture = after.board().some((rank, y) => rank.some((guarded, x) => {
+      const to = files[x] + (8 - y);
+      return guarded && guarded.color === move.color &&
+        attacks(after, square, to, piece) && attacks(after, played.to, to, movedPiece) &&
+        !attacks(before, played.from, to, oldPiece);
+    }));
+    if (guardedCapture) targets.push(square);
+  }));
+  if (!targets.length) return null;
+  let captured = false, won = false;
+  const variation = line.pv.slice(0, 10);
+  for (let i = 2; i < variation.length; i += 1) {
+    const step = game.moves({ verbose: true }).find(option => option.san === variation[i]);
+    if (!step) return null;
+    if (step.color !== move.color && targets.includes(step.from)) targets.splice(targets.indexOf(step.from), 1);
+    if (step.color === move.color && step.from === attack.to && step.captured && targets.includes(step.to)) captured = true;
+    game.move(step);
+    if (captured && material(game, move.color) - baseline >= 2 &&
+        (step.color !== move.color || !game.moves({ verbose: true }).some(next => next.captured && next.to === step.to))) {
+      won = true;
+    }
+  }
+  return won ? { kind: 'pressure', reply: reply.san, punishment: attack.san, line: variation } : null;
+}
+
 // Maia is conditioned on a Lichess scale. Imported ratings are provisional
 // inputs, not calibrated cross-site equivalents. Unknown ratings use 1200.
 export function trickyRatings(game) {
@@ -401,7 +458,10 @@ export async function annotateTrickyMoves(game, moves, options) {
         if (loss > 13 || Math.abs(root.cp - defense.cp) > 180 ||
             chance(defense, move.color) < 25 || chance(defense, move.color) > 95) continue;
         const bestOrEqual = root.firstMove === move.uci || move.classification === 'best';
-        if (bestOrEqual && (playedProbability >= .18 || (replyPolicy.get(defense.firstMove) || 0) > .25)) continue;
+        if (bestOrEqual && (replyPolicy.get(defense.firstMove) || 0) > .25) continue;
+        // A moderately plausible best move needs stronger, concrete piece-trap
+        // evidence rather than the generic tactical-pressure path.
+        const requiresPieceTrap = bestOrEqual && playedProbability >= .18;
         const best = legal(before, root.firstMove);
         const defenseMove = legal(after, defense.firstMove);
         if (!best || !defenseMove || defense.pv[0] !== defenseMove.san) continue;
@@ -416,23 +476,39 @@ export async function annotateTrickyMoves(game, moves, options) {
           .sort((a, b) => b[1] - a[1]).slice(0, MAX_REPLIES);
         if (replies.reduce((sum, [, probability]) => sum + probability, 0) < MIN_TRAP_PROBABILITY) continue;
         let trapProbability = 0, expectedPunishment = 0, example = null;
+        let pieceTrapProbability = 0, pieceTrapPunishment = 0, pieceTrapExample = null;
+        const standardVerified = () => !requiresPieceTrap && example &&
+          trapProbability >= MIN_TRAP_PROBABILITY && expectedPunishment >= MIN_EXPECTED_PUNISHMENT &&
+          (example.kind === 'mate' || (trapProbability >= .20 && expectedPunishment >= 5));
+        const pieceTrapVerified = () => pieceTrapExample &&
+          pieceTrapProbability >= MIN_PIECE_TRAP_PROBABILITY && pieceTrapPunishment >= MIN_PIECE_TRAP_PUNISHMENT;
         for (const [reply, probability] of replies) {
           const line = await evaluate(move.afterFen, reply);
           if (!line) continue;
           const punishmentSwing = chance(line, move.color) - chance(defense, move.color);
-          if (punishmentSwing < 14) continue;
-          const threat = verifyThreat(candidate, line, reply) || verifyPracticalThreat(candidate, line, reply);
-          if (!threat) continue;
-          trapProbability += probability;
-          expectedPunishment += probability * punishmentSwing;
-          if (!example) example = threat;
-          if (trapProbability >= MIN_TRAP_PROBABILITY && expectedPunishment >= MIN_EXPECTED_PUNISHMENT &&
-              (example.kind === 'mate' || (trapProbability >= .20 && expectedPunishment >= 5))) break;
+          if (punishmentSwing >= MIN_PIECE_TRAP_SWING) {
+            const pieceTrap = verifyPieceTrap(candidate, line, reply);
+            if (pieceTrap) {
+              pieceTrapProbability += probability;
+              pieceTrapPunishment += probability * punishmentSwing;
+              if (!pieceTrapExample) pieceTrapExample = pieceTrap;
+            }
+          }
+          if (punishmentSwing >= 14 && !requiresPieceTrap) {
+            const threat = verifyThreat(candidate, line, reply) || verifyPracticalThreat(candidate, line, reply);
+            if (threat) {
+              trapProbability += probability;
+              expectedPunishment += probability * punishmentSwing;
+              if (!example) example = threat;
+            }
+          }
+          if (standardVerified() || pieceTrapVerified()) break;
         }
-        if (example && trapProbability >= MIN_TRAP_PROBABILITY && expectedPunishment >= MIN_EXPECTED_PUNISHMENT &&
-            (example.kind === 'mate' || (trapProbability >= .20 && expectedPunishment >= 5)) && current()) {
-          result[candidate.index].tricky = { ...example, defense: defenseMove.san,
-            playedProbability, trapProbability, expectedPunishment, version: 3 };
+        if (current() && (standardVerified() || pieceTrapVerified())) {
+          const usePieceTrap = !standardVerified();
+          result[candidate.index].tricky = { ...(usePieceTrap ? pieceTrapExample : example), defense: defenseMove.san,
+            playedProbability, trapProbability: usePieceTrap ? pieceTrapProbability : trapProbability,
+            expectedPunishment: usePieceTrap ? pieceTrapPunishment : expectedPunishment, version: 3 };
         }
       } catch (_) {
         // Model/engine failures are optional evidence failures, not review failures.
