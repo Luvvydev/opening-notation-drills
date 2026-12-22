@@ -24,8 +24,8 @@
     "static/js/8.d51085e0.chunk.js": "/static/js/8.d51085e0.chunk.js",
     "static/js/8.d51085e0.chunk.js.map": "/static/js/8.d51085e0.chunk.js.map",
     "static/css/9.71d3f087.chunk.css": "/static/css/9.71d3f087.chunk.css",
-    "static/js/9.bbcd5b60.chunk.js": "/static/js/9.bbcd5b60.chunk.js",
-    "static/js/9.bbcd5b60.chunk.js.map": "/static/js/9.bbcd5b60.chunk.js.map",
+    "static/js/9.995b0f37.chunk.js": "/static/js/9.995b0f37.chunk.js",
+    "static/js/9.995b0f37.chunk.js.map": "/static/js/9.995b0f37.chunk.js.map",
     "static/css/10.ebc5ab4b.chunk.css": "/static/css/10.ebc5ab4b.chunk.css",
     "static/js/10.b0f8c535.chunk.js": "/static/js/10.b0f8c535.chunk.js",
     "static/js/10.b0f8c535.chunk.js.map": "/static/js/10.b0f8c535.chunk.js.map",
@@ -39,10 +39,10 @@
     "static/js/14.22c21b0c.chunk.js": "/static/js/14.22c21b0c.chunk.js",
     "static/js/14.22c21b0c.chunk.js.map": "/static/js/14.22c21b0c.chunk.js.map",
     "main.css": "/static/css/main.c32ba93d.chunk.css",
-    "main.js": "/static/js/main.7d431cfd.chunk.js",
-    "main.js.map": "/static/js/main.7d431cfd.chunk.js.map",
-    "runtime-main.js": "/static/js/runtime-main.39964621.js",
-    "runtime-main.js.map": "/static/js/runtime-main.39964621.js.map",
+    "main.js": "/static/js/main.cbc81bab.chunk.js",
+    "main.js.map": "/static/js/main.cbc81bab.chunk.js.map",
+    "runtime-main.js": "/static/js/runtime-main.061a385c.js",
+    "runtime-main.js.map": "/static/js/runtime-main.061a385c.js.map",
     "static/js/17.4d0fc706.chunk.js": "/static/js/17.4d0fc706.chunk.js",
     "static/js/17.4d0fc706.chunk.js.map": "/static/js/17.4d0fc706.chunk.js.map",
     "static/css/18.0371625b.chunk.css": "/static/css/18.0371625b.chunk.css",
@@ -66,7 +66,7 @@
     "static/js/25.c229418c.chunk.js": "/static/js/25.c229418c.chunk.js",
     "static/js/25.c229418c.chunk.js.map": "/static/js/25.c229418c.chunk.js.map",
     "index.html": "/index.html",
-    "precache-manifest.fdf7c3f3b68a179307dd4a8cad66b3df.js": "/precache-manifest.fdf7c3f3b68a179307dd4a8cad66b3df.js",
+    "precache-manifest.39f2e58b7c67d94475ecd5c6d160478a.js": "/precache-manifest.39f2e58b7c67d94475ecd5c6d160478a.js",
     "service-worker.js": "/service-worker.js",
     "static/css/10.ebc5ab4b.chunk.css.map": "/static/css/10.ebc5ab4b.chunk.css.map",
     "static/css/11.2559d4c3.chunk.css.map": "/static/css/11.2559d4c3.chunk.css.map",
@@ -87,9 +87,9 @@
     "static/media/chessdrillslogo.png": "/static/media/chessdrillslogo.060fa36e.png"
   },
   "entrypoints": [
-    "static/js/runtime-main.39964621.js",
+    "static/js/runtime-main.061a385c.js",
     "static/js/17.4d0fc706.chunk.js",
     "static/css/main.c32ba93d.chunk.css",
-    "static/js/main.7d431cfd.chunk.js"
+    "static/js/main.cbc81bab.chunk.js"
   ]
 }
