@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Switch } from 'react-router-dom';
 import About from './About';
 import { useAuth } from '../auth/AuthProvider';
 import { httpsCallable } from 'firebase/functions';
+import { runTransaction } from 'firebase/firestore';
+import { trackEvent } from '../utils/trackEvent';
 
 jest.mock('../auth/AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('../firebase', () => ({ db: {}, functions: {}, serverTimestamp: jest.fn() }));
@@ -96,4 +98,25 @@ test('eligible accounts can try Premium for 3 days without a card', () => {
   const screen = render(<About />);
   expect(screen.getByRole('heading', { name: 'Try Premium free for 3 days' })).toBeTruthy();
   expect(screen.getByText(/try every premium feature\. no card required/i)).toBeTruthy();
+});
+
+test('trial click and successful activation are separate events', async () => {
+  runTransaction.mockResolvedValue(undefined);
+  const history = { replace: jest.fn() };
+  const screen = render(<About history={history} location={{ state: { from: '/practice' } }} />);
+  expect(trackEvent).toHaveBeenCalledWith('premium_page_view', expect.objectContaining({ auth_state: 'signed_in' }), expect.anything(), { persist: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  await wait(() => expect(trackEvent).toHaveBeenCalledWith('trial_activated', expect.anything(), expect.anything(), { persist: false }));
+  expect(trackEvent).toHaveBeenCalledWith('trial_start_click', expect.anything(), expect.anything(), { persist: false });
+  expect(history.replace).toHaveBeenCalledWith('/practice');
+});
+
+test('failed checkout reports failure without reporting redirect or purchase', async () => {
+  httpsCallable.mockReturnValue(jest.fn().mockRejectedValue(new Error('request failed')));
+  const screen = render(<About />);
+  fireEvent.click(screen.getByRole('button', { name: /Continue with Card/ }));
+  await wait(() => expect(trackEvent).toHaveBeenCalledWith('checkout_failed', expect.objectContaining({ failure_reason: 'checkout_request' }), expect.anything(), { persist: false }));
+  expect(trackEvent.mock.calls.map(args => args[0])).toEqual(expect.arrayContaining(['checkout_cta_click', 'checkout_start']));
+  expect(trackEvent.mock.calls.map(args => args[0])).not.toContain('checkout_redirect');
+  expect(trackEvent.mock.calls.map(args => args[0])).not.toContain('purchase');
 });

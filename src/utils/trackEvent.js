@@ -24,7 +24,10 @@ function nowMs() {
 
 function getWindowPath() {
   if (typeof window === "undefined") return "";
-  return `${window.location.pathname || "/"}${window.location.search || ""}`;
+  const pathname = window.location.pathname || "/";
+  // Do not add PayPal return tokens to our custom path parameter.
+  if (pathname.startsWith("/payment/")) return pathname;
+  return `${pathname}${window.location.search || ""}`;
 }
 
 function safeLocalStorageGet(key) {
@@ -190,9 +193,15 @@ export function trackEvent(name, params = {}, user = null, options = {}) {
   if (isLocalTest()) return;
   const eventName = sanitizeEventName(name);
   const signupEvent = eventName === "signup_complete" || eventName === "signup_page_view";
-  const eventParams = sanitizeParams(signupEvent
+  const monetizationEvent = /^(premium_page_view|trial_start_click|trial_activated|trial_activation_failed|checkout_cta_click|checkout_start|checkout_redirect|checkout_failed|checkout_cancelled|purchase|purchase_completed)$/.test(eventName);
+  const eventParams = sanitizeParams(signupEvent || monetizationEvent
     ? { ...params, ...discoveryParams(), ...entryParams() }
     : eventName === "first_visit" ? { ...params, ...discoveryParams() } : params);
+
+  // GA4 expects ecommerce items as an array, not a JSON string.
+  if (eventName === "purchase" && Array.isArray(params.items)) {
+    eventParams.items = params.items.slice(0, 10).map(item => sanitizeParams(item));
+  }
 
   if (eventName === "signup_complete") {
     try {
@@ -342,4 +351,32 @@ export function trackRedditPurchase(purchase) {
     redditPurchasesSent.add(key);
     safeLocalStorageSet(key, "1");
   } catch (_) {}
+}
+
+// The existing callable only returns a completed, positive PayPal payment
+// belonging to the authenticated user. Never infer a purchase from membership.
+const verifiedPurchasesSent = new Set();
+export function trackVerifiedPurchase(purchase, user) {
+  if (isLocalTest() || !user?.uid || !purchase ||
+      typeof purchase.conversionId !== "string" || !purchase.conversionId ||
+      !Number.isFinite(purchase.value) || purchase.value <= 0 ||
+      !/^[A-Z]{3}$/.test(purchase.currency || "")) return;
+  const params = {
+    transaction_id: purchase.conversionId,
+    value: purchase.value,
+    currency: purchase.currency
+  };
+  const emit = (eventName, key, payload) => {
+    if (verifiedPurchasesSent.has(key) || safeLocalStorageGet(key)) return;
+    trackEvent(eventName, payload, user, { persist: false });
+    verifiedPurchasesSent.add(key);
+    safeLocalStorageSet(key, "1");
+  };
+  // Preserve the existing custom event and its deduplication marker.
+  emit("purchase_completed", "chessdrills.purchase_event." + purchase.conversionId, params);
+  // Standard GA4 purchase event; transaction_id also enables GA deduplication.
+  emit("purchase", "chessdrills.purchase_ga4." + purchase.conversionId, {
+    ...params,
+    items: [{ item_id: "chessdrills_premium", item_name: "ChessDrills Premium", price: purchase.value, quantity: 1 }]
+  });
 }

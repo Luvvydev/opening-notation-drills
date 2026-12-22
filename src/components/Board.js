@@ -1,3 +1,4 @@
+import { reportTrainingActivity } from "../utils/trainingActivity";
 import React, { Component } from 'react';
 import Chessboard from "chessboardjsx";
 import * as ChessModule from 'chess.js';
@@ -338,6 +339,7 @@ class Board extends Component {
 
         const onLand = () => {
           this.playCorrectMoveSound(!!move.captured);
+          reportTrainingActivity("notation");
           this.showCorrectConfetti();
           this.setState({
             answer: 'correct',

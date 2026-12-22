@@ -44,6 +44,7 @@ import EvaluationBar, { LiveEvaluationBar } from './EvaluationBar';
 import { clamp, getPositionLabel, getPositionWinPercentage, getResultProperty, parseEvaluationResults, uciToMoveObject } from '../review/positionEvaluation';
 import { createReviewWorkerHandle, disposeReviewWorkerHandle, releaseIdleReviewPool, LEGACY_ENGINE_PATH, sendCommandsToWorker, WASM_ENGINE_PATH } from '../review/stockfishWorker';
 import { trackEvent, getExperimentVariant } from '../utils/trackEvent';
+import { reportTrainingActivity } from '../utils/trainingActivity';
 import { buildSavedReview, buildWeaknessScanReview, TRAINING_POSITIONS_ADDED, trainingRequest } from '../training/workspace';
 import { isCriticalMove as classifyCriticalMove, getSacrificeCandidate as detectSacrificeCandidate } from '../review/tacticalClassification';
 import { annotateTrickyMoves, getDisplayClassification, trickyMotifLabels } from '../review/trickyClassification';
@@ -2640,7 +2641,8 @@ function GameReview({ active = true }) {
     if (!hasFullReview || reviewTrackedRef.current) return;
     reviewTrackedRef.current = true;
     trackEvent('game_review_complete', { source: 'game_review', engine: engineBackendRef.current.path === WASM_ENGINE_PATH ? 'stockfish_17_lite' : 'stockfish_11', depth, multi_pv: multiPv }, null, { persist: false });
-  }, [hasFullReview, depth, multiPv]);
+    if (user?.uid) reportTrainingActivity('game_review', user.uid);
+  }, [hasFullReview, depth, multiPv, user]);
   useEffect(() => {
     if (Object.keys(puzzleResults).length === 0 || puzzleTrackedRef.current) return;
     puzzleTrackedRef.current = true;
@@ -2833,6 +2835,7 @@ function GameReview({ active = true }) {
 
   const setPuzzleOutcome = useCallback((puzzleId, outcome) => {
     if (!puzzleId || !outcome) return;
+    if (outcome === 'solved' && user?.uid) reportTrainingActivity('review_puzzles', user.uid);
 
     setPuzzleResults((previous) => {
       const existing = previous[puzzleId];
@@ -2845,7 +2848,7 @@ function GameReview({ active = true }) {
         [puzzleId]: outcome,
       };
     });
-  }, []);
+  }, [user]);
 
   const markPuzzleReviewed = useCallback((puzzle) => {
     const key = puzzleReviewKey(puzzle);

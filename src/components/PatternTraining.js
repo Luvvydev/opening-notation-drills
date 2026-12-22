@@ -1,3 +1,4 @@
+import { reportTrainingActivity } from "../utils/trainingActivity";
 import { recordDailyObjective, PATTERN_DAILY_TARGET } from "../training/dailyObjectives";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Chessboard from "chessboardjsx";
@@ -102,6 +103,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
     const promotion = expected.startsWith(from + to) ? expected[4] || "q" : "q";
     const played = position.move({ from, to, promotion });
     if (!played) { playSound("illegal"); return; }
+    reportTrainingActivity("pattern_recognition");
     locked.current = true;
     setSelected(null);
     setHint(false);

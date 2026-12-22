@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { httpsCallable } from "firebase/functions";
 import TopNav from "./TopNav";
 import SEO from "./SEO";
 import { functions } from "../firebase";
 import { useAuth } from "../auth/AuthProvider";
-import { trackRedditPurchase, trackEvent } from "../utils/trackEvent";
+import { trackRedditPurchase, trackVerifiedPurchase, trackEvent } from "../utils/trackEvent";
 import "./PaymentReturn.css";
 
 function getQueryParam(search, name) {
@@ -24,6 +24,20 @@ export default function PaymentReturn(props) {
   const search = props && props.location ? props.location.search : "";
   const path = props && props.location ? props.location.pathname : "";
   const isCancel = path.indexOf("/payment/cancel") === 0;
+  const cancelTracked = useRef(false);
+
+  useEffect(() => {
+    if (!isCancel || authLoading || cancelTracked.current || getQueryParam(search, "provider") !== "paypal") return;
+    cancelTracked.current = true;
+    const plan = getQueryParam(search, "plan");
+    const method = getQueryParam(search, "method");
+    if (!["monthly", "yearly"].includes(plan) || !["paypal", "card"].includes(method)) return;
+    try {
+      if (window.sessionStorage.getItem("chessdrills.checkout_cancelled.v1")) return;
+      window.sessionStorage.setItem("chessdrills.checkout_cancelled.v1", "1");
+    } catch (_) {}
+    trackEvent("checkout_cancelled", { source: "paypal_return", plan, method }, user, { persist: false });
+  }, [isCancel, authLoading, search, user]);
 
   const subscriptionId = useMemo(() => {
     return (
@@ -109,13 +123,7 @@ export default function PaymentReturn(props) {
         const purchase = result && result.data && result.data.purchase;
         if (purchase) {
           trackRedditPurchase(purchase);
-          try {
-            const key = "chessdrills.purchase_event." + purchase.conversionId;
-            if (!localStorage.getItem(key)) {
-              trackEvent("purchase_completed", { transaction_id: purchase.conversionId, value: purchase.value, currency: purchase.currency }, null, { persist: false });
-              localStorage.setItem(key, "1");
-            }
-          } catch (_) {}
+          trackVerifiedPurchase(purchase, user);
           return;
         }
       } catch (_) {

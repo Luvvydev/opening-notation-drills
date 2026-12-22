@@ -1,5 +1,5 @@
 import { logEvent } from "firebase/analytics";
-import { trackEvent } from "./trackEvent";
+import { trackEvent, trackVerifiedPurchase } from "./trackEvent";
 
 jest.mock("firebase/analytics", () => ({
   getAnalytics: jest.fn(() => ({})),
@@ -60,4 +60,34 @@ test("first-touch attribution works when the current entry is unavailable", asyn
     discovery_channel: "organic_search", discovery_source: "google", discovery_landing: "/openings"
   });
   expect(signup[2]).not.toHaveProperty("entry_channel");
+});
+
+test("verified positive payment emits the legacy and standard GA purchase once", async () => {
+  const purchase = { conversionId: "test-purchase-abc", currency: "USD", value: 5.99 };
+  const user = { uid: "test-user" };
+  window.location.pathname = "/payment/success";
+  window.location.search = "?subscription_id=not-for-analytics";
+  trackVerifiedPurchase(purchase, user);
+  trackVerifiedPurchase(purchase, user);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const legacy = logEvent.mock.calls.filter(args => args[1] === "purchase_completed");
+  const standard = logEvent.mock.calls.filter(args => args[1] === "purchase");
+  expect(legacy).toHaveLength(1);
+  expect(standard).toHaveLength(1);
+  expect(standard[0][2]).toMatchObject({
+    transaction_id: "test-purchase-abc",
+    value: 5.99,
+    currency: "USD",
+    path: "/payment/success",
+    items: [{ item_id: "chessdrills_premium", item_name: "ChessDrills Premium", price: 5.99, quantity: 1 }]
+  });
+  expect(standard[0][2]).not.toHaveProperty("uid");
+});
+
+test("unverified, invalid or signed-out payment cannot emit purchase events", async () => {
+  trackVerifiedPurchase(null, { uid: "test-user" });
+  trackVerifiedPurchase({ conversionId: "bad", currency: "USD", value: 0 }, { uid: "test-user" });
+  trackVerifiedPurchase({ conversionId: "guest", currency: "USD", value: 10 }, null);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(logEvent).not.toHaveBeenCalled();
 });

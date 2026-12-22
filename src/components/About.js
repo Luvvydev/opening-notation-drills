@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Redirect } from 'react-router-dom';
 import WorkspaceIcon from './WorkspaceIcon';
 import TopNav from './TopNav';
@@ -26,6 +26,14 @@ export default function About(props) {
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   const [selectedPlan, setSelectedPlan] = useState("yearly");
+  const pricingTracked = useRef(false);
+  const checkingMembership = authLoading || Boolean(user && userDocLoading);
+
+  useEffect(() => {
+    if (checkingMembership || hasPaidMembership || pricingTracked.current) return;
+    pricingTracked.current = true;
+    trackEvent("premium_page_view", { source: "about", auth_state: user ? "signed_in" : "guest" }, user, { persist: false });
+  }, [checkingMembership, hasPaidMembership, user]);
 
   const fromState = props && props.location && props.location.state ? props.location.state : null;
   const reason = fromState && fromState.reason ? String(fromState.reason) : "";
@@ -62,6 +70,7 @@ export default function About(props) {
   };
 
   const startFreeTrial = async () => {
+    trackEvent("trial_start_click", { source: "about_free_trial", auth_state: user ? "signed_in" : "guest" }, user, { persist: false });
     if (!user) {
       goToSignup();
       return;
@@ -97,9 +106,11 @@ export default function About(props) {
         }, { merge: true });
       });
 
+      trackEvent("trial_activated", { source: "about_free_trial", plan: "free_trial" }, user, { persist: false });
       trackOncePerUser(user, "trial_start", { source: "about_free_trial", plan: "free_trial" });
       goBack();
     } catch (_) {
+      trackEvent("trial_activation_failed", { source: "about_free_trial" }, user, { persist: false });
       alert("Could not start the free trial. Please try again.");
     } finally {
       setTrialBusy(false);
@@ -109,6 +120,7 @@ export default function About(props) {
   const paymentOptions = PAYMENT_METHODS;
 
   const openPaymentLink = async (method) => {
+    trackEvent("checkout_cta_click", { source: "about", plan: selectedPlan, method: method.key, auth_state: user ? "signed_in" : "guest" }, user, { persist: false });
     if (!user) {
       goToSignup();
       return;
@@ -123,6 +135,7 @@ export default function About(props) {
     setCheckoutError("");
 
     try {
+      try { window.sessionStorage.removeItem("chessdrills.checkout_cancelled.v1"); } catch (_) {}
       trackEvent("checkout_start", { source: "about", plan: selectedPlan, method: method.key }, user);
 
       const createPaypalCheckout = httpsCallable(functions, "createPaypalCheckout");
@@ -143,10 +156,15 @@ export default function About(props) {
         throw new Error("missing_approval_url");
       }
 
+      trackEvent("checkout_redirect", { source: "about", plan: selectedPlan, method: method.key }, user, { persist: false });
       go(approvalUrl);
     } catch (err) {
       setCheckoutBusy(false);
       const message = err && err.message ? String(err.message) : "Could not start checkout.";
+      trackEvent("checkout_failed", {
+        source: "about", plan: selectedPlan, method: method.key,
+        failure_reason: message === "missing_approval_url" ? "missing_approval_url" : message.indexOf("PAYPAL_") >= 0 ? "payment_setup" : "checkout_request"
+      }, user, { persist: false });
       setCheckoutError(message.indexOf("PAYPAL_") >= 0
         ? "Payment setup is missing on the server. Check the PayPal function environment variables."
         : "Could not start checkout. Please try again.");
@@ -158,7 +176,6 @@ export default function About(props) {
     setSelectedPlan(plan);
   };
 
-  const checkingMembership = authLoading || Boolean(user && userDocLoading);
   if (!checkingMembership && hasPaidMembership) return <Redirect to="/profile#membership" />;
 
   return (

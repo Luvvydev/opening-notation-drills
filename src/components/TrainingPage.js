@@ -1,3 +1,4 @@
+import { reportTrainingActivity } from "../utils/trainingActivity";
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import Chessboard from "chessboardjsx";
@@ -88,6 +89,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
       const result = await trainingRequest({ action: "attempt", itemId: item.id, ...nextAttempt });
       // Credit the saved review before checking the component is still mounted.
       recordDailyMistakePosition(uid, item.id, dailyTraining?.[ymdLocal()]);
+      reportTrainingActivity("saved_mistakes", uid);
       if (!mounted.current) return;
       setRecorded(result.duplicate ? "duplicate" : "saved");
       if (result.duplicate) {

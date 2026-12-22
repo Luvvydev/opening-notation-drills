@@ -1,3 +1,4 @@
+import { reportTrainingActivity } from "../utils/trainingActivity";
 import React, { useState, useEffect } from 'react';
 import Chessboard from 'chessboardjsx';
 import { BOARD_THEMES, DEFAULT_THEME } from '../theme/boardThemes';
@@ -57,6 +58,7 @@ export default function VisualizationDrill({ mode, orientation, showNotation, ca
   const answer = correct => {
     if (feedback !== null) return;
     setFeedback(correct);
+    if (correct) reportTrainingActivity("visualization");
     setScore(previous => ({ correct: previous.correct + Number(correct), total: previous.total + 1 }));
   };
 

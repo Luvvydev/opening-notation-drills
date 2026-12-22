@@ -1,3 +1,4 @@
+import { reportTrainingActivity } from "../utils/trainingActivity";
 import { readDailyVision, recordDailyVisionPosition, VISION_DAILY_TARGET } from "../training/dailyObjectives";
 import { ymdLocal } from "../utils/streak";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -198,6 +199,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
   }
   function creditPosition(current) {
     const result = recordDailyVisionPosition(uid, current.queue[current.index].id, dailyTraining?.[ymdLocal()]);
+    if (uid) reportTrainingActivity("board_vision", uid);
     current.objectiveEarned = current.objectiveEarned || result.earned;
   }
   function select(square) {

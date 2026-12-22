@@ -1,3 +1,4 @@
+import { reportTrainingActivity } from "../utils/trainingActivity";
 import React, { Component } from "react";
 import Chessboard from "chessboardjsx";
 import * as ChessModule from "chess.js";
@@ -2327,6 +2328,7 @@ onCompletedLine = () => {
   const prestigeJustUnlocked = !prestigeWasReady && prestigeIsReady;
 
   trackEvent("opening_line_completed", { opening: this.state.openingKey, mode, clean: wasClean }, this.props.user, { persist: false });
+  if (this.props.user?.uid) reportTrainingActivity("openings", this.props.user.uid);
 
   if (mode === "practice" && !wasClean) {
     // Practice still advances, but unclean completions will be prioritized again soon.

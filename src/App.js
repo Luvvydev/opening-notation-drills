@@ -14,7 +14,8 @@ import { schedulePagePreloads } from './utils/preloadPages';
 import { publicProfileUrl } from './utils/publicProfileUrl';
 import { installWeaknessCloudSync } from './review/weaknessCloudSync';
 import { installCloudSync } from './utils/cloudSync';
-import { trackDay2Return, trackDiscoveryEntry, trackFirstVisit, trackMembershipMilestones } from './utils/trackEvent';
+import { trackDay2Return, trackDiscoveryEntry, trackFirstVisit, trackMembershipMilestones, trackEvent } from './utils/trackEvent';
+import { installRegisteredActivityTracking } from './utils/trainingActivity';
 
 const Home = lazy(() => import('./components/Home'));
 const About = lazy(() => import('./components/About'));
@@ -71,6 +72,8 @@ function AnalyticsInstaller() {
     trackFirstVisit(user);
     trackDay2Return(user);
   }, [user]);
+
+  useEffect(() => installRegisteredActivityTracking(user, trackEvent), [user]);
 
   useEffect(() => {
     trackMembershipMilestones(user, userDoc);
