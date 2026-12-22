@@ -159,6 +159,18 @@ function discoveryParams() {
   } catch (_) { return {}; }
 }
 
+function entryParams() {
+  try {
+    const entry = JSON.parse(window.sessionStorage.getItem("chessdrills.discovery.entry.v1") || "null");
+    if (!entry || !entry.at) return {};
+    return {
+      entry_channel: entry.channel,
+      entry_source: entry.source,
+      entry_landing: entry.landing
+    };
+  } catch (_) { return {}; }
+}
+
 export function trackDiscoveryEntry(user = null) {
   if (isLocalTest()) return;
   try {
@@ -177,7 +189,10 @@ export function trackDiscoveryEntry(user = null) {
 export function trackEvent(name, params = {}, user = null, options = {}) {
   if (isLocalTest()) return;
   const eventName = sanitizeEventName(name);
-  const eventParams = sanitizeParams(eventName === "signup_complete" || eventName === "first_visit" ? { ...params, ...discoveryParams() } : params);
+  const signupEvent = eventName === "signup_complete" || eventName === "signup_page_view";
+  const eventParams = sanitizeParams(signupEvent
+    ? { ...params, ...discoveryParams(), ...entryParams() }
+    : eventName === "first_visit" ? { ...params, ...discoveryParams() } : params);
 
   if (eventName === "signup_complete") {
     try {

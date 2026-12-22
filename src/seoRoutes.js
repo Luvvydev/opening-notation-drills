@@ -9,9 +9,9 @@ const home = {
 const routes = {
   '/': home,
   '/home': home,
-  '/my-games': { title: 'Free Chess Game Review and Mistake Puzzles | ChessDrills', description: 'Import Chess.com or Lichess games or paste PGN. Review individual games and practice their mistakes free without an account.', heading: 'Free chess game review', canonical: '/my-games/' },
+  '/my-games': { title: 'Free Chess Game Review | Unlimited Analysis | ChessDrills', description: 'Review unlimited Chess.com or Lichess games or paste PGN. Find mistakes and tricky moves, then practice positions from each game. No account needed.', heading: 'Free chess game review', canonical: '/my-games/' },
   '/review': { alias: '/my-games' },
-  '/openings': { title: 'Chess Opening Trainer | ChessDrills', description: 'Learn chess openings on a playable board with move explanations. Practice and drill your repertoire.', heading: 'Chess opening trainer', canonical: '/openings/' },
+  '/openings': { title: 'Chess Opening Trainer: Free Interactive Lessons | ChessDrills', description: 'Learn every ChessDrills opening course free on an interactive board with move explanations. Try five free Practice and Drill lines in London and Sicilian.', heading: 'Chess opening trainer', canonical: '/openings/' },
   '/openings/library': { title: 'Chess Opening Library | ChessDrills', description: 'Browse free interactive opening lessons for White and Black, including the London System, Sicilian Defense and Italian Game.', heading: 'Chess opening library', canonical: '/openings/library/' },
   '/demo': { title: 'London Opening Demo | ChessDrills', description: 'Try an interactive London System opening lesson without an account.', heading: 'Try an opening lesson', canonical: '/demo/' },
   '/practice': { title: 'Chess Notation Practice | ChessDrills', description: 'Practice chess notation and board coordinates to become more comfortable reading moves.', heading: 'Chess notation practice', canonical: '/practice/' },

@@ -16,9 +16,15 @@ function setMeta(html, attribute, name, value) {
   return pattern.test(html) ? html.replace(pattern, () => tag) : html.replace('</head>', tag + '</head>');
 }
 
-const links = '<nav aria-label="Training and guides"><a href="/my-games/">Game Review</a> · <a href="/openings/library/">Opening library</a> · <a href="/training/">Daily Training</a> · <a href="/guides/">Chess improvement guides</a> · <a href="/about/">Membership</a></nav>';
-const guideLinks = '<ul><li><a href="/free-chess-game-review/">Free chess game review</a></li><li><a href="/practice-chess-mistakes/">Practice mistakes from your own games</a></li><li><a href="/identify-chess-weaknesses/">Identify chess weaknesses</a></li><li><a href="/improve-chess-under-1000/">Improve below 1000 Elo</a></li><li><a href="/chess-pattern-recognition/">Pattern recognition</a></li><li><a href="/how-to-remember-chess-openings/">Remember openings</a></li></ul>';
-const openingLinks = '<p>Learn <a href="/openings?opening=london">London System</a>, <a href="/openings?opening=sicilian">Sicilian Defense</a>, <a href="/openings?opening=ruy">Ruy Lopez</a>, <a href="/openings?opening=carokann">Caro-Kann Defense</a> and more in the <a href="/openings/library/">opening library</a>.</p>';
+const links = '<nav aria-label="Training and guides"><a href="/my-games/">Game Review</a> · <a href="/openings/">Opening trainer</a> · <a href="/openings/library/">Opening library</a> · <a href="/training/">Daily Training</a> · <a href="/guides/">Chess improvement guides</a> · <a href="/about/">Membership</a></nav>';
+const guideLinks = '<ul><li><a href="/free-chess-game-review/">Free chess game review</a></li><li><a href="/practice-chess-mistakes/">Practice mistakes from your own games</a></li><li><a href="/identify-chess-weaknesses/">Identify chess weaknesses</a></li><li><a href="/improve-chess-under-1000/">Improve below 1000 Elo</a></li><li><a href="/chess-pattern-recognition/">Pattern recognition</a></li><li><a href="/how-to-remember-chess-openings/">Remember openings</a></li><li><a href="/chess-opening-drills/">Chess opening drills</a></li><li><a href="/best-chess-opening-trainer-for-beginners/">Opening trainer for beginners</a></li></ul>';
+const openingLinks = '<p>Learn <a href="/openings/?opening=london">London System</a>, <a href="/openings/?opening=sicilian">Sicilian Defense</a>, <a href="/openings/?opening=ruy">Ruy Lopez</a>, <a href="/openings/?opening=carokann">Caro-Kann Defense</a> and more in the <a href="/openings/library/">opening library</a>.</p>';
+
+const routeDetails = {
+  '/openings': '<section><h2>Practice chess openings online</h2><p>Choose an opening, play the moves on the board and learn why each move is played. Learn mode is free for every course. Try five repeatable lines in Practice and Drill for the <a href="/openings/?opening=london">London System</a> and <a href="/openings/?opening=sicilian">Sicilian Defense</a>. A free account saves your Learn progress.</p><p><a href="/openings/library/">Choose your opening</a> · <a href="/chess-opening-drills/">How to practice opening lines</a></p></section>',
+  '/openings/library': '<section><h2>Choose an opening to learn</h2><p>Browse courses for White and Black. Play through the moves with explanations, or add your own lines. Start with the <a href="/london-system-training/">London System guide</a> or the <a href="/sicilian-defense-training/">Sicilian Defense guide</a> if you are new to opening study.</p></section>',
+  '/my-games': '<section><h2>Review a game without a subscription</h2><p>Enter your Chess.com or Lichess username or paste a PGN. Analyze every move, see mistakes and tricky moves, then solve puzzles from the game you just played. Individual reviews and their mistake puzzles are free, without an account.</p><p><a href="/free-chess-game-review/">How free game review works</a> · <a href="/practice-chess-mistakes/">Practice mistakes from your games</a></p></section>'
+};
 
 function renderRoute(route) {
   const info = getRouteSeo(route);
@@ -42,7 +48,7 @@ function renderRoute(route) {
   if (route !== '/' && route !== '/home') html = html.replace(/<script\b[^>]*type=["']?application\/ld\+json["']?[^>]*>[\s\S]*?<\/script>/gi, '');
   const content = '<main style="max-width:760px;margin:24px auto;padding:16px;font:16px/1.6 system-ui,sans-serif">' +
     '<h1>' + escapeHtml(info.heading) + '</h1><p>' + escapeHtml(info.description) + '</p>' +
-    links + (info.noindex ? '' : guideLinks + (['/', '/home', '/openings', '/openings/library', '/demo'].includes(route) ? openingLinks : '')) +
+    links + (info.noindex ? '' : (routeDetails[route] || '') + guideLinks + (['/', '/home', '/openings', '/openings/library', '/demo'].includes(route) ? openingLinks : '')) +
     '<noscript><p>Enable JavaScript for interactive training. The learning guides work without JavaScript.</p></noscript>' +
     '<p role="status">Loading ChessDrills…</p></main>';
   // Only the loading placeholder is replaced. Existing startup recovery stays intact.

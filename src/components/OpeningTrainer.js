@@ -6,6 +6,7 @@ import { buildMoveFeedback } from "../openings/feedback";
 import { useAuth } from "../auth/AuthProvider";
 import TopNav from "./TopNav";
 import SEO from "./SEO";
+import { getRouteSeo, site } from "../seoRoutes";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import "./OpeningTrainer.css";
 import { HintPieceMotion, HintMoveArrow } from "./HintMotion";
@@ -4880,15 +4881,16 @@ render() {
     }
 
     const seoDemo = this.props.location && this.props.location.pathname.replace(/\/+$/, "") === "/demo";
-    const seoTitle = seoDemo ? "London Opening Demo | ChessDrills" : seoOpening
+    const baseSeo = getRouteSeo(seoDemo ? "/demo" : "/openings");
+    const seoTitle = !seoDemo && seoOpening
       ? `${seoOpening.label} Trainer | ChessDrills`
-      : "Chess Opening Trainer | ChessDrills";
-    const seoDescription = seoDemo ? "Try an interactive London System opening lesson without an account." : seoOpening
-      ? `Practice ${seoOpening.label} with structured chess opening drills, move feedback, and opening recall training in ChessDrills.`
-      : "Practice chess openings with structured drills, move feedback, and opening recall training in ChessDrills.";
-    const seoCanonical = seoDemo ? "https://chessdrills.net/demo/" : seoOpening
-      ? `https://chessdrills.net/openings?opening=${encodeURIComponent(new URLSearchParams(this.props.location.search).get("opening"))}`
-      : "https://chessdrills.net/openings";
+      : baseSeo.title;
+    const seoDescription = !seoDemo && seoOpening
+      ? `Learn ${seoOpening.label} free on an interactive chessboard with move explanations and feedback. Full Practice and Drill are included with Premium.`
+      : baseSeo.description;
+    const seoCanonical = !seoDemo && seoOpening
+      ? `${site}/openings/?opening=${encodeURIComponent(new URLSearchParams(this.props.location.search).get("opening"))}`
+      : site + baseSeo.canonical;
 
     const modeClass = ` ot-mode-${this.state.gameMode || "learn"}`;
 

@@ -9,7 +9,7 @@
   var key = 'chessdrills.discovery.v1';
   var sessionKey = 'chessdrills.discovery.entry.v1';
   var knownPaths = [
-    '/', '/home', '/my-games', '/review', '/openings', '/openings/library', '/demo', '/training', '/practice', '/about', '/guides',
+    '/', '/home', '/my-games', '/review', '/openings', '/openings/library', '/demo', '/training', '/practice', '/about', '/guides', '/signup',
     '/free-chess-game-review', '/practice-chess-mistakes', '/identify-chess-weaknesses', '/chess-pattern-recognition', '/improve-chess-under-1000',
     '/how-to-remember-chess-openings', '/best-chess-opening-trainer-for-beginners', '/chess-opening-drills', '/london-system-training', '/sicilian-defense-training'
   ];
@@ -24,6 +24,11 @@
     if (/^(chatgpt|chatgpt\.com|perplexity|perplexity\.ai|gemini|copilot|claude)$/.test(campaignSource)) return ['ai', campaignSource.replace(/\.(com|ai)$/, '')];
     // Unknown tagged traffic should not be silently classified as organic.
     if (medium && medium !== 'organic') return ['campaign', 'other'];
+    if (medium === 'organic') {
+      if (/^(google|google\.com|bing|bing\.com|duckduckgo|duckduckgo\.com)$/.test(campaignSource)) {
+        return ['organic_search', campaignSource.replace(/\.com$/, '')];
+      }
+    }
     var ref = document.referrer ? new URL(document.referrer).hostname.toLowerCase() : '';
     if (domain(ref, 'chatgpt.com') || domain(ref, 'chat.openai.com')) return ['ai', 'chatgpt'];
     if (domain(ref, 'perplexity.ai')) return ['ai', 'perplexity'];
@@ -50,6 +55,31 @@
     }
   } catch (_) { /* Storage may be unavailable; training must still work. */ }
 
+  function readAttribution(store, name) {
+    try { return JSON.parse(store.getItem(name) || 'null'); } catch (_) { return null; }
+  }
+
+  function guideParams(category) {
+    var landing = window.location.pathname.replace(/\/+$/, '') || '/';
+    var first, session;
+    try {
+      first = readAttribution(localStorage, key);
+      session = readAttribution(sessionStorage, sessionKey);
+    } catch (_) { /* Continue without stored attribution. */ }
+    var params = {
+      guide_path: knownPaths.indexOf(landing) !== -1 ? landing : 'other',
+      entry_channel: session ? session.channel : category[0],
+      entry_source: session ? session.source : category[1],
+      entry_landing: session ? session.landing : landing
+    };
+    if (first && first.at && now - first.at <= 90 * day) {
+      params.discovery_channel = first.channel;
+      params.discovery_source = first.source;
+      params.discovery_landing = first.landing;
+    }
+    return params;
+  }
+
   // Only standalone guides receive this meta tag at build time. The React
   // workspace continues using its existing Firebase Analytics integration.
   var configured = document.querySelector('meta[name="chessdrills-measurement-id"]');
@@ -66,11 +96,20 @@
       guideGtag('js', new Date());
       guideGtag('config', measurement, { page_location: page, page_referrer: referrer, send_page_view: true });
       var category = classify();
-      guideGtag('event', 'guide_view', {
-        entry_channel: category[0], entry_source: category[1],
-        entry_landing: window.location.pathname.replace(/\/+$/, '')
-      });
+      guideGtag('event', 'guide_view', guideParams(category));
       document.head.appendChild(tag);
+      // Do not block or delay navigation, and never send the link query string.
+      document.addEventListener('click', function (event) {
+        try {
+          var link = event.target && event.target.closest && event.target.closest('a.seo-button, a[data-guide-cta]');
+          if (!link) return;
+          var url = new URL(link.href, window.location.origin);
+          var target = url.pathname.replace(/\/+$/, '') || '/';
+          var tools = ['/my-games', '/openings', '/openings/library', '/demo', '/training', '/practice', '/signup', '/about'];
+          if (url.origin !== window.location.origin || tools.indexOf(target) === -1) return;
+          guideGtag('event', 'guide_cta_click', Object.assign(guideParams(category), { cta_target: target }));
+        } catch (_) { /* Tracking must not interfere with the link. */ }
+      });
     } catch (_) { /* Analytics must not prevent guide access. */ }
   }
 })();

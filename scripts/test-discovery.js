@@ -39,8 +39,16 @@ assert.equal(visit(site + '/home/?utm_source=chatgpt&utm_medium=cpc', '').first.
 assert.equal(visit(site + '/u/?name=private', '').first.landing, 'other');
 assert.equal(visit(site + '/home/', 'https://google.evil.com/').first.channel, 'referral');
 assert.equal(visit(site + '/home/', '').first.channel, 'direct_or_unknown');
+assert.equal(visit(site + '/guides/?utm_source=google&utm_medium=organic', '').first.channel, 'organic_search');
+const organic = visit(site + '/chess-opening-drills/', 'https://google.com/search?q=chess+opening+drills');
+const signup = visit(site + '/signup/?source=guide&from=%2Fopenings%2Flibrary%2F', site + '/chess-opening-drills/', organic.localStorage, organic.sessionStorage);
+assert.equal(signup.first.channel, 'organic_search');
+assert.equal(signup.first.landing, '/chess-opening-drills');
+assert.equal(signup.entry.channel, 'organic_search');
+assert.equal(signup.entry.landing, '/chess-opening-drills');
 const guideWindow = { location: new URL(site + '/guides/?utm_source=chatgpt.com&private=secret') };
 const appended = [];
+const guideListeners = {};
 vm.runInNewContext(source, {
   URL, URLSearchParams, Date, localStorage: storage(), sessionStorage: storage(),
   window: guideWindow,
@@ -48,12 +56,25 @@ vm.runInNewContext(source, {
     referrer: 'https://chatgpt.com/c/private-conversation',
     querySelector: () => ({ content: 'G-TEST123' }),
     createElement: () => ({}),
+    addEventListener: (event, listener) => { guideListeners[event] = listener; },
     head: { appendChild: tag => appended.push(tag) }
   }
 });
 assert.equal(appended.length, 1);
 assert.equal(appended[0].src, 'https://www.googletagmanager.com/gtag/js?id=G-TEST123');
-assert(guideWindow.dataLayer.some(args => args[0] === 'event' && args[1] === 'guide_view'));
+const viewEvent = guideWindow.dataLayer.find(args => args[0] === 'event' && args[1] === 'guide_view');
+assert(viewEvent);
+assert.equal(viewEvent[2].guide_path, '/guides');
+assert.equal(viewEvent[2].discovery_source, 'chatgpt');
+const click = href => guideListeners.click({ target: { closest: () => ({ href }) } });
+click(site + '/signup/?source=guide&private=secret');
+click('https://other.example/signup/');
+click(site + '/guides/');
+const ctaEvents = guideWindow.dataLayer.filter(args => args[0] === 'event' && args[1] === 'guide_cta_click');
+assert.equal(ctaEvents.length, 1);
+assert.equal(ctaEvents[0][2].cta_target, '/signup');
+assert.equal(ctaEvents[0][2].guide_path, '/guides');
+assert.equal(ctaEvents[0][2].entry_source, 'chatgpt');
 assert(!JSON.stringify(guideWindow.dataLayer).includes('secret'));
 assert(!JSON.stringify(guideWindow.dataLayer).includes('private-conversation'));
 assert.equal(getRouteSeo('/review/').canonical, '/my-games/');
@@ -91,7 +112,13 @@ if (fs.existsSync(path.join(build, 'index.html'))) {
     assert.equal((html.match(/name="description"/g) || []).length, 1);
     assert.equal(html.includes('content="noindex, follow"'), !!info.noindex);
     if (info.canonical && route !== '/openings') assert(html.includes('href="' + site + info.canonical + '"'), route + ' canonical');
-    if (route === '/openings') assert(!html.includes('rel="canonical"'), 'opening query canonicals must remain client-selected');
+    if (route === '/openings') {
+      assert(!html.includes('rel="canonical"'), 'opening query canonicals must remain client-selected');
+      assert(html.includes('Practice chess openings online'));
+      assert(html.includes('href="/openings/?opening=london"'));
+      assert(html.includes('href="/chess-opening-drills/"'));
+    }
+    if (route === '/my-games') assert(html.includes('Review a game without a subscription'));
   }
   console.log('PASS ' + Object.keys(routes).length + ' built route metadata checks');
 }
