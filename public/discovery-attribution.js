@@ -10,7 +10,7 @@
   var sessionKey = 'chessdrills.discovery.entry.v1';
   var knownPaths = [
     '/', '/home', '/my-games', '/review', '/openings', '/openings/library', '/demo', '/training', '/practice', '/about', '/guides', '/signup',
-    '/free-chess-game-review', '/practice-chess-mistakes', '/identify-chess-weaknesses', '/chess-pattern-recognition', '/improve-chess-under-1000',
+    '/free-chess-game-review', '/chess-fair-play-scanner', '/chess-board-vision-training', '/practice-chess-mistakes', '/identify-chess-weaknesses', '/chess-pattern-recognition', '/improve-chess-under-1000',
     '/how-to-remember-chess-openings', '/best-chess-opening-trainer-for-beginners', '/chess-opening-drills', '/london-system-training', '/sicilian-defense-training'
   ];
   var now = Date.now();

@@ -471,7 +471,7 @@ class Home extends Component {
     const resume = latest && latest.opening;
 
     return <div className="home-page home-workspace">
-      <SEO title={library ? "Chess Opening Library | ChessDrills" : "ChessDrills | Free Game Review and Chess Training"} description={library ? "Browse free interactive opening lessons for White and Black, including the London System, Sicilian Defense and Italian Game." : "Review Chess.com and Lichess games for free, practice mistakes from your own games, learn openings and train recurring chess weaknesses."} canonical={library ? "https://chessdrills.net/openings/library" : "https://chessdrills.net/home"} image="https://chessdrills.net/logo512.png" />
+      <SEO title={library ? "Chess Opening Library | ChessDrills" : "Free Chess Game Review & Opening Trainer | ChessDrills"} description={library ? "Browse free interactive opening lessons for White and Black, including the London System, Sicilian Defense and Italian Game." : "Free unlimited Chess.com and Lichess game review, interactive opening lessons, Fair Play scanning, Board Vision and personalized Premium Daily Training."} canonical={library ? "https://chessdrills.net/openings/library" : "https://chessdrills.net/home"} image="https://chessdrills.net/logo512.png" />
       {!library && <>
         <section className="home-workspace-hero" aria-labelledby="home-heading">
           <div className="home-hero-copy"><p className="home-eyebrow">YOUR GAMES. YOUR TRAINING.</p><h1 id="home-heading">Review your games.<br />Practice your openings.</h1>
