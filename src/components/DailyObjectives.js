@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { ymdLocal } from "../utils/streak";
 import { DAILY_OBJECTIVES_UPDATED, dailyObjectives, mergeDailyObjectives, readDailyObjectives, readDailyVision, VISION_DAILY_TARGET } from "../training/dailyObjectives";
 import WorkspaceIcon from "./WorkspaceIcon";
+import { hasTrainingAccounts } from "../training/trainingAccounts";
 import "./DailyObjectives.css";
 
 export default function DailyObjectives({ compact = false }) {
@@ -42,16 +43,24 @@ export default function DailyObjectives({ compact = false }) {
     <span style={{ width: (count / objectives.length * 100) + "%" }} />
   </div>;
 
-  if (compact) return <Link className="daily-objectives-resume" to="/training">
-    <span className="daily-objectives-icon" aria-hidden="true">{next ? <WorkspaceIcon name="puzzles" /> : "✓"}</span>
-    <div className="daily-objectives-resume-copy">
-      <strong>{next ? "Daily training" : "Daily training complete"}</strong>
-      <small>{next ? next.label : "All objectives completed"}</small>
-      {progress}
-    </div>
-    <span className="daily-objectives-count">{count}/{objectives.length}</span>
-    <WorkspaceIcon name="arrow" />
-  </Link>;
+  const needsAccounts = membershipActive && !hasTrainingAccounts(userDoc?.trainingAccounts);
+  if (compact) {
+    const resume = <Link className={needsAccounts ? "daily-objectives-resume-main" : "daily-objectives-resume"} to="/training">
+      <span className="daily-objectives-icon" aria-hidden="true">{next ? <WorkspaceIcon name="puzzles" /> : "✓"}</span>
+      <div className="daily-objectives-resume-copy">
+        <strong>{next ? "Daily training" : "Daily training complete"}</strong>
+        <small>{next ? next.label : "All objectives completed"}</small>
+        {progress}
+      </div>
+      <span className="daily-objectives-count">{count}/{objectives.length}</span>
+      <WorkspaceIcon name="arrow" />
+    </Link>;
+    if (!needsAccounts) return resume;
+    return <div className="daily-objectives-resume daily-objectives-resume-setup">
+      {resume}
+      <Link className="daily-objectives-setup-link" to="/profile#chess-accounts">Set chess accounts <WorkspaceIcon name="arrow" /></Link>
+    </div>;
+  }
 
   return <section className="daily-objectives" aria-label="Today's training">
     <div className="daily-objectives-header">

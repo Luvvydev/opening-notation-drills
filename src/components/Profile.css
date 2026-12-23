@@ -564,3 +564,20 @@
 @media (max-width: 380px) {
   .profile-summary-identity .profile-identity-strip { grid-template-columns: minmax(0, 1fr); }
 }
+
+.profile-chess-accounts { margin-top: 9px; font-size: 12px; border: 1px solid var(--cd-border); border-radius: var(--cd-control-radius); }
+.profile-chess-accounts summary { cursor: pointer; padding: 8px 10px; color: #d4d6dc; }
+.profile-chess-account-summary { float: right; max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cd-gold); }
+.profile-chess-accounts-form { padding: 0 10px 10px; }
+.profile-chess-accounts-form p { font-size: 12px; margin: 2px 0 8px; }
+.profile-chess-account-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.profile-chess-account-fields label { min-width: 0; color: #a9adb5; }
+.profile-chess-account-fields input { box-sizing: border-box; max-width: none; margin-top: 4px; padding: 7px 8px; font-size: 13px; }
+.profile-chess-account-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.profile-chess-account-actions button { padding: 5px 14px; font-size: 12px; }
+.profile-chess-account-actions button:disabled { opacity: .5; cursor: default; }
+.profile-chess-account-actions small { color: #ffb4b4; }
+.profile-chess-account-fields > div { min-width: 0; }
+.profile-chess-account-label { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; min-height: 17px; }
+.profile-chess-account-label button { background: none; border: 0; padding: 0; font-size: 11px; color: #a9adb5; }
+.profile-chess-account-label button:hover { color: #ffb4b4; }

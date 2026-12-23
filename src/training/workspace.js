@@ -5,6 +5,7 @@ import { db, functions } from "../firebase";
 import { detectTrainingThreat, getTrainingWeaknessLabel } from "../review/threatTraining";
 
 import { readWeaknessAccounts, summarizeWeaknesses, getConversionPosition } from "../review/weaknessInsights";
+import { isTrainingAccount } from "./trainingAccounts";
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 
@@ -15,10 +16,10 @@ const themeKeys = {
   "Missing discovered checks": "discovered", "Lost winning advantages": "conversion"
 };
 
-export function dailyWeaknessPriorities(storage, uid) {
+export function dailyWeaknessPriorities(storage, uid, trainingAccounts) {
   try {
     storage = storage || window.localStorage;
-    const groups = readWeaknessAccounts(storage, uid).flatMap(account => {
+    const groups = readWeaknessAccounts(storage, uid).filter(account => isTrainingAccount(trainingAccounts, account.source, account.username)).flatMap(account => {
       const keys = [...new Set(account.games.map(game => `${game.speed}:${game.rated}`))];
       return keys.map(key => account.games.filter(game => `${game.speed}:${game.rated}` === key));
     }).filter(games => games.length >= 5).sort((a, b) => b[0].playedAt - a[0].playedAt);

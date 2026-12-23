@@ -24,14 +24,22 @@
 .daily-objectives-list .is-done .daily-objectives-check { background: #203329; color: #8de1aa; }
 .daily-objectives-task, .daily-objectives-resume-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
 .daily-objectives-task strong, .daily-objectives-resume-copy strong { font-size: 14px; font-weight: 650; }
-.daily-objectives-list a > svg, .daily-objectives-resume > svg { width: 16px; height: 16px; flex: 0 0 16px; color: var(--cd-muted); }
+.daily-objectives-list a > svg, .daily-objectives-resume > svg, .daily-objectives-resume-main > svg { width: 16px; height: 16px; flex: 0 0 16px; color: var(--cd-muted); }
 .daily-objectives-resume { display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-decoration: none; }
+.daily-objectives-resume-main { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; color: var(--cd-text); text-decoration: none; }
+.daily-objectives-resume-main:hover { color: var(--cd-text); }
+.daily-objectives-setup-link { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; padding: 7px 0 7px 14px; border-left: 1px solid var(--cd-border); color: var(--cd-gold); font-size: 12px; font-weight: 650; text-decoration: none; }
+.daily-objectives-setup-link:hover { color: var(--cd-gold-hover); }
+.daily-objectives-setup-link > svg { width: 14px; height: 14px; }
 .daily-objectives-resume:hover { color: var(--cd-text); border-color: #84703a; }
 .daily-objectives-resume .daily-objectives-icon { background: #29261b; color: var(--cd-gold); }
 .daily-objectives-resume .daily-objectives-progress { margin: 4px 0 0; max-width: 260px; }
 .daily-objectives-resume-copy small { white-space: normal; }
 .training-page .training-start p.daily-objective-earned, .training-page .vision-summary p.daily-objective-earned { color: #8de1aa; font-size: 13px; margin: 8px 0; }
 @media (max-width: 640px) {
+  .daily-objectives-resume-setup { flex-wrap: wrap; gap: 8px; }
+  .daily-objectives-resume-setup .daily-objectives-resume-main { flex-basis: 100%; }
+  .daily-objectives-setup-link { border-left: 0; padding: 0 0 0 48px; }
   .daily-objectives-header { align-items: flex-start; }
   .daily-objectives .daily-objectives-header h2 { font-size: 18px; }
   .daily-objectives-list { grid-template-columns: minmax(0, 1fr); }

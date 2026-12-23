@@ -4,6 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import Chessboard from "chessboardjsx";
 import * as ChessModule from "chess.js";
 import { useAuth } from "../auth/AuthProvider";
+import { hasTrainingAccounts } from "../training/trainingAccounts";
 import { dailyWeaknessPriorities, loadDueTraining, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
 import { trackEvent } from "../utils/trackEvent";
 import { LiveEvaluationBar } from "./EvaluationBar";
@@ -265,7 +266,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
   </article>;
 }
 
-function DailyPractice({ uid, dailyTraining }) {
+function DailyPractice({ uid, dailyTraining, trainingAccounts }) {
   const [queue, setQueue] = useState(null);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -275,11 +276,13 @@ function DailyPractice({ uid, dailyTraining }) {
   const [objectiveEarned, setObjectiveEarned] = useState(false);
   const [settings, setSettings] = useState(() => loadSettings(DEFAULT_THEME));
   const sounds = useRef({});
+  const trainingAccountsRef = useRef(trainingAccounts);
+  trainingAccountsRef.current = trainingAccounts;
 
   useEffect(() => {
     let cancelled = false;
     setError(false);
-    loadDueTraining(uid, Date.now(), dailyWeaknessPriorities(null, uid)).then((items) => { if (!cancelled) setQueue(items); })
+    loadDueTraining(uid, Date.now(), dailyWeaknessPriorities(null, uid, trainingAccountsRef.current)).then((items) => { if (!cancelled) setQueue(items); })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
   }, [uid, reload]);
@@ -383,8 +386,14 @@ function DailyPractice({ uid, dailyTraining }) {
     </section> : <section className="training-start">
       <h1>Personalized training</h1>
       <h2 ref={nextFocus} tabIndex={-1}>No puzzles due</h2>
-      <p>Review a game to add mistakes automatically.</p>
-      <Link className="training-action" to="/my-games">Review a game <WorkspaceIcon name="arrow" /></Link>
+      {hasTrainingAccounts(trainingAccounts) ? <>
+        <p>Review one of your games to add mistakes automatically.</p>
+        <Link className="training-action" to="/my-games">Review a game <WorkspaceIcon name="arrow" /></Link>
+      </> : <>
+        <p>Set your chess accounts to collect mistakes from your own games automatically.</p>
+        <Link className="training-action" to="/profile#chess-accounts">Set my chess accounts <WorkspaceIcon name="arrow" /></Link>
+        <Link className="training-text-link" to="/my-games">Review a game</Link>
+      </>}
     </section>}
   </>;
 }
@@ -401,14 +410,15 @@ function TrainingPlaceholder() {
   </div>;
 }
 
-function TrainingHub({ preview = false, signedIn = false, uid }) {
+function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts }) {
   const [, refresh] = useState(0);
   useEffect(() => {
     const update = () => refresh(value => value + 1);
     window.addEventListener("weakness:cloud-updated", update);
     return () => window.removeEventListener("weakness:cloud-updated", update);
   }, []);
-  const focus = !preview && uid ? dailyWeaknessPriorities(null, uid)[0] : null;
+  const focus = !preview && uid ? dailyWeaknessPriorities(null, uid, trainingAccounts)[0] : null;
+  const needsAccounts = !preview && Boolean(uid) && !hasTrainingAccounts(trainingAccounts);
   const media = (process.env.PUBLIC_URL || "") + "/media/";
   const [visionSettings] = useState(() => loadSettings(DEFAULT_THEME));
   return <>
@@ -444,10 +454,13 @@ function TrainingHub({ preview = false, signedIn = false, uid }) {
         <div className="training-track-copy">
           <span className="training-panel-icon"><WorkspaceIcon name="review" /></span>
           <h2>Personalized training</h2>
-          <p>Practice your recurring weaknesses with exercises from your games, scheduled for review.</p>
+          <p>{needsAccounts ? "Set your chess accounts to train your own mistakes automatically." : "Practice your recurring weaknesses with exercises from your games, scheduled for review."}</p>
           {focus && <p><strong>Training focus:</strong> {focus.title}</p>}
           {preview ? <Link className="training-action training-action-secondary" to="/my-games">Review a game free <WorkspaceIcon name="arrow" /></Link> :
-            <Link className="training-action training-action-secondary" to="/training?mode=mistakes">Start personalized training <WorkspaceIcon name="arrow" /></Link>}
+            needsAccounts ? <div className="training-preview-actions">
+              <Link className="training-action" to="/profile#chess-accounts">Set chess accounts <WorkspaceIcon name="arrow" /></Link>
+              <Link className="training-text-link" to="/training?mode=mistakes">Practice saved mistakes</Link>
+            </div> : <Link className="training-action training-action-secondary" to="/training?mode=mistakes">Start personalized training <WorkspaceIcon name="arrow" /></Link>}
         </div>
         <div className="training-track-preview" aria-hidden={preview ? undefined : true}>
           <img src={media + "training-mistakes-preview.webp"} alt={preview ? "Example Game Review position with the missed move marked." : ""} width="384" height="384" />
@@ -492,8 +505,8 @@ export default function TrainingPage() {
         <PatternTraining key={canPractice ? user.uid : "preview"} uid={canPractice ? user.uid : undefined}
           membershipLink={{ ...TRAINING_MEMBERSHIP_LINK, state: { from: "/training?mode=patterns" } }} />
       </Suspense> : mode === "vision" ? <Suspense fallback={<p role="status">Loading Board Vision…</p>}>
-        <BoardVision key={`${user?.uid || "guest"}:${dailyVision}`} uid={user?.uid} daily={dailyVision} dailyTraining={userDoc?.dailyTraining} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid)) : null} />
-      </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid} uid={user.uid} dailyTraining={userDoc?.dailyTraining} /> : <TrainingHub uid={user.uid} />}
+        <BoardVision key={`${user?.uid || "guest"}:${dailyVision}`} uid={user?.uid} daily={dailyVision} dailyTraining={userDoc?.dailyTraining} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid, userDoc?.trainingAccounts)) : null} />
+      </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid} uid={user.uid} dailyTraining={userDoc?.dailyTraining} trainingAccounts={userDoc?.trainingAccounts} /> : <TrainingHub uid={user.uid} trainingAccounts={userDoc?.trainingAccounts} />}
 
     </div>;
   }

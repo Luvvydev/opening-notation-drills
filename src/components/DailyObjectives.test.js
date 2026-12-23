@@ -28,7 +28,7 @@ test("free daily plan contains only accessible objectives and routes to the next
 });
 
 test("premium combines local and synced completions with the same homepage resume", () => {
-  useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { dailyTraining: { [ymdLocal()]: { vision: true } } }, membershipActive: true });
+  useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { trainingAccounts: { chesscom: "Player" }, dailyTraining: { [ymdLocal()]: { vision: true } } }, membershipActive: true });
   recordDailyObjective("player", "opening");
   const view = render(show({ compact: true }));
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
@@ -51,4 +51,28 @@ test("partial vision progress appears without completing the whole objective", (
   act(() => { recordDailyVisionPosition("player", "one"); });
   expect(view.getByText("1/5 positions")).toBeTruthy();
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
+});
+
+test("home prompts for account setup without changing daily progress or access", () => {
+  useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: true });
+  const view = render(show({ compact: true }));
+  expect(view.getByRole("link", { name: /Daily training/ }).getAttribute("href")).toBe("/training");
+  expect(view.getByRole("link", { name: "Set chess accounts" }).getAttribute("href")).toBe("/profile#chess-accounts");
+  expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("3");
+  act(() => { recordDailyObjective("player", "vision"); });
+  expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
+  useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { trainingAccounts: { lichess: "Player" } }, membershipActive: true });
+  view.rerender(show({ compact: true }));
+  expect(view.queryByRole("link", { name: "Set chess accounts" })).toBeNull();
+  expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
+  useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { trainingAccounts: { lichess: "" } }, membershipActive: true });
+  view.rerender(show({ compact: true }));
+  expect(view.getByRole("link", { name: "Set chess accounts" })).toBeTruthy();
+});
+
+test("free homepage keeps its ordinary daily training entry", () => {
+  const view = render(show({ compact: true }));
+  expect(view.queryByRole("link", { name: "Set chess accounts" })).toBeNull();
+  expect(view.getByRole("link", { name: /Daily training/ }).getAttribute("href")).toBe("/training");
+  expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("2");
 });

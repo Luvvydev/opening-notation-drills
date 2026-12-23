@@ -1,5 +1,6 @@
-import { summarizeMastery, personalizeDueQueue, dueTrainingItems, loadDueTraining, summarizeTraining, weakOpeningLines, buildSavedReview, buildWeaknessScanReview } from "./workspace";
+import { dailyWeaknessPriorities, summarizeMastery, personalizeDueQueue, dueTrainingItems, loadDueTraining, summarizeTraining, weakOpeningLines, buildSavedReview, buildWeaknessScanReview } from "./workspace";
 import { getDocsFromServer, where } from "firebase/firestore";
+import { saveWeaknessHistory } from "../review/weaknessInsights";
 
 jest.mock("../firebase", () => ({ db: {}, functions: {} }));
 jest.mock("firebase/firestore", () => ({
@@ -100,4 +101,20 @@ test("personalization still prioritizes failed or assisted positions without rec
     { id: "7", theme: "Missing knight forks", lastAssisted: true }];
   expect(personalizeDueQueue(base, candidates, []).map(item => item.id)).toEqual(["1", "2", "6", "7", "3"]);
   expect(personalizeDueQueue(base.slice(0, 2), [...base, base[0]], []).map(item => item.id)).toEqual(["1", "2", "3", "4", "5"]);
+});
+
+test("daily training excludes other accounts even when their scanned games are newer", () => {
+  localStorage.clear();
+  const games = (offset, flag) => Array.from({ length: 6 }, (_, i) => ({
+    id: String(i), playedAt: offset + i, rated: true, speed: "blitz",
+    hanging: flag === "hanging", fork: flag === "fork"
+  }));
+  saveWeaknessHistory(localStorage, "member", "chesscom", "ChaosTempo", games(100, "hanging"));
+  saveWeaknessHistory(localStorage, "member", "chesscom", "Other", games(200, "fork"));
+  saveWeaknessHistory(localStorage, "member", "lichess", "ChaosTempo", games(300, "fork"));
+  expect(dailyWeaknessPriorities(localStorage, "member", { chesscom: "chaostempo" }).map(item => item.key)).toEqual(["hanging"]);
+  expect(dailyWeaknessPriorities(localStorage, "member", {}).length).toBe(0);
+  expect(dailyWeaknessPriorities(localStorage, "member", { lichess: "chaostempo" }).map(item => item.key)).toEqual(["fork"]);
+  expect(dailyWeaknessPriorities(localStorage, "different-user", { chesscom: "chaostempo" }).length).toBe(0);
+  localStorage.clear();
 });

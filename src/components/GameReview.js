@@ -46,6 +46,7 @@ import { createReviewWorkerHandle, disposeReviewWorkerHandle, releaseIdleReviewP
 import { trackEvent, getExperimentVariant } from '../utils/trackEvent';
 import { reportTrainingActivity } from '../utils/trainingActivity';
 import { buildSavedReview, buildWeaknessScanReview, TRAINING_POSITIONS_ADDED, trainingRequest } from '../training/workspace';
+import { hasTrainingAccounts, isTrainingAccount, isPersonalTrainingReview } from '../training/trainingAccounts';
 import { isCriticalMove as classifyCriticalMove, getSacrificeCandidate as detectSacrificeCandidate } from '../review/tacticalClassification';
 import { annotateTrickyMoves, getDisplayClassification, trickyMotifLabels } from '../review/trickyClassification';
 
@@ -2502,7 +2503,10 @@ function GameReview({ active = true }) {
   const location = useLocation();
   const weaknessGuide = new URLSearchParams(location.search).get('focus') === 'weakness';
   const guidedWeakness = weaknessGuide ? weaknessCategories.find(item => item.key === new URLSearchParams(location.search).get('category')) : null;
-  const { user, membershipActive, userDocLoading } = useAuth();
+  const { user, userDoc, membershipActive, userDocLoading } = useAuth();
+  const trainingAccounts = userDoc?.trainingAccounts;
+  const trainingIdentityRef = useRef(null);
+  trainingIdentityRef.current = { uid: user?.uid, accounts: trainingAccounts, loading: userDocLoading };
   const [accessMessage, setAccessMessage] = useState('');
   const [trainingSave, setTrainingSave] = useState(null);
   const saveRequestsRef = useRef(new WeakSet());
@@ -2558,6 +2562,7 @@ function GameReview({ active = true }) {
   const [statusMessage, setStatusMessage] = useState('Load a game to start review.');
   const [copied, setCopied] = useState(false);
   const [remoteUsername, setRemoteUsername] = useState('');
+  const guidedAccountRouteRef = useRef(null);
   const [remoteGames, setRemoteGames] = useState([]);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState('');
@@ -2724,6 +2729,18 @@ function GameReview({ active = true }) {
       if (!hasLoadedGame && !activePuzzleQueue.length) setStatusMessage('Import a game to practice its mistakes, or create a pack from recent games.');
     } else setSidebarMode(canOpenSingleGameViews ? 'overview' : 'load');
   }, [active, location.key, location.pathname, location.search, hasLoadedGame, activePuzzleQueue.length, canOpenSingleGameViews, weaknessGuide, reviewedMistakes.length]);
+
+  useEffect(() => {
+    if (!active || !weaknessGuide || userDocLoading) return;
+    const params = new URLSearchParams(location.search);
+    const platform = params.get('platform');
+    const username = params.get('username');
+    const key = `${location.key || ''}:${location.search}`;
+    if (guidedAccountRouteRef.current === key || !isTrainingAccount(trainingAccounts, platform, username)) return;
+    guidedAccountRouteRef.current = key;
+    setSource(platform);
+    setRemoteUsername(username);
+  }, [active, weaknessGuide, userDocLoading, trainingAccounts, location.key, location.search]);
 
   useEffect(() => {
     if (!active) return;
@@ -3609,10 +3626,11 @@ function GameReview({ active = true }) {
 
   useEffect(() => {
     if (!user || !membershipActive || userDocLoading || !hasFullReview || !puzzleQueue.length ||
-        autoSaveAttemptedRef.current === gameAnalysis) return;
+        autoSaveAttemptedRef.current === gameAnalysis ||
+        !(gameData?.trainingSaveRequested || isPersonalTrainingReview(trainingAccounts, gameData))) return;
     autoSaveAttemptedRef.current = gameAnalysis;
     saveToTraining(gameData, puzzleQueue, gameAnalysis, user.uid, true);
-  }, [user, membershipActive, userDocLoading, hasFullReview, puzzleQueue, gameAnalysis, gameData, saveToTraining]);
+  }, [user, membershipActive, userDocLoading, hasFullReview, puzzleQueue, gameAnalysis, gameData, saveToTraining, trainingAccounts]);
 
   const preserveGuestReview = () => {
     try {
@@ -3630,6 +3648,8 @@ function GameReview({ active = true }) {
     const parsed = parsePgn(pending.pgn, pending.orientation);
     if (parsed.ok) {
       setSource('pgn');
+      // Returning from the explicit guest Save action, not an inferred training identity.
+      parsed.trainingSaveRequested = true;
       resetReviewStateFromParsed(parsed, pending.pgn, pending.orientation);
       queueAutoReview();
     }
@@ -3832,7 +3852,10 @@ function GameReview({ active = true }) {
       }
       if (!await authorizeReview(parsed) || !isMountedRef.current) return;
       parsed.importedRatings = { white: game.white?.rating, black: game.black?.rating };
-      if (game[nextOrientation]?.name?.trim().toLowerCase() === username) parsed.searchedPlayerSide = nextOrientation;
+      if (game[nextOrientation]?.name?.trim().toLowerCase() === username) {
+        parsed.searchedPlayerSide = nextOrientation;
+        parsed.trainingAccount = { source: game.sourceType, username, side: nextOrientation };
+      }
       parsed.fairPlayImport = { sourceType: game.sourceType, id: game.id, rated: game.rated };
       unstable_batchedUpdates(() => {
         resetReviewStateFromParsed(parsed, game.pgn, nextOrientation);
@@ -3895,6 +3918,11 @@ function GameReview({ active = true }) {
 
     let scanHandle = null;
     const isCurrent = () => isMountedRef.current && requestId === runRequestRef.current;
+    const isOwnScan = () => {
+      const identity = trainingIdentityRef.current;
+      return user?.uid && identity.uid === user.uid && !identity.loading &&
+        isTrainingAccount(identity.accounts, source, username);
+    };
     try {
       // Keep the scan independent of the interactive puzzle evaluator.
       scanHandle = await startEngineWorker(multiPv);
@@ -3979,7 +4007,7 @@ function GameReview({ active = true }) {
         };
         analyzedGames.push(analyzedGame);
         // Keep completed games even if the player leaves before the full scan finishes.
-        if (user?.uid && remoteGame[nextOrientation]?.name?.trim().toLowerCase() === username.toLowerCase()) {
+        if (isOwnScan() && remoteGame.sourceType === source && remoteGame[nextOrientation]?.name?.trim().toLowerCase() === username.toLowerCase()) {
           const completed = buildThreatSession([analyzedGame], threatScanCache);
           try { saveWeaknessHistory(window.localStorage, user.uid, source, username, completed.gameResults); } catch (_) { /* Storage may be blocked. */ }
           if (threatOnly && membershipActive && !userDocLoading && scanSaveBudget.remaining > 0) {
@@ -3991,7 +4019,7 @@ function GameReview({ active = true }) {
               scanSaveBudget.remaining -= review.items.length;
               const uid = user.uid;
               scanSaveQueue = scanSaveQueue.then(async () => {
-                if (auth.currentUser?.uid !== uid) return;
+                if (auth.currentUser?.uid !== uid || !isOwnScan()) return;
                 const result = await trainingRequest({ action: 'save_review', review });
                 if (result.added > 0) window.dispatchEvent(new CustomEvent(TRAINING_POSITIONS_ADDED, { detail: uid }));
                 if (result.itemLimitReached) scanSaveBudget.remaining = 0;
@@ -4390,9 +4418,11 @@ function GameReview({ active = true }) {
   const recordHangingPractice = useCallback(() => {
     if (practiceUserId && scannedAccount) {
       const { source: platform, username } = scannedAccount;
-      try { markWeaknessPractice(window.localStorage, practiceUserId, platform, username); } catch (_) { /* Storage may be blocked. */ }
+      if (!userDocLoading && isTrainingAccount(trainingAccounts, platform, username)) {
+        try { markWeaknessPractice(window.localStorage, practiceUserId, platform, username); } catch (_) { /* Storage may be blocked. */ }
+      }
     }
-  }, [practiceUserId, scannedAccount]);
+  }, [practiceUserId, scannedAccount, trainingAccounts, userDocLoading]);
 
   const commitThreatAnswer = useCallback((uci) => {
     if (!currentPuzzle?.threat) return null;
@@ -5456,6 +5486,9 @@ function GameReview({ active = true }) {
                             <span>{remoteLoading ? 'Loading…' : 'Load'}</span>
                           </button>
                         </form>
+                        {user && !userDocLoading && !hasTrainingAccounts(trainingAccounts) && (
+                          <Link className="gr-weakness-guide-note" to="/profile#chess-accounts" title="Only your designated accounts are tracked automatically">Set my training accounts</Link>
+                        )}
                         {openingRemoteGameId ? (
                           <div className="gr-remote-state" role="status" aria-live="polite">
                             <FontAwesomeIcon icon={faSpinner} spin />

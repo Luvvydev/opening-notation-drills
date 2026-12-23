@@ -363,9 +363,11 @@ test("the left evaluation bar updates on a move and uses the board orientation",
 
 
 test("Premium Daily Training opens with both tracks before loading saved positions", () => {
+  useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: { trainingAccounts: { chesscom: "Player" } }, membershipActive: true });
   const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
   expect(screen.getByRole("link", { name: /Start pattern recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
   expect(screen.getByRole("link", { name: /Start personalized training/ }).getAttribute("href")).toBe("/training?mode=mistakes");
+  expect(screen.queryByRole("link", { name: "Set chess accounts" })).toBeNull();
   expect(loadDueTraining).not.toHaveBeenCalled();
 });
 
@@ -388,4 +390,17 @@ test.each([null, { uid: "free" }])("Board Vision is discoverable and playable wi
   expect(view.getByRole("radio", { name: /Hanging pieces/ }).disabled).toBe(false);
   expect(view.queryByText(/Recommended:/)).toBeNull();
   expect(trainingRequest).not.toHaveBeenCalled();
+});
+
+test("unconfigured Premium training prompts for setup and leaves saved and general practice available", () => {
+  const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
+  expect(screen.getByRole("link", { name: "Set chess accounts" }).getAttribute("href")).toBe("/profile#chess-accounts");
+  expect(screen.getByRole("link", { name: "Practice saved mistakes" }).getAttribute("href")).toBe("/training?mode=mistakes");
+  expect(screen.getByRole("link", { name: /Start pattern recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
+  expect(screen.getByRole("link", { name: "Start Board Vision" }).getAttribute("href")).toBe("/training?mode=vision");
+  expect(loadDueTraining).not.toHaveBeenCalled();
+  useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: { trainingAccounts: { lichess: "Player" } }, membershipActive: true });
+  screen.rerender(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
+  expect(screen.queryByRole("link", { name: "Set chess accounts" })).toBeNull();
+  expect(screen.getByRole("link", { name: /Start personalized training/ })).toBeTruthy();
 });

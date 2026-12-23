@@ -4,6 +4,8 @@ import { Link, useLocation } from "react-router-dom";
 import TopNav from "./TopNav";
 import WorkspaceIcon from "./WorkspaceIcon";
 import ProfileAchievements from "./ProfileAchievements";
+import TrainingAccountsSettings from "./TrainingAccountsSettings";
+import { hasTrainingAccounts, isTrainingAccount, normalizeTrainingAccounts, trainingReviewUrl } from "../training/trainingAccounts";
 import { privateAchievementStats } from "../training/achievements";
 import { useAuth } from "../auth/AuthProvider";
 import { db, functions, serverTimestamp } from "../firebase";
@@ -898,24 +900,30 @@ async function syncPublicProfile(patch) {
 
   // Keep the conditional view separate from the hook execution path.
   function renderProfile() {
+  const trainingAccounts = userDoc?.trainingAccounts;
+  const hasAccounts = hasTrainingAccounts(trainingAccounts);
   let weaknessTrend = null;
   let weaknessAccounts = [];
+  let scannedAccounts = [];
   let weaknessStorageUnavailable = false;
   try {
-    weaknessAccounts = readWeaknessAccounts(window.localStorage, user.uid);
+    scannedAccounts = readWeaknessAccounts(window.localStorage, user.uid);
+    weaknessAccounts = scannedAccounts.filter(account => isTrainingAccount(trainingAccounts, account.source, account.username));
     const storage = window.localStorage;
     const candidates = weaknessAccounts.flatMap(account => {
       const groups = [...new Set(account.games.map(game => `${game.speed}:${game.rated}`))];
       return groups.map(group => ({ account, group, games: account.games.filter(game => `${game.speed}:${game.rated}` === group) }));
-    }).filter(item => weaknessAccount === "auto" || item.account.key === weaknessAccount)
+    }).filter(item => !weaknessAccounts.some(account => account.key === weaknessAccount) || item.account.key === weaknessAccount)
       .sort((a, b) => Number(b.games.length >= 20) - Number(a.games.length >= 20) || b.games[0].playedAt - a.games[0].playedAt);
     const preferred = candidates[0];
-    weaknessTrend = readWeaknessTrend(storage, user.uid,
-      weaknessAccount === "auto" ? preferred?.account.key : weaknessAccount,
-      weaknessGroup === "auto" ? preferred?.group : weaknessGroup);
+    if (preferred) weaknessTrend = readWeaknessTrend(storage, user.uid, preferred.account.key,
+      weaknessGroup === "auto" ? preferred.group : weaknessGroup);
   } catch (_) { weaknessStorageUnavailable = true; }
 
   const trainingFocus = weaknessTrend?.recommendation;
+  const designated = normalizeTrainingAccounts(trainingAccounts);
+  const practiceSource = weaknessTrend?.source || (designated.chesscom ? "chesscom" : "lichess");
+  const practiceUsername = weaknessTrend?.username || designated[practiceSource];
   const trendRows = (weaknessTrend?.comparisons || []).filter(item => item.sampleSize && (item.earlier || item.recent))
     .sort((a, b) => Math.max(b.earlier, b.recent) - Math.max(a.earlier, a.recent));
   const bestImprovement = trendRows.reduce((best, item) => (
@@ -1118,11 +1126,12 @@ async function syncPublicProfile(patch) {
                 </select>
               </div>}
             </div>
+            <TrainingAccountsSettings key={user.uid} uid={user.uid} accounts={trainingAccounts} suggestions={scannedAccounts} loading={userDocLoading} openRequested={hash === "#chess-accounts"} />
             <div className="profile-training-focus">
               <div className="profile-training-main">
               <div className="profile-training-copy">
                 <h3>{trainingFocus ? trainingFocus.title : weaknessTrend ? "Keep practicing" : "Find your weaknesses"}</h3>
-                {!trainingFocus && <p>{weaknessTrend ? "No tracked weaknesses detected in this sample. Analyze more games to learn more." : weaknessStorageUnavailable ? "Browser storage is unavailable." : "Analyze recent games to find positions to practice."}</p>}
+                {!trainingFocus && <p>{weaknessTrend ? "No tracked weaknesses detected in this sample. Analyze more games to learn more." : weaknessStorageUnavailable ? "Browser storage is unavailable." : !hasAccounts ? "Set your chess accounts to personalize training." : "Analyze recent games to find positions to practice."}</p>}
                 {trainingFocus && <small>{({
                   hanging: "Check whether your pieces are safe before you move.",
                   opponent: "Look for your opponent’s threats before planning your next move.",
@@ -1135,7 +1144,7 @@ async function syncPublicProfile(patch) {
                   conversion: "You're reaching winning positions. The next step is turning those leads into wins."
                 })[trainingFocus.key] || trainingFocus.tip}</small>}
               </div>
-              <Link className="profile-focus-btn profile-training-action" to={trainingFocus ? `/my-games?focus=weakness&category=${trainingFocus.key}` : "/my-games"}>{trainingFocus ? "Practice" : "Analyze games"} →</Link>
+              <Link className="profile-focus-btn profile-training-action" to={hasAccounts ? trainingReviewUrl(practiceSource, practiceUsername, trainingFocus?.key) : "/profile#chess-accounts"} onClick={() => { if (!hasAccounts) { const details = document.getElementById("chess-accounts"); if (details) details.open = true; } }}>{trainingFocus ? "Practice" : hasAccounts ? "Analyze games" : "Set accounts"} →</Link>
             </div>
             {masteryAccess && <div className="profile-training-session">
               <div>

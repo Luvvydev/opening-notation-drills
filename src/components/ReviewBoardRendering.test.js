@@ -192,6 +192,7 @@ test('does not publish an older Chess.com archive before the current month respo
 }, 20000);
 
 test('keeps the full Fair Play scan and cached scores independent of recent-game refreshes', async () => {
+  useAuth.mockReturnValue({ user: { uid: 'fairplay-viewer' }, userDoc: { trainingAccounts: { chesscom: 'MyAccount' } }, membershipActive: true });
   const originalFetch = window.fetch;
   const profileKey = 'chessdrills.fairPlayProfileGames.v1';
   const evidenceKey = fairPlayModule.FAIR_PLAY_HISTORY_KEY;
@@ -292,6 +293,8 @@ test('keeps the full Fair Play scan and cached scores independent of recent-game
     expect(profile().textContent).toContain('250/250 scored');
     expect(fairPlayModule.readFairPlayProfileGames('chesscom:scanexample')).toHaveLength(250);
     expect(analyzer).toHaveBeenCalled();
+    expect(trainingRequest).not.toHaveBeenCalled();
+    expect(Object.keys(window.localStorage).some(key => key.startsWith('chessdrills.weaknessHistory.v1:fairplay-viewer'))).toBe(false);
   } finally {
     view.unmount();
     window.fetch = originalFetch;
@@ -367,9 +370,9 @@ test.each([
   }
 });
 
-test.each(['paid', 'already saved', 'failure', 'free'])('completed %s review respects automatic and manual saving', async (scenario) => {
+test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unidentified PGN', 'own remote', 'other remote'])('completed %s review respects automatic and manual saving', async (scenario) => {
   const membershipActive = scenario !== 'free';
-  useAuth.mockReturnValue({ user: { uid: 'player' }, membershipActive, authLoading: false });
+  useAuth.mockReturnValue({ user: { uid: 'player' }, userDoc: { trainingAccounts: { chesscom: 'Example' } }, membershipActive, authLoading: false });
   const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
   const game = new Chess();
   const pgn = '1. a3 a6 2. h3 h6 3. b3 b6 4. g3 g6 5. Bg2 Bg7 6. Nc3 Nc6 7. Rb1 Rb8 8. Bb2 Bb7 *';
@@ -400,13 +403,29 @@ test.each(['paid', 'already saved', 'failure', 'free'])('completed %s review res
   };
   if (scenario === 'failure') trainingRequest.mockRejectedValueOnce(new Error('offline'));
   trainingRequest.mockResolvedValue({ added: scenario === 'already saved' ? 0 : 3 });
+  const originalFetch = window.fetch;
   const notified = jest.fn();
   window.addEventListener(TRAINING_POSITIONS_ADDED, notified);
   const view = render(<MemoryRouter initialEntries={['/my-games']}><Link to="/">Leave review</Link><Link to="/my-games">Return to review</Link><ReviewWorkspace /></MemoryRouter>);
   try {
-    fireEvent.click(await view.findByLabelText('Paste or upload PGN'));
-    fireEvent.change(view.getByPlaceholderText('Paste a PGN here'), { target: { value: pgn } });
-    fireEvent.click(view.getByText('Load PGN'));
+    if (scenario.endsWith('remote')) {
+      const name = scenario === 'own remote' ? 'Example' : 'OtherPlayer';
+      const header = '[White "' + name + '"]\n[Black "Opponent"]\n\n';
+      const response = data => ({ status: 200, ok: true, json: async () => data });
+      window.fetch = jest.fn(async url => url.endsWith('/archives') ? response({ archives: [] }) :
+        url.includes('/games/') ? response({ games: [{ uuid: 'training-' + name, end_time: Math.floor(Date.now() / 1000), pgn: header + pgn,
+          white: { username: name }, black: { username: 'Opponent' } }] }) : response({ status: 'basic' }));
+      const field = await view.findByPlaceholderText('Enter a Chess.com username');
+      fireEvent.change(field, { target: { value: name } });
+      fireEvent.submit(field.closest('form'));
+      await wait(() => expect(view.getByRole('button', { name: 'Review ' + name + ' versus Opponent' })).toBeTruthy(), { timeout: 8000 });
+      fireEvent.click(view.getByRole('button', { name: 'Review ' + name + ' versus Opponent' }));
+    } else {
+      fireEvent.click(await view.findByLabelText('Paste or upload PGN'));
+      const header = scenario === 'unidentified PGN' ? '' : '[Site "Chess.com"]\n[White "' + (scenario === 'other account' ? 'OtherPlayer' : 'Example') + '"]\n[Black "Opponent"]\n\n';
+      fireEvent.change(view.getByPlaceholderText('Paste a PGN here'), { target: { value: header + pgn } });
+      fireEvent.click(view.getByText('Load PGN'));
+    }
     await view.findByText(/^Review game$/i);
     expect(view.queryByText(/Saved to Daily Training|positions added to Daily Training|Could not save this review/i)).toBeNull();
     expect(view.queryByText('Engine lines')).toBeNull();
@@ -418,13 +437,22 @@ test.each(['paid', 'already saved', 'failure', 'free'])('completed %s review res
       return;
     }
 
+    if (scenario === 'other account' || scenario === 'unidentified PGN' || scenario === 'other remote') {
+      expect(trainingRequest).not.toHaveBeenCalled();
+      fireEvent.click(view.getByLabelText('Save game and mistakes to Daily Training'));
+      await view.findByText('Saved to your training history.');
+      expect(trainingRequest).toHaveBeenCalledTimes(1);
+      expect(trainingRequest.mock.calls[0][0].review.items).toHaveLength(4);
+      return;
+    }
     await wait(() => expect(trainingRequest).toHaveBeenCalledTimes(1));
     if (scenario === 'failure') await view.findByText(/Could not save this review/);
     expect(view.queryByText(/Saved to Daily Training|positions added to Daily Training/i)).toBeNull();
-    expect(notified).toHaveBeenCalledTimes(scenario === 'paid' ? 1 : 0);
+    expect(notified).toHaveBeenCalledTimes(scenario === 'paid' || scenario === 'own remote' ? 1 : 0);
     const automatic = trainingRequest.mock.calls[0][0];
     expect(automatic).toMatchObject({ action: 'save_review', review: { depth: 12, multiPv: 3, puzzleCount: 4 } });
     expect(automatic.review.items).toHaveLength(3);
+    if (scenario === 'own remote') return;
     const searchCount = searches.length;
 
     fireEvent.click(view.getByRole('button', { name: 'Options' }));
@@ -472,6 +500,7 @@ test.each(['paid', 'already saved', 'failure', 'free'])('completed %s review res
     expect(searches).toHaveLength(searchCount);
   } finally {
     view.unmount();
+    window.fetch = originalFetch;
     window.removeEventListener(TRAINING_POSITIONS_ADDED, notified);
   }
 }, 15000);
@@ -592,4 +621,17 @@ test('verified Tricky move appears in the overview, board destination badge, mov
     expect(view.getByText(/If Nf6, Qxf7#/)).toBeTruthy();
     expect(view.container.querySelector('[data-squareid="h5"] [data-testid="wQ-h5"]')).toBeTruthy();
   } finally { view.unmount(); }
+});
+
+test("Profile training shortcut loads its designated account instead of a previously viewed username", async () => {
+  useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { trainingAccounts: { lichess: "MyLichess" } }, membershipActive: true });
+  const originalFetch = window.fetch;
+  window.fetch = jest.fn(async () => ({ status: 200, ok: true, text: async () => "", json: async () => ({}) }));
+  const view = render(<MemoryRouter initialEntries={["/my-games?focus=weakness&platform=lichess&username=MyLichess"]}><ReviewWorkspace /></MemoryRouter>);
+  try {
+    await wait(() => expect(view.getByPlaceholderText("Enter a Lichess username").value).toBe("MyLichess"));
+  } finally {
+    view.unmount();
+    window.fetch = originalFetch;
+  }
 });
