@@ -74,6 +74,122 @@ test('lazy review renders actual pieces on first visit and retains its board whe
   view.unmount();
 });
 
+test('automatically refreshes recent Chess.com games when the retained workspace is revisited, but reuses a fresh lookup', async () => {
+  const originalFetch = window.fetch;
+  const realNow = Date.now.bind(Date);
+  let elapsed = 0;
+  jest.spyOn(Date, 'now').mockImplementation(() => realNow() + elapsed);
+  jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const date = new Date();
+  const playerBase = 'https://api.chess.com/pub/player/example/games/';
+  const currentUrl = playerBase + date.getUTCFullYear() + '/' + String(date.getUTCMonth() + 1).padStart(2, '0');
+  const previousDate = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1));
+  const previousUrl = playerBase + previousDate.getUTCFullYear() + '/' + String(previousDate.getUTCMonth() + 1).padStart(2, '0');
+  const makeGame = (name, offset) => ({
+    uuid: name,
+    end_time: Math.floor(realNow() / 1000) + offset,
+    pgn: '[White "Example"]\n[Black "' + name + '"]\n\n1. e4 e5 *',
+    white: { username: 'Example' }, black: { username: name },
+  });
+  let currentGames = [makeGame('Original', 0)];
+  let failCurrent = false;
+  const oldGame = makeGame('Previous', -100);
+  const response = data => ({ status: 200, ok: true, json: async () => data });
+  window.fetch = jest.fn(async (url) => {
+    if (url === currentUrl) {
+      if (failCurrent) return { status: 503, ok: false, json: async () => ({ message: 'Unavailable' }) };
+      return response({ games: currentGames });
+    }
+    if (url === previousUrl) return response({ games: [oldGame] });
+    if (url === playerBase + 'archives') return response({ archives: [previousUrl, currentUrl] });
+    return response({ status: 'basic' });
+  });
+  const currentRequests = () => window.fetch.mock.calls.filter(([url]) => url === currentUrl);
+  const view = render(<MemoryRouter initialEntries={['/my-games']}><Link to="/">Home test</Link><Link to="/my-games">Review test</Link><ReviewWorkspace /></MemoryRouter>);
+  try {
+    fireEvent.change(await view.findByPlaceholderText('Enter a Chess.com username'), { target: { value: 'Example' } });
+    await view.findByRole('button', { name: 'Review Example versus Original' });
+    await view.findByText(/^Load$/);
+    expect(currentRequests()).toHaveLength(1);
+    expect(currentRequests()[0][1]).toEqual(expect.objectContaining({ cache: 'no-store' }));
+    expect(window.fetch).toHaveBeenCalledWith(previousUrl, expect.objectContaining({ cache: 'no-store' }));
+    expect(window.fetch).toHaveBeenCalledWith(playerBase + 'archives', expect.objectContaining({ cache: 'no-store' }));
+
+    currentGames = [makeGame('Latest', 1), ...currentGames];
+    fireEvent.click(view.getByText('Home test'));
+    fireEvent.click(view.getByText('Review test'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(currentRequests()).toHaveLength(1);
+
+    elapsed = 61000;
+    fireEvent.click(view.getByText('Home test'));
+    fireEvent.click(view.getByText('Review test'));
+    await view.findByRole('button', { name: 'Review Example versus Latest' });
+    await view.findByText(/^Load$/);
+    expect(currentRequests()).toHaveLength(2);
+    expect(view.container.querySelector('.gr-remote-item').getAttribute('aria-label')).toBe('Review Example versus Latest');
+
+    currentGames = [makeGame('Manual', 2), ...currentGames];
+    fireEvent.click(view.getByLabelText('Load recent games'));
+    await view.findByRole('button', { name: 'Review Example versus Manual' });
+    await view.findByText(/^Load$/);
+    expect(currentRequests()).toHaveLength(3);
+
+    elapsed += 61000;
+    failCurrent = true;
+    fireEvent(window, new Event('focus'));
+    await view.findByText(/Could not load games from Chess.com. Showing available games./);
+    expect(view.getByRole('button', { name: 'Review Example versus Manual' })).toBeTruthy();
+    expect(currentRequests()).toHaveLength(4);
+
+    failCurrent = false;
+    currentGames = [makeGame('Recovered', 3), ...currentGames];
+    fireEvent(window, new Event('focus'));
+    await view.findByRole('button', { name: 'Review Example versus Recovered' });
+    await view.findByText(/^Load$/);
+    expect(currentRequests()).toHaveLength(5);
+    expect(view.queryByText(/Showing available games/)).toBeNull();
+  } finally {
+    view.unmount();
+    window.fetch = originalFetch;
+  }
+}, 20000);
+
+test('does not publish an older Chess.com archive before the current month responds', async () => {
+  const originalFetch = window.fetch;
+  const date = new Date();
+  const playerBase = 'https://api.chess.com/pub/player/example/games/';
+  const currentUrl = playerBase + date.getUTCFullYear() + '/' + String(date.getUTCMonth() + 1).padStart(2, '0');
+  const makeGame = (name, offset) => ({
+    uuid: name,
+    end_time: Math.floor(Date.now() / 1000) + offset,
+    pgn: '[White "Example"]\n[Black "' + name + '"]\n\n1. e4 e5 *',
+    white: { username: 'Example' }, black: { username: name },
+  });
+  const response = data => ({ status: 200, ok: true, json: async () => data });
+  let resolveCurrent;
+  window.fetch = jest.fn(async url => {
+    if (url === currentUrl) return new Promise(resolve => { resolveCurrent = resolve; });
+    if (url === playerBase + 'archives') return response({ archives: [currentUrl] });
+    if (url.startsWith(playerBase)) return response({ games: [makeGame('Older', -100)] });
+    return response({ status: 'basic' });
+  });
+  const view = render(<MemoryRouter initialEntries={['/my-games']}><ReviewWorkspace /></MemoryRouter>);
+  try {
+    fireEvent.change(await view.findByPlaceholderText('Enter a Chess.com username'), { target: { value: 'Example' } });
+    await wait(() => expect(resolveCurrent).toBeDefined(), { timeout: 5000 });
+    expect(view.queryByRole('button', { name: 'Review Example versus Older' })).toBeNull();
+    resolveCurrent(response({ games: [makeGame('Newest', 0)] }));
+    await view.findByRole('button', { name: 'Review Example versus Newest' });
+    expect(view.container.querySelector('.gr-remote-item').getAttribute('aria-label')).toBe('Review Example versus Newest');
+    await view.findByText(/^Load$/);
+  } finally {
+    if (resolveCurrent) resolveCurrent(response({ games: [] }));
+    view.unmount();
+    window.fetch = originalFetch;
+  }
+}, 20000);
+
 test.each([
   ['Chess.com', 'none', 'stockfish_17_lite'],
   ['Lichess', 'startup', 'stockfish_11'],

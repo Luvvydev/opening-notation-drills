@@ -164,6 +164,7 @@ const PLAY_EVALUATION_KEY = 'chessdrills_play_evaluation_bar';
 const DEFAULT_PACK_BATCH = 30;
 const PACK_BATCH_OPTIONS = [10, 20, 30, 50, 75, 100];
 const RECENT_PACK_GAME_LIMIT = PACK_BATCH_OPTIONS[PACK_BATCH_OPTIONS.length - 1];
+const RECENT_GAMES_FRESH_MS = 60 * 1000;
 const THREAT_REPLAY_DELAY_MS = 560;
 const PACK_SEED_PUZZLES = 2;
 const MAX_PACK_PUZZLES = 24;
@@ -856,19 +857,23 @@ async function getChessComUserRecentGames(username, signal, onProgress) {
   const deadline = window.setTimeout(abort, 12000);
   const recent = new Map();
   let incomplete = false;
+  let currentMonthReady = false;
+  const failedRecentMonths = new Set();
   const list = () => Array.from(recent.values())
     .sort((a, b) => b.playedAt - a.playedAt).slice(0, RECENT_PACK_GAME_LIMIT);
   const loadMonth = async (url) => {
+    const recentMonth = urls.includes(url);
     try {
-      const games = formatChessComGames(await fetchChessComArchive(url, request.signal), RECENT_PACK_GAME_LIMIT);
-      if (request.signal.aborted) return;
+      const games = formatChessComGames(await fetchChessComArchive(url, request.signal, recentMonth ? 'no-store' : 'default'), RECENT_PACK_GAME_LIMIT);
+      if (request.signal.aborted) throw new Error('Archive request aborted.');
       const previousSize = recent.size;
       for (const game of games) {
         if (!recent.has(game.id)) recent.set(game.id, game);
       }
-      if (recent.size !== previousSize) onProgress(list());
+      if (currentMonthReady && recent.size !== previousSize) onProgress(list());
     } catch (_) {
       incomplete = true;
+      if (recentMonth) failedRecentMonths.add(url);
     }
   };
 
@@ -876,16 +881,24 @@ async function getChessComUserRecentGames(username, signal, onProgress) {
     const currentMonth = loadMonth(urls[0]);
     const previousMonth = loadMonth(urls[1]);
     await currentMonth;
+    // Never publish an older month ahead of the current month's response.
+    currentMonthReady = true;
+    if (recent.size) onProgress(list());
     if (recent.size < RECENT_PACK_GAME_LIMIT) await previousMonth;
+    else failedRecentMonths.delete(urls[1]);
 
-    if (!request.signal.aborted && recent.size < RECENT_PACK_GAME_LIMIT) {
+    if (!request.signal.aborted && (recent.size < RECENT_PACK_GAME_LIMIT || failedRecentMonths.size)) {
       // Backfill sparse months without holding the already visible games.
       try {
         const base = `https://api.chess.com/pub/player/${encodeURIComponent(trimmed.toLowerCase())}/games/`;
-        const response = await fetch(`${base}archives`, { signal: request.signal });
+        const response = await fetch(`${base}archives`, { signal: request.signal, cache: 'no-store' });
         if (!response.ok) throw new Error('Could not load Chess.com archive list.');
         const { archives } = await response.json();
         if (!Array.isArray(archives)) throw new Error('Invalid Chess.com archive list.');
+        // A month with no games may have no archive at all.
+        for (const url of failedRecentMonths) {
+          if (!archives.includes(url)) failedRecentMonths.delete(url);
+        }
         if (!archives.length && !recent.size) return [];
         const older = [...new Set(archives)].filter(url => typeof url === 'string' &&
           url.startsWith(base) && /^\d{4}\/(?:0[1-9]|1[0-2])$/.test(url.slice(base.length)) &&
@@ -898,7 +911,9 @@ async function getChessComUserRecentGames(username, signal, onProgress) {
         incomplete = true;
       }
     }
-    if (!recent.size && (incomplete || request.signal.aborted)) throw new Error('Could not load games from Chess.com.');
+    if (failedRecentMonths.size || (!recent.size && (incomplete || request.signal.aborted))) {
+      throw new Error('Could not load games from Chess.com.');
+    }
     return list();
   } finally {
     window.clearTimeout(deadline);
@@ -907,11 +922,14 @@ async function getChessComUserRecentGames(username, signal, onProgress) {
   }
 }
 
-async function fetchChessComArchive(url, signal) {
-  const response = await fetch(url, { method: 'GET', signal });
+async function fetchChessComArchive(url, signal, cache = 'default') {
+  const response = await fetch(url, { method: 'GET', signal, cache });
   const data = await response.json();
   if (response.status >= 400 && data?.message !== 'Date cannot be set in the future') {
     throw new Error('Could not load games from Chess.com.');
+  }
+  if (cache === 'no-store' && !Array.isArray(data?.games) && data?.message !== 'Date cannot be set in the future') {
+    throw new Error('Invalid Chess.com archive response.');
   }
   return Array.isArray(data?.games) ? data.games : [];
 }
@@ -995,7 +1013,7 @@ async function getLichessUserRecentGames(username, signal, fairPlay = false) {
 
   const response = await fetch(
     `https://lichess.org/api/games/user/${encodeURIComponent(trimmed)}?until=${Date.now()}&max=${fairPlay ? 400 : RECENT_PACK_GAME_LIMIT}&pgnInJson=true&sort=dateDesc&clocks=true${fairPlay ? '&rated=true&perfType=ultraBullet,bullet,blitz,rapid,classical' : ''}`,
-    { method: 'GET', headers: { accept: 'application/x-ndjson' }, signal }
+    { method: 'GET', headers: { accept: 'application/x-ndjson' }, signal, cache: 'no-store' }
   );
 
   if (response.status >= 400) {
@@ -2034,7 +2052,7 @@ function RemoteGameList({ games, selectedId, onSelect, loading, openingId, error
     );
   }
 
-  if (error) {
+  if (error && !games.length) {
     return <div className="gr-error">{error}</div>;
   }
 
@@ -2044,6 +2062,7 @@ function RemoteGameList({ games, selectedId, onSelect, loading, openingId, error
 
   return (
     <div className="gr-remote-list">
+      {error && <div className="gr-error" role="status">{error} Showing available games.</div>}
       {games.map((game) => {
         const isActive = selectedId === game.id;
         const perspective = getPerspectiveResult(game.result, game, focusUsername);
@@ -2603,6 +2622,7 @@ function GameReview({ active = true }) {
   const cacheRef = useRef(new Map());
   const remoteAbortRef = useRef(null);
   const remoteAutoLoadKeyRef = useRef('');
+  const remoteLastLoadedAtRef = useRef(null);
   const playEnginePromiseRef = useRef(null);
   const playBoardRef = useRef(null);
   const playPieceMotionRef = useRef(null);
@@ -3674,7 +3694,8 @@ function GameReview({ active = true }) {
     }
 
     const requestKey = `${source}|${username.toLowerCase()}`;
-    if (remoteAbortRef.current && remoteAutoLoadKeyRef.current === requestKey) return;
+    const sameLookup = remoteAutoLoadKeyRef.current === requestKey;
+    if (remoteAbortRef.current && sameLookup) return;
     if (remoteAbortRef.current) {
       try { remoteAbortRef.current.abort(); } catch (_) {}
     }
@@ -3684,23 +3705,37 @@ function GameReview({ active = true }) {
     remoteAutoLoadKeyRef.current = requestKey;
     setRemoteLoading(true);
     setRemoteError('');
-    setRemoteGames([]);
-    setSelectedRemoteGameId('');
+    if (!sameLookup) {
+      remoteLastLoadedAtRef.current = null;
+      setRemoteGames([]);
+      setSelectedRemoteGameId('');
+    }
 
     try {
       const publishGames = (games) => {
-        if (!controller.signal.aborted && remoteAbortRef.current === controller) setRemoteGames(games);
+        if (controller.signal.aborted || remoteAbortRef.current !== controller) return;
+        // Keep the known list visible during a refresh without replacing newer
+        // games with a partial older archive if the latest request fails.
+        setRemoteGames(previous => {
+          if (!sameLookup) return games;
+          const merged = new Map(previous.map(game => [game.id, game]));
+          for (const game of games) merged.set(game.id, game);
+          return Array.from(merged.values())
+            .sort((a, b) => b.playedAt - a.playedAt).slice(0, RECENT_PACK_GAME_LIMIT);
+        });
       };
       const games = source === 'lichess'
         ? await getLichessUserRecentGames(username, controller.signal)
         : await getChessComUserRecentGames(username, controller.signal, publishGames);
       if (controller.signal.aborted || remoteAbortRef.current !== controller) return;
+      remoteLastLoadedAtRef.current = Date.now();
       setRemoteGames(games);
       if (!games.length) {
         setRemoteError(`No recent ${source === 'lichess' ? 'Lichess' : 'Chess.com'} games were found.`);
       }
     } catch (_) {
       if (controller.signal.aborted || remoteAbortRef.current !== controller) return;
+      remoteLastLoadedAtRef.current = null;
       setRemoteError(`Could not load games from ${source === 'lichess' ? 'Lichess' : 'Chess.com'}.`);
     } finally {
       if (remoteAbortRef.current === controller) {
@@ -3713,30 +3748,51 @@ function GameReview({ active = true }) {
   useEffect(() => {
     const username = remoteUsername.trim();
     const nextKey = `${source}|${username.toLowerCase()}`;
-    if (remoteAutoLoadKeyRef.current === nextKey) return undefined;
-
-    // Invalidate the old lookup before the debounce so it cannot publish stale
-    // games or clear the next lookup's loading indicator.
-    if (remoteAbortRef.current) {
-      try { remoteAbortRef.current.abort(); } catch (_) {}
-      remoteAbortRef.current = null;
+    const sameLookup = remoteAutoLoadKeyRef.current === nextKey;
+    if (!sameLookup) {
+      // Invalidate the old lookup before the debounce so it cannot publish stale
+      // games or clear the next lookup's loading indicator.
+      if (remoteAbortRef.current) {
+        try { remoteAbortRef.current.abort(); } catch (_) {}
+        remoteAbortRef.current = null;
+      }
+      remoteAutoLoadKeyRef.current = '';
+      remoteLastLoadedAtRef.current = null;
+      setRemoteError('');
+      setRemoteGames([]);
+      setSelectedRemoteGameId('');
+      setRemoteLoading(Boolean(active && shouldShowLoadView && username.length >= 2 && source !== 'pgn'));
     }
-    remoteAutoLoadKeyRef.current = '';
-    setRemoteError('');
-    setRemoteGames([]);
-    setSelectedRemoteGameId('');
-    setRemoteLoading(Boolean(username.length >= 2 && source !== 'pgn'));
 
-    if (username.length < 2 || source === 'pgn') return undefined;
+    if (!active || !shouldShowLoadView || username.length < 2 || source === 'pgn') return undefined;
 
+    const refreshIfStale = () => {
+      if (remoteAbortRef.current || remoteSelectionRef.current) return;
+      const loadedAt = remoteLastLoadedAtRef.current;
+      if (remoteAutoLoadKeyRef.current !== nextKey || loadedAt === null || Date.now() - loadedAt >= RECENT_GAMES_FRESH_MS) {
+        handleLoadRemoteGames();
+      }
+    };
+
+    // Preserve the typing debounce, but revalidate an existing lookup as soon
+    // as the import view is revisited or the browser regains focus.
+    let debouncePending = !sameLookup;
     const timerId = window.setTimeout(() => {
-      if (remoteAutoLoadKeyRef.current !== nextKey) handleLoadRemoteGames();
-    }, 600);
+      debouncePending = false;
+      refreshIfStale();
+    }, sameLookup ? 0 : 600);
+    const refreshOnFocus = () => {
+      if (!debouncePending && document.visibilityState !== 'hidden') refreshIfStale();
+    };
+    window.addEventListener('focus', refreshOnFocus);
+    document.addEventListener('visibilitychange', refreshOnFocus);
 
     return () => {
       window.clearTimeout(timerId);
+      window.removeEventListener('focus', refreshOnFocus);
+      document.removeEventListener('visibilitychange', refreshOnFocus);
     };
-  }, [handleLoadRemoteGames, remoteUsername, source]);
+  }, [active, handleLoadRemoteGames, remoteUsername, shouldShowLoadView, source]);
 
   const handleSelectRemoteGame = useCallback(async (game, focusPly) => {
     if (remoteSelectionRef.current) return;
@@ -5387,7 +5443,7 @@ function GameReview({ active = true }) {
                             <span>Opening your game review…</span>
                           </div>
                         ) : null}
-                        {!remoteLoading && remoteAutoLoadKeyRef.current === `${source}|${remoteUsername.trim().toLowerCase()}` && <RemoteFairPlaySummary key={`${source}:${remoteUsername.trim().toLowerCase()}`} games={remoteGames} username={remoteUsername} source={source} onSelectGame={handleSelectRemoteGame} />}
+                        {(!remoteLoading || remoteLastLoadedAtRef.current !== null) && remoteAutoLoadKeyRef.current === `${source}|${remoteUsername.trim().toLowerCase()}` && <RemoteFairPlaySummary key={`${source}:${remoteUsername.trim().toLowerCase()}`} games={remoteGames} username={remoteUsername} source={source} onSelectGame={handleSelectRemoteGame} />}
                         <RemoteGameList
                           games={remoteGames}
                           selectedId={selectedRemoteGameId}
