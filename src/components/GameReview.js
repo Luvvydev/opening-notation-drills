@@ -980,7 +980,7 @@ function formatChessComGames(games, limit = Infinity) {
 async function getChessComFairPlayGames(username, signal) {
   const player = encodeURIComponent(username.trim().toLowerCase());
   const base = `https://api.chess.com/pub/player/${player}/games/`;
-  const response = await fetch(`${base}archives`, { signal });
+  const response = await fetch(`${base}archives`, { signal, cache: 'no-store' });
   if (!response.ok) throw new Error('Could not load Chess.com archive list.');
   const { archives } = await response.json();
   if (!Array.isArray(archives)) throw new Error('Chess.com returned an invalid archive list.');
@@ -991,7 +991,7 @@ async function getChessComFairPlayGames(username, signal) {
   for (const month of months) {
     let games;
     try {
-      games = formatChessComGames(await fetchChessComArchive(month, signal));
+      games = formatChessComGames(await fetchChessComArchive(month, signal, 'no-store'));
     } catch (error) {
       if (signal.aborted || !recent.size) throw error;
       partial = true;
@@ -2244,7 +2244,7 @@ function getFairPlayGameLink(game, ply) {
   return null;
 }
 
-function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
+function RemoteFairPlaySummary({ games, username, source, onSelectGame, scanningRef }) {
   const batchRef = useRef(null);
   const [progress, setProgress] = useState(null);
   const [feedback, setFeedback] = useState('');
@@ -2279,13 +2279,17 @@ function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
     const batch = batchRef.current;
     batchRef.current = null;
     if (batch) batch.controller.abort();
-  }, []);
+    scanningRef.current = false;
+  }, [scanningRef]);
 
   const closed = accountStatus === 'closed:fair_play_violations';
   const checkingStatus = source === 'chesscom' && accountStatus === null;
-  const profileGames = archiveGames ? [...games, ...archiveGames] : games;
+  const profileGames = archiveGames
+    ? [...games, ...archiveGames].sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0))
+    : games;
   const result = getFairPlayHistory(null, profileGames, username);
   const screening = getFairPlayProfileScreening(null, profileGames, username);
+  const partialScore = screening.label === 'Too little data' && screening.hasComparableGames && Number.isFinite(result?.score);
   const pending = getFairPlayReviewQueue(null, profileGames, username).length;
   const highlights = progress ? [] : getFairPlayReviewHighlights(null, profileGames, username);
   const start = async () => {
@@ -2294,6 +2298,7 @@ function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
     const { signal } = controller;
     const batch = { controller, completed: 0, saved: 0 };
     batchRef.current = batch;
+    scanningRef.current = true;
     setFeedback('');
     setProgress({ phase: 'loading' });
     let limitedHistory = false;
@@ -2313,16 +2318,22 @@ function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
         limitedHistory = true;
       }
       if (signal.aborted) return;
-      if (limitedHistory) setArchiveGames((previous) => [...recent, ...(previous || [])]);
-      else setArchiveGames(saveFairPlayProfileGames(profileKey, recent, username));
-      const queue = getFairPlayReviewQueue(null, recent, username);
+      // The import list may contain fresher games than the archive endpoint.
+      // Retain known history even if a refresh returns fewer games or fails.
+      recent = [...recent, ...games].sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0));
+      const fetchedIds = new Set(recent.map(game => `${game.sourceType}:${game.id}`));
+      const scanGames = [...recent, ...(archiveGames || [])].sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0));
+      const retained = saveFairPlayProfileGames(profileKey, scanGames, username);
+      limitedHistory = limitedHistory || retained.some(game => !fetchedIds.has(`${game.sourceType}:${game.id}`));
+      setArchiveGames(retained);
+      const queue = getFairPlayReviewQueue(null, scanGames, username).filter(game => game.pgn);
       // Older scores can be reused. Revisit up to six leading games for move details.
-      const backfill = getFairPlayReviewHighlights(null, recent, username, 6)
+      const backfill = getFairPlayReviewHighlights(null, scanGames, username, 6)
         .filter(({ hasMoveDetails, game }) => !hasMoveDetails && game.pgn)
         .slice(0, FAIR_PLAY_PROFILE_GAME_LIMIT - queue.length);
       queue.unshift(...backfill.map(({ game }) => game));
-      if (!queue.length && !getFairPlayProfileScreening(null, recent, username).candidatesToCheck.length) {
-        const cached = getFairPlayHistory(null, recent, username);
+      if (!queue.length && !getFairPlayProfileScreening(null, scanGames, username).candidatesToCheck.length) {
+        const cached = getFairPlayHistory(null, scanGames, username);
         setFeedback(limitedHistory ? 'Could not load older games. Try again.'
           : cached?.games >= 5 ? 'The current scan is up to date.' : 'Need 5 eligible rated games.');
         return;
@@ -2369,7 +2380,7 @@ function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
       const concurrency = navigator.hardwareConcurrency >= 4 ? 2 : 1;
       await Promise.all(Array.from({ length: Math.min(concurrency, total) }, scan));
       if (signal.aborted) return;
-      const candidates = getFairPlayProfileScreening(null, recent, username).candidatesToCheck;
+      const candidates = getFairPlayProfileScreening(null, scanGames, username).candidatesToCheck;
       for (const [index, { game, side, reviewMoves }] of candidates.entries()) {
         if (signal.aborted) return;
         setProgress({ phase: 'verifying', completed: index, total: candidates.length });
@@ -2385,7 +2396,7 @@ function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
       if (!signal.aborted) {
         const coverage = limitedHistory ? ' Older games could not be loaded.' : '';
         setFeedback(total ? `Scored ${batch.saved} of ${total} ${total === 1 ? 'game' : 'games'}.${coverage}`
-          : getFairPlayProfileScreening(null, recent, username).label === 'Review check pending'
+          : getFairPlayProfileScreening(null, scanGames, username).label === 'Review check pending'
             ? 'Some moves could not be rechecked.' : 'Deeper review complete.');
       }
     } catch (_) {
@@ -2394,6 +2405,7 @@ function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
     } finally {
       if (batchRef.current === batch) {
         batchRef.current = null;
+        scanningRef.current = false;
         setProgress(null);
       }
     }
@@ -2402,6 +2414,7 @@ function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
     const batch = batchRef.current;
     batchRef.current = null;
     if (batch) batch.controller.abort();
+    scanningRef.current = false;
     setProgress(null);
     setFeedback(batch?.saved ? `Scan canceled. ${batch.saved} saved.` : 'Scan canceled.');
   };
@@ -2431,8 +2444,8 @@ function RemoteFairPlaySummary({ games, username, source, onSelectGame }) {
         <>
           {!closed && (
             <FairPlayIndicator result={{
-              score: screening.label === 'Too little data' ? undefined : result?.score,
-              label: screening.label,
+              score: screening.label === 'Too little data' && !partialScore ? undefined : result?.score,
+              label: partialScore ? 'Partial score' : screening.label,
             }} player={username} overall />
           )}
           {(screening.total > 0 || highlights.length > 0) && (
@@ -2623,6 +2636,8 @@ function GameReview({ active = true }) {
   const remoteAbortRef = useRef(null);
   const remoteAutoLoadKeyRef = useRef('');
   const remoteLastLoadedAtRef = useRef(null);
+  const remoteLookupSettledRef = useRef(false);
+  const remoteFairPlayScanningRef = useRef(false);
   const playEnginePromiseRef = useRef(null);
   const playBoardRef = useRef(null);
   const playPieceMotionRef = useRef(null);
@@ -3707,6 +3722,7 @@ function GameReview({ active = true }) {
     setRemoteError('');
     if (!sameLookup) {
       remoteLastLoadedAtRef.current = null;
+      remoteLookupSettledRef.current = false;
       setRemoteGames([]);
       setSelectedRemoteGameId('');
     }
@@ -3740,6 +3756,7 @@ function GameReview({ active = true }) {
     } finally {
       if (remoteAbortRef.current === controller) {
         remoteAbortRef.current = null;
+        remoteLookupSettledRef.current = true;
         setRemoteLoading(false);
       }
     }
@@ -3758,6 +3775,7 @@ function GameReview({ active = true }) {
       }
       remoteAutoLoadKeyRef.current = '';
       remoteLastLoadedAtRef.current = null;
+      remoteLookupSettledRef.current = false;
       setRemoteError('');
       setRemoteGames([]);
       setSelectedRemoteGameId('');
@@ -3767,7 +3785,8 @@ function GameReview({ active = true }) {
     if (!active || !shouldShowLoadView || username.length < 2 || source === 'pgn') return undefined;
 
     const refreshIfStale = () => {
-      if (remoteAbortRef.current || remoteSelectionRef.current) return;
+      // The full-history scan owns its requests and workers until it finishes.
+      if (remoteAbortRef.current || remoteSelectionRef.current || remoteFairPlayScanningRef.current) return;
       const loadedAt = remoteLastLoadedAtRef.current;
       if (remoteAutoLoadKeyRef.current !== nextKey || loadedAt === null || Date.now() - loadedAt >= RECENT_GAMES_FRESH_MS) {
         handleLoadRemoteGames();
@@ -5443,7 +5462,7 @@ function GameReview({ active = true }) {
                             <span>Opening your game review…</span>
                           </div>
                         ) : null}
-                        {(!remoteLoading || remoteLastLoadedAtRef.current !== null) && remoteAutoLoadKeyRef.current === `${source}|${remoteUsername.trim().toLowerCase()}` && <RemoteFairPlaySummary key={`${source}:${remoteUsername.trim().toLowerCase()}`} games={remoteGames} username={remoteUsername} source={source} onSelectGame={handleSelectRemoteGame} />}
+                        {remoteLookupSettledRef.current && remoteAutoLoadKeyRef.current === `${source}|${remoteUsername.trim().toLowerCase()}` && <RemoteFairPlaySummary key={`${source}:${remoteUsername.trim().toLowerCase()}`} games={remoteGames} username={remoteUsername} source={source} onSelectGame={handleSelectRemoteGame} scanningRef={remoteFairPlayScanningRef} />}
                         <RemoteGameList
                           games={remoteGames}
                           selectedId={selectedRemoteGameId}

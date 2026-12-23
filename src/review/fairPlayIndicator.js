@@ -285,8 +285,8 @@ export function readFairPlayProfileGames(profileKey) {
 
 export function saveFairPlayProfileGames(profileKey, games, username) {
   const stable = getFairPlayGames(null, games, username).slice(0, FAIR_PLAY_PROFILE_GAME_LIMIT).map(({ game }) => {
-    const { id, sourceType, rated, movesNb, url, date, speedClass, white, black } = game;
-    return { id, sourceType, rated, movesNb, url, date, speedClass,
+    const { id, sourceType, rated, movesNb, url, date, playedAt, speedClass, white, black } = game;
+    return { id, sourceType, rated, movesNb, url, date, playedAt, speedClass,
       white: { name: white?.name, rating: white?.rating }, black: { name: black?.name, rating: black?.rating } };
   });
   try {
@@ -351,7 +351,8 @@ export function getFairPlayProfileScreening(storage, games, username) {
     depthCheck?.depth === VERIFICATION_DEPTH && depthCheck.plies?.length > 0)
     .map(({ game, side }) => game[side === 'white' ? 'black' : 'white']?.name?.trim().toLowerCase())
     .filter(Boolean));
-  const enough = comparable.length >= PROFILE_MIN_COMPARABLE && reviewed.length >= window.length * 0.8;
+  const hasComparableGames = comparable.length >= PROFILE_MIN_COMPARABLE;
+  const enough = hasComparableGames && reviewed.length >= window.length * 0.8;
   const candidatesToCheck = enough && opponents.size < required
     ? candidates.filter(({ depthCheck, game }) => depthCheck?.depth !== VERIFICATION_DEPTH && game.pgn).slice(0, 6)
     : [];
@@ -361,7 +362,7 @@ export function getFairPlayProfileScreening(storage, games, username) {
     : opponents.size >= required ? 'Worth reviewing'
       : needsCheck ? 'Review check pending' : 'No strong signal found';
   return { label, reviewed: reviewed.length, total: window.length, comparable: comparable.length,
-    confirmed: opponents.size, candidatesToCheck };
+    hasComparableGames, confirmed: opponents.size, candidatesToCheck };
 }
 
 export async function verifyFairPlayReviewMoves(game, side, candidates, signal) {

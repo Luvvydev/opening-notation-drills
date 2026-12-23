@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { trainingRequest, TRAINING_POSITIONS_ADDED } from '../training/workspace';
 import { trackEvent } from '../utils/trackEvent';
 import { getAggressiveRepertoireReply } from '../data/aggressionTraining';
+import * as fairPlayModule from '../review/fairPlayIndicator';
 
 jest.mock('../auth/AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('../training/workspace', () => ({
@@ -189,6 +190,117 @@ test('does not publish an older Chess.com archive before the current month respo
     window.fetch = originalFetch;
   }
 }, 20000);
+
+test('keeps the full Fair Play scan and cached scores independent of recent-game refreshes', async () => {
+  const originalFetch = window.fetch;
+  const profileKey = 'chessdrills.fairPlayProfileGames.v1';
+  const evidenceKey = fairPlayModule.FAIR_PLAY_HISTORY_KEY;
+  const originalProfile = window.localStorage.getItem(profileKey);
+  const originalEvidence = window.localStorage.getItem(evidenceKey);
+  const realNow = Date.now.bind(Date);
+  let elapsed = 0;
+  jest.spyOn(Date, 'now').mockImplementation(() => realNow() + elapsed);
+  jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const date = new Date();
+  const base = 'https://api.chess.com/pub/player/scanexample/games/';
+  const monthUrl = month => base + month.getUTCFullYear() + '/' + String(month.getUTCMonth() + 1).padStart(2, '0');
+  const currentUrl = monthUrl(date);
+  const previousUrl = monthUrl(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1)));
+  const pgn = '[White "ScanExample"]\n[Black "Opponent"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O *';
+  const games = Array.from({ length: 250 }, (_, id) => ({
+    uuid: String(id), end_time: Math.floor(realNow() / 1000) - id * 60,
+    pgn, rated: true, rules: 'chess', time_class: 'blitz', time_control: '180',
+    white: { username: 'ScanExample', rating: 500 }, black: { username: 'Opponent', rating: 500 },
+  }));
+  const metadata = games.slice(0, 173).map(game => ({
+    id: game.uuid, rated: true, sourceType: 'chesscom', movesNb: 16, speedClass: 'blitz',
+    playedAt: game.end_time * 1000,
+    white: { name: 'ScanExample', rating: 500 }, black: { name: 'Opponent', rating: 500 },
+  }));
+  window.localStorage.setItem(profileKey, JSON.stringify({ 'chesscom:scanexample': metadata }));
+  window.localStorage.setItem(evidenceKey, JSON.stringify(Object.fromEntries(
+    games.slice(0, 130).map(game => ['chesscom:' + game.uuid, { white: -2, whiteMoves: [] }])
+  )));
+  let failRecent = false;
+  let shortArchive = false;
+  const response = data => ({ status: 200, ok: true, json: async () => data });
+  window.fetch = jest.fn(async url => {
+    if (url === currentUrl) {
+      if (failRecent) return { status: 503, ok: false, json: async () => ({ message: 'Unavailable' }) };
+      return response({ games: games.slice(0, 140) });
+    }
+    if (url === previousUrl) return response({ games: games.slice(140) });
+    if (url === base + 'archives') return response({ archives: shortArchive ? [currentUrl] : [previousUrl, currentUrl] });
+    return response({ status: 'basic' });
+  });
+  let hold = true;
+  const held = [];
+  const cancelRun = jest.fn();
+  const analyzer = jest.spyOn(fairPlayModule, 'createFairPlayBatchAnalyzer').mockImplementation(() => ({
+    run(game, players, onResult, side) {
+      const deliver = () => onResult({ [side]: { logEvidence: -2, reviewMoves: [] } });
+      if (hold) held.push(deliver);
+      else Promise.resolve().then(deliver);
+      return cancelRun;
+    },
+    dispose: jest.fn(),
+  }));
+  const currentRequests = () => window.fetch.mock.calls.filter(([url]) => url === currentUrl);
+  const view = render(<MemoryRouter initialEntries={['/my-games']}><ReviewWorkspace /></MemoryRouter>);
+  const profile = () => view.container.querySelector('.gr-fair-profile');
+  const waitForProfileText = value => wait(() => expect(profile().textContent).toContain(value), { timeout: 8000 });
+  try {
+    fireEvent.change(await view.findByPlaceholderText('Enter a Chess.com username'), { target: { value: 'ScanExample' } });
+    await waitForProfileText('130/173 scored');
+    await waitForProfileText('Partial score');
+    expect(currentRequests()).toHaveLength(1);
+    const panel = profile();
+
+    fireEvent.click(view.getByText('Update score'));
+    await wait(() => expect(held.length).toBeGreaterThan(0), { timeout: 8000 });
+    await waitForProfileText('Scanning 0 of 120');
+    expect(window.fetch).toHaveBeenCalledWith(base + 'archives', expect.objectContaining({ cache: 'no-store' }));
+    expect(window.fetch).toHaveBeenCalledWith(previousUrl, expect.objectContaining({ cache: 'no-store' }));
+    expect(currentRequests()).toHaveLength(2);
+
+    elapsed += 61000;
+    fireEvent(window, new Event('focus'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(currentRequests()).toHaveLength(2);
+    expect(profile()).toBe(panel);
+
+    // Even a failed explicit Load during a scan must not unmount the scanner.
+    failRecent = true;
+    fireEvent.click(view.getByLabelText('Load recent games'));
+    await view.findByText(/Could not load games from Chess.com. Showing available games./);
+    expect(profile()).toBe(panel);
+    expect(profile().textContent).toContain('Scanning 0 of 120');
+    expect(cancelRun).not.toHaveBeenCalled();
+
+    hold = false;
+    held.splice(0).forEach(deliver => deliver());
+    await waitForProfileText('Scored 120 of 120 games.');
+    await waitForProfileText('250/250 scored');
+    expect(profile().textContent).toContain('Clean');
+    expect(fairPlayModule.readFairPlayProfileGames('chesscom:scanexample')).toHaveLength(250);
+
+    // A shorter but successful archive response must not erase stored history.
+    failRecent = false;
+    shortArchive = true;
+    fireEvent.click(view.getByText('Update score'));
+    await waitForProfileText('Could not load older games. Try again.');
+    expect(profile().textContent).toContain('250/250 scored');
+    expect(fairPlayModule.readFairPlayProfileGames('chesscom:scanexample')).toHaveLength(250);
+    expect(analyzer).toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    window.fetch = originalFetch;
+    if (originalProfile === null) window.localStorage.removeItem(profileKey);
+    else window.localStorage.setItem(profileKey, originalProfile);
+    if (originalEvidence === null) window.localStorage.removeItem(evidenceKey);
+    else window.localStorage.setItem(evidenceKey, originalEvidence);
+  }
+}, 30000);
 
 test.each([
   ['Chess.com', 'none', 'stockfish_17_lite'],
