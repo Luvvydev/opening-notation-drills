@@ -367,7 +367,7 @@
 }
 
 /* Match the open, section-based layout of the training pages. */
-.profile-wrap { max-width: 1160px; padding: 32px 28px 56px; }
+.profile-wrap { max-width: 1276px; padding: 32px 28px 56px; }
 .profile-card { max-width: none; background: transparent; border: 0; box-shadow: none; padding: 0; border-radius: 0; }
 .profile-card h1 { font-size: 32px; font-weight: 800; margin: 0 0 14px; letter-spacing: -.035em; }
 .profile-toprow { gap: 24px; }
@@ -581,3 +581,15 @@
 .profile-chess-account-label { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; min-height: 17px; }
 .profile-chess-account-label button { background: none; border: 0; padding: 0; font-size: 11px; color: #a9adb5; }
 .profile-chess-account-label button:hover { color: #ffb4b4; }
+
+/* Profile avatar customization */
+.profile-card .profile-accessible-heading { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.profile-avatar-control { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; gap: 5px; }
+.profile-avatar-trigger { position: relative; }
+.profile-avatar-camera { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #91b9df; color: #182330; border: 2px solid var(--cd-surface, #20242a); box-sizing: border-box; }
+.profile-avatar-trigger.has-custom-avatar .profile-avatar-camera { opacity: 0; }
+.profile-avatar-trigger:hover .profile-avatar-camera, .profile-avatar-trigger:focus-visible .profile-avatar-camera { opacity: 1; }
+.profile-avatar-trigger:hover, .profile-avatar-trigger:focus-visible { outline: 2px solid #91b9df; outline-offset: 2px; }
+.profile-card .profile-avatar-upload-label { padding: 0; border: 0; background: transparent; color: #91b9df; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.profile-card .profile-avatar-upload-label:hover { text-decoration: underline; }
+@media (hover: none) { .profile-avatar-trigger.has-custom-avatar .profile-avatar-camera { opacity: 1; } }

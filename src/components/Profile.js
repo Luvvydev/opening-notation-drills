@@ -946,7 +946,7 @@ async function syncPublicProfile(patch) {
 
       <div className="profile-wrap">
         <div className="profile-card">
-          <h1>Profile</h1>
+          <h1 className="profile-accessible-heading">Profile</h1>
           <div className="profile-overview">
           <section className="profile-summary-identity" aria-label="Account overview">
           <div className="profile-overview-header">
@@ -962,7 +962,9 @@ async function syncPublicProfile(patch) {
   style={{ display: "none" }}
 />
 
+          <div className="profile-avatar-control">
           <div
+            className={`profile-avatar-trigger${avatarDataUrl ? " has-custom-avatar" : ""}`}
             onMouseDown={beginLongPress}
             onMouseUp={cancelLongPress}
             onMouseLeave={cancelLongPress}
@@ -971,14 +973,14 @@ async function syncPublicProfile(patch) {
             onTouchCancel={cancelLongPress}
             onClick={onAvatarClick}
             style={{
-              width: 56,
-              height: 56,
+              width: 70,
+              height: 70,
               borderRadius: 999,
               margin: 0,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              fontSize: 28,
+              fontSize: 35,
               fontWeight: 800,
               background: "radial-gradient(circle at 30% 30%, rgba(183,177,255,0.95), rgba(58,44,110,0.95))",
               border: "1px solid rgba(255,255,255,0.14)",
@@ -988,9 +990,16 @@ async function syncPublicProfile(patch) {
               touchAction: "manipulation",
               cursor: "pointer"
             }}
-            title="avatar"
-            aria-label="avatar"
+            title={avatarDataUrl ? "Change avatar" : "Upload avatar"}
+            aria-label={avatarDataUrl ? "Change avatar" : "Upload avatar"}
             role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onAvatarClick();
+              }
+            }}
           >
 {avatarDataUrl ? (
               <img
@@ -1001,6 +1010,14 @@ async function syncPublicProfile(patch) {
             ) : (
               (displayName || username || "?").trim().slice(0, 1).toUpperCase()
             )}
+            <span className="profile-avatar-camera" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 7h4l2-3h4l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z" />
+                <circle cx="12" cy="13" r="3.5" />
+              </svg>
+            </span>
+          </div>
+          {!avatarDataUrl && <button type="button" className="profile-avatar-upload-label" onClick={openAvatarPicker}>Upload avatar</button>}
           </div>
           <div className="profile-hero-name">
             <h2>{displayName || username || "Player"}</h2>

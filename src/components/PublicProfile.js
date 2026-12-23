@@ -425,13 +425,14 @@ export default function PublicProfile() {
       <TopNav title="Chess Opening Drills" hideHero />
 
       <style>{`
-        .pp-wrap { max-width: 1160px; box-sizing: border-box; margin: 0 auto; padding: 32px 28px 56px; color: #edf0f3; }
+        .pp-wrap { max-width: 1276px; box-sizing: border-box; margin: 0 auto; padding: 32px 28px 56px; color: #edf0f3; }
         .pp-card { min-width: 0; }
         .pp-page-title { font-size: 32px; font-weight: 800; letter-spacing: -.035em; margin: 0 0 14px; }
+        .pp-accessible-heading { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
         .pp-head, .pp-box { background: #14171b; border: 1px solid #2b3036; border-radius: 10px; min-width: 0; box-sizing: border-box; }
         .pp-head { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,2fr); gap: 20px; align-items: start; padding: 16px 20px; }
         .pp-identity { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-        .pp-avatar { width: 56px; height: 56px; object-fit: cover; border-radius: 50%; flex-shrink: 0; }
+        .pp-avatar { width: 70px; height: 70px; object-fit: cover; border-radius: 50%; flex-shrink: 0; }
         .pp-avatar-placeholder { display: grid; place-items: center; background: #303b50; color: #e9edf4; font-size: 22px; font-weight: 700; }
         .pp-identity-copy { min-width: 0; }
         .pp-name { font-size: 25px; letter-spacing: -.025em; margin: 0 0 3px; overflow-wrap: anywhere; }
@@ -488,7 +489,7 @@ export default function PublicProfile() {
 
         {profile && (
           <div className="pp-card">
-            <h1 className="pp-page-title">Profile</h1>
+            <h1 className="pp-page-title pp-accessible-heading">Profile</h1>
             <div className="pp-head">
               <div className="pp-identity">
                 {profile.avatar?.dataUrl ? (
