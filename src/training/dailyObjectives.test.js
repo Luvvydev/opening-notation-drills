@@ -91,8 +91,8 @@ test("profile does not present an endless quota after daily tactics or five revi
   expect(personalizedTrainingStatus({ reviewed: 0, mastery })).toMatchObject({ message: "0/5 reviewed today", action: "Train my mistakes" });
   expect(personalizedTrainingStatus({ reviewed: 3, mastery })).toMatchObject({ message: "3/5 reviewed today", action: "Continue practice" });
   expect(personalizedTrainingStatus({ reviewed: 5, mastery })).toMatchObject({ message: "5 positions reviewed today", complete: true, action: "More practice" });
-  expect(personalizedTrainingStatus({ tacticsDone: true, reviewed: 1, mastery })).toMatchObject({ message: "Daily tactics complete", complete: true, action: "More practice" });
-  expect(personalizedTrainingStatus({ tacticsDone: true, reviewed: 0, mastery })).toMatchObject({ message: "Daily tactics complete", complete: true });
+  expect(personalizedTrainingStatus({ tacticsDone: true, reviewed: 1, mastery })).toMatchObject({ message: "Daily Pattern Recognition complete", complete: true, action: "More practice" });
+  expect(personalizedTrainingStatus({ tacticsDone: true, reviewed: 0, mastery })).toMatchObject({ message: "Daily Pattern Recognition complete", complete: true });
   expect(personalizedTrainingStatus({ reviewed: 2, mastery: { stats: { total: 7, due: 0 } } })).toMatchObject({ message: "You’re caught up.", complete: true });
   expect(personalizedTrainingStatus({ reviewed: 0, mastery: { stats: { total: 0, due: 0 } } })).toMatchObject({ action: "Review a game", link: "/my-games" });
 });

@@ -112,7 +112,7 @@ export function personalizedTrainingStatus({ tacticsDone, reviewed, mastery }) {
   const due = Number(stats?.due) || 0;
   const empty = stats?.total === 0;
   const link = empty ? "/my-games" : "/training?mode=mistakes";
-  if (tacticsDone) return { message: "Daily tactics complete", complete: true, link, action: empty ? "Review a game" : due > 0 ? "More practice" : "Open training" };
+  if (tacticsDone) return { message: "Daily Pattern Recognition complete", complete: true, link, action: empty ? "Review a game" : due > 0 ? "More practice" : "Open training" };
   if (count >= MISTAKES_DAILY_TARGET) return { message: `${MISTAKES_DAILY_TARGET} positions reviewed today`, complete: true, link, action: empty ? "Review a game" : due > 0 ? "More practice" : "Open training" };
   if (!mastery) return { message: "Checking your next session…", loading: true, link, action: "Open training" };
   if (mastery.error) return { message: "Couldn’t load your next session.", link, action: "Open training" };
