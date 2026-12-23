@@ -83,9 +83,9 @@ test.each([
   ['/training?mode=mistakes', true, true],
   ['/training?mode=patterns', false, true],
   ['/training?mode=mistakes', false, false]
-])('Daily Training controls the board workspace at %s with access %s', (url, membershipActive, boardWorkspace) => {
+])('Training controls the board workspace at %s with access %s', (url, membershipActive, boardWorkspace) => {
   useAuth.mockReturnValue({ user: { uid: 'test-user' }, membershipActive, authLoading: false });
   const screen = render(<MemoryRouter initialEntries={[url]}><WorkspaceShell><p>Daily practice</p></WorkspaceShell></MemoryRouter>);
   expect(screen.getByText('Daily practice').closest('.workspace-shell').classList.contains('is-board-workspace')).toBe(boardWorkspace);
-  expect(screen.getByRole('link', { name: 'Daily Training' }).getAttribute('aria-current')).toBe('page');
+  expect(screen.getByRole('link', { name: 'Training' }).getAttribute('aria-current')).toBe('page');
 });

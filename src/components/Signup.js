@@ -199,8 +199,8 @@ export default function Signup(props) {
           </form>
 
           <p className="signup-trial-note">
-            Create a free account to save your opening progress. Game reviews and practice from each game work without an account.
-            {" "}Full opening practice, combined Mistake Packs, daily training and saved review history are included with <Link to="/about">Premium</Link>.
+            Create a free account to save your opening progress and track daily objectives. Game reviews and practice from each game work without an account.
+            {" "}Full opening practice, combined Mistake Packs, pattern recognition, personalized training and saved review history are included with <Link to="/about">Premium</Link>.
           </p>
 
           <div style={{ marginTop: 20, color: "#b8c0cb", textAlign: "center", fontSize: 14 }}>

@@ -18,13 +18,17 @@ const show = (props = {}) => <MemoryRouter><DailyObjectives {...props} /></Memor
 test("free daily plan contains only accessible objectives and routes to the next task", () => {
   const view = render(show());
   expect(view.getByRole("link", { name: "Start" }).getAttribute("href")).toBe("/training?mode=vision&daily=1");
-  expect(view.queryByText("Tactics")).toBeNull();
+  expect(view.queryByText("Pattern Recognition")).toBeNull();
+  expect(view.getByRole("heading", { name: "Daily objectives" })).toBeTruthy();
+  expect(view.getByText("Free daily practice. Resets daily.")).toBeTruthy();
   act(() => { recordDailyObjective("player", "vision"); });
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
   expect(view.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("/openings/library");
   act(() => { recordDailyObjective("player", "opening"); });
-  expect(view.getByText("Today's training complete")).toBeTruthy();
+  expect(view.getByText("✓ Complete")).toBeTruthy();
   expect(view.queryByRole("link", { name: "Continue" })).toBeNull();
+  expect(view.getByText("Resets tomorrow")).toBeTruthy();
+  expect(view.getByRole("link", { name: /Board Vision/ }).getAttribute("href")).toBe("/training?mode=vision");
 });
 
 test("premium combines local and synced completions with the same homepage resume", () => {
@@ -32,7 +36,7 @@ test("premium combines local and synced completions with the same homepage resum
   recordDailyObjective("player", "opening");
   const view = render(show({ compact: true }));
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
-  expect(view.getByText("Tactics")).toBeTruthy();
+  expect(view.getByText("Pattern Recognition")).toBeTruthy();
   expect(view.getByRole("link").getAttribute("href")).toBe("/training");
 });
 
@@ -56,7 +60,7 @@ test("partial vision progress appears without completing the whole objective", (
 test("home prompts for account setup without changing daily progress or access", () => {
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: true });
   const view = render(show({ compact: true }));
-  expect(view.getByRole("link", { name: /Daily training/ }).getAttribute("href")).toBe("/training");
+  expect(view.getByRole("link", { name: /Daily objectives/ }).getAttribute("href")).toBe("/training");
   const setup = view.getByRole("link", { name: "Set chess accounts to personalize training" });
   expect(setup.getAttribute("href")).toBe("/profile#chess-accounts");
   expect(setup.closest(".daily-objectives-resume-copy")).toBeTruthy();
@@ -65,7 +69,7 @@ test("home prompts for account setup without changing daily progress or access",
   expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("3");
   act(() => { recordDailyObjective("player", "vision"); });
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
-  expect(view.getByRole("link", { name: /Daily training: Openings/ }).getAttribute("href")).toBe("/training");
+  expect(view.getByRole("link", { name: /Daily objectives: Openings/ }).getAttribute("href")).toBe("/training");
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { trainingAccounts: { lichess: "Player" } }, membershipActive: true });
   view.rerender(show({ compact: true }));
   expect(view.queryByRole("link", { name: "Set chess accounts to personalize training" })).toBeNull();
@@ -78,7 +82,7 @@ test("home prompts for account setup without changing daily progress or access",
 test("free homepage keeps its ordinary daily training entry", () => {
   const view = render(show({ compact: true }));
   expect(view.queryByRole("link", { name: "Set chess accounts to personalize training" })).toBeNull();
-  expect(view.getByRole("link", { name: /Daily training/ }).getAttribute("href")).toBe("/training");
+  expect(view.getByRole("link", { name: /Daily objectives/ }).getAttribute("href")).toBe("/training");
   expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("2");
 });
 
@@ -86,8 +90,20 @@ test("account setup remains available after all daily objectives are completed",
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: true });
   ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key));
   const view = render(show({ compact: true }));
-  expect(view.getByText("Daily training complete")).toBeTruthy();
+  expect(view.getByText("Daily objectives complete")).toBeTruthy();
   expect(view.getByRole("link", { name: /All objectives completed/ }).getAttribute("href")).toBe("/training");
   expect(view.getByRole("link", { name: "Set chess accounts to personalize training" })).toBeTruthy();
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("3");
+});
+
+
+test("premium objectives explain the tactics requirement without marking personalized training complete", () => {
+  useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: true });
+  const view = render(show());
+  expect(view.getByText("Includes Premium training. Resets daily.")).toBeTruthy();
+  expect(view.getByText("5 puzzles in one session or 1 saved mistake (first try, no hints)")).toBeTruthy();
+  expect(view.getByRole("link", { name: /Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
+  act(() => { ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key)); });
+  expect(view.getByRole("status").textContent).toBe("✓ Complete");
+  expect(view.queryByText("Personalized training complete")).toBeNull();
 });

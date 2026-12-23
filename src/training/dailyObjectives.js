@@ -126,6 +126,6 @@ export function dailyObjectives(membershipActive, completed = {}, visionCount = 
     { key: "vision", icon: "puzzles", label: "Board Vision", detail: `${completed.vision ? VISION_DAILY_TARGET : visionCount}/${VISION_DAILY_TARGET} positions`, to: completed.vision ? "/training?mode=vision" : "/training?mode=vision&daily=1" },
     { key: "opening", icon: "openings", label: "Openings", detail: "Complete 1 line", to: "/openings/library" }
   ];
-  if (membershipActive) objectives.push({ key: "tactics", icon: "review", label: "Tactics", detail: "5 clean puzzles or 1 clean saved mistake", to: "/training?mode=patterns" });
+  if (membershipActive) objectives.push({ key: "tactics", icon: "review", label: "Pattern Recognition", detail: "5 puzzles in one session or 1 saved mistake (first try, no hints)", to: "/training?mode=patterns" });
   return objectives.map(objective => ({ ...objective, done: completed[objective.key] === true }));
 }

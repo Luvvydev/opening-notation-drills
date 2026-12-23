@@ -5,8 +5,12 @@
   border-radius: var(--cd-radius);
   margin-bottom: 20px;
 }
-.daily-objectives { padding: clamp(16px, 2vw, 24px); }
-.daily-objectives-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.daily-objectives { padding: clamp(16px, 1.5vw, 20px); }
+.daily-objectives-header { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.daily-objectives-header > div:first-child { flex: 1 1 220px; min-width: 0; }
+.daily-objectives-description { margin: 4px 0 0; color: var(--cd-muted); font-size: 13px; line-height: 1.45; }
+.training-page .daily-objectives-description { margin-top: 4px; }
+.daily-objectives-guest-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .daily-objectives .daily-objectives-header h2 { font-size: 20px; font-weight: 720; line-height: 1.25; letter-spacing: -.025em; margin: 0 0 4px; }
 .daily-objectives-count, .daily-objectives-task small, .daily-objectives-resume-copy small { color: var(--cd-muted); font-size: 12px; font-weight: 500; }
 .daily-objectives-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -43,7 +47,20 @@
   .daily-objectives-resume-setup .daily-objectives-resume-main { grid-column: 2; justify-content: flex-end; min-height: 32px; }
   .daily-objectives-resume-setup .daily-objectives-resume-main small { margin-right: auto; }
   .daily-objectives-header { align-items: flex-start; }
+  .daily-objectives-header > div:first-child { flex-basis: 170px; }
   .daily-objectives .daily-objectives-header h2 { font-size: 18px; }
   .daily-objectives-list { grid-template-columns: minmax(0, 1fr); }
   .daily-objectives-list a { min-height: 58px; }
 }
+
+@media (min-width: 1171px) {
+  .daily-objectives-count + .daily-objectives-description { display: inline; margin-left: 10px; }
+}
+@media (min-width: 1171px) and (max-height: 850px) {
+  .training-page-hub .daily-objectives { padding: 16px; margin-bottom: 14px; }
+  .training-page-hub .daily-objectives-progress { margin: 10px 0; }
+}
+
+.daily-objectives-list li[data-objective="vision"] .daily-objectives-task strong,
+.daily-objectives-list li[data-objective="opening"] .daily-objectives-task strong { color: #91b9df; }
+.daily-objectives-list li[data-objective="tactics"] .daily-objectives-task strong { color: #f4ca53; }

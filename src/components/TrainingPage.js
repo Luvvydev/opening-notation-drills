@@ -22,7 +22,7 @@ const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const PatternTraining = lazy(() => import("./PatternTraining"));
 const BoardVision = lazy(() => import("./BoardVision"));
 const VisionPreview = lazy(() => import("./BoardVision").then(module => ({ default: module.VisionPreview })));
-const PATTERN_INTRO = "One game might give you one shot at spotting a fork. Ten minutes of easy puzzles can give you a dozen.";
+const PATTERN_INTRO = "One game might give you one shot at spotting a fork. Ten minutes of Pattern Recognition training can give you a dozen.";
 const TRAINING_MEMBERSHIP_LINK = { pathname: "/about", state: { from: "/training" } };
 
 function MoveArrow({ move, orientation, id, correct }) {
@@ -188,7 +188,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
     return () => window.removeEventListener("keydown", handler);
   });
   if (!game) return <section className="training-start">
-    <h1>Daily training</h1>
+    <h1>Personalized training</h1>
     <p role="alert">This position could not be loaded.</p>
     <button onClick={onNext}>{index + 1 === total ? "Finish session" : "Next puzzle"}</button>
   </section>;
@@ -231,7 +231,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
     </div>
     <div className="training-panel">
       <div className="training-prompt">
-        <h1>Daily training</h1>
+        <h1>Personalized training</h1>
         <h2 ref={prompt} tabIndex={-1}>{game.turn() === "w" ? "White" : "Black"} to move</h2>
         <div className="training-puzzle-count">Puzzle {index + 1} of {total}</div>
         <div className="training-session-progress" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}>
@@ -352,7 +352,7 @@ function DailyPractice({ uid, dailyTraining, trainingAccounts }) {
   }, [index]);
 
   if (error) return <div className="training-start">
-    <h1>Daily training</h1>
+    <h1>Personalized training</h1>
     <p role="alert">Could not load puzzles.</p>
     <button onClick={() => setReload((value) => value + 1)}>Retry</button>
   </div>;
@@ -398,12 +398,12 @@ function DailyPractice({ uid, dailyTraining, trainingAccounts }) {
   </>;
 }
 
-function TrainingPlaceholder() {
+function TrainingPlaceholder({ title = "Personalized training" }) {
   return <div className="training-position training-loading">
     <div className="training-board-stage" aria-hidden="true"><span className="training-board-frame" /></div>
     <div className="training-panel">
       <div className="training-prompt">
-        <h1>Daily training</h1>
+        <h1>{title}</h1>
         <p role="status">Loading puzzles…</p>
       </div>
     </div>
@@ -422,63 +422,97 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
   const media = (process.env.PUBLIC_URL || "") + "/media/";
   const [visionSettings] = useState(() => loadSettings(DEFAULT_THEME));
   return <>
-    <header className="training-hub-heading">
-      <h1>Daily training</h1>
-    </header>
-    <DailyObjectives />
-    <div className="training-track-grid">
-      <section className="training-track training-track-patterns">
-        <div className="training-track-copy">
-          <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
-          <h2>Pattern recognition</h2>
-          <p>{PATTERN_INTRO}</p>
-          <details className="training-track-explainer">
-            <summary>The secret to improvement</summary>
-            <div>
-              <p><strong>The secret to getting better faster? Go below your usual puzzle rating.</strong></p>
-              <p>This is the actual secret. That's why I gated it behind Premium.</p>
-              <p>A hard puzzle takes five minutes to solve and you'll never see that position against a real opponent. The easy ones show you the same idea on different boards. Those forks, checks, and mates are the patterns you'll actually face in your games. Higher-rated puzzles don't train your pattern recognition for real chess. The easy ones do.</p>
-              <p>Do that every day and you'll start seeing the fork before your opponent plays it. Then you start noticing pins and hanging pieces you used to play right past. <strong>That's what getting better at chess actually looks like.</strong></p>
+    <h1 className="training-hub-title">Training</h1>
+    {signedIn || uid ? <DailyObjectives /> : <section className="daily-objectives" aria-labelledby="guest-objectives-title">
+      <div className="daily-objectives-header">
+        <div>
+          <h2 id="guest-objectives-title">Daily objectives</h2>
+          <p className="daily-objectives-description">Create a free account to track your daily Board Vision and opening practice.</p>
+        </div>
+        <div className="daily-objectives-guest-actions">
+          <Link className="daily-objectives-continue" to="/signup?from=%2Ftraining">Create free account <WorkspaceIcon name="arrow" /></Link>
+          <Link className="training-text-link" to={{ pathname: "/login", state: { from: "/training" } }}>Sign in</Link>
+        </div>
+      </div>
+    </section>}
+    <div className="training-hub-groups">
+      <section className="training-hub-group" aria-labelledby="free-practice-title">
+        <div className="training-group-heading">
+          <h2 id="free-practice-title">Free practice</h2>
+          <Link className="training-opening-link" to="/openings/library"><WorkspaceIcon name="openings" /> Opening library <WorkspaceIcon name="arrow" /></Link>
+        </div>
+        <div className="training-track-grid">
+          <section className="training-track training-track-vision">
+            <div className="training-track-copy">
+              <div className="training-track-title">
+                <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
+                <h3>Board Vision</h3>
+              </div>
+              <p>Spot hanging pieces, undefended pieces and direct threats.</p>
+              <Link className="training-action" to="/training?mode=vision">Start Board Vision <WorkspaceIcon name="arrow" /></Link>
             </div>
-          </details>
-          {preview ? <div className="training-preview-actions">
-            <Link className="training-action" to={TRAINING_MEMBERSHIP_LINK}>{signedIn ? "Unlock Daily Training" : "See Premium plans"} <WorkspaceIcon name="arrow" /></Link>
-            <Link className="training-action training-action-secondary" to="/training?mode=patterns">Watch the guide</Link>
-          </div> : <Link className="training-action" to="/training?mode=patterns">Start pattern recognition <WorkspaceIcon name="arrow" /></Link>}
-        </div>
-        <div className="training-track-preview" aria-hidden="true">
-          <img src={media + "training-pattern-preview.webp"} alt="" width="384" height="384" />
+            <div className="training-track-preview vision-hub-preview" aria-hidden="true">
+              <Suspense fallback={null}><VisionPreview mode="threats" settings={visionSettings} id="vision-hub-preview" /></Suspense>
+            </div>
+          </section>
         </div>
       </section>
-      <section className="training-track training-track-mistakes">
-        <div className="training-track-copy">
-          <span className="training-panel-icon"><WorkspaceIcon name="review" /></span>
-          <h2>Personalized training</h2>
-          <p>{needsAccounts ? "Set your chess accounts to train your own mistakes automatically." : "Practice your recurring weaknesses with exercises from your games, scheduled for review."}</p>
-          {focus && <p><strong>Training focus:</strong> {focus.title}</p>}
-          {preview ? <Link className="training-action training-action-secondary" to="/my-games">Review a game free <WorkspaceIcon name="arrow" /></Link> :
-            needsAccounts ? <div className="training-preview-actions">
-              <Link className="training-action" to="/profile#chess-accounts">Set chess accounts <WorkspaceIcon name="arrow" /></Link>
-              <Link className="training-text-link" to="/training?mode=mistakes">Practice saved mistakes</Link>
-            </div> : <Link className="training-action training-action-secondary" to="/training?mode=mistakes">Start personalized training <WorkspaceIcon name="arrow" /></Link>}
+      <section className="training-hub-group" aria-labelledby="premium-practice-title">
+        <div className="training-group-heading">
+          <h2 id="premium-practice-title">Premium training</h2>
+          <span>{preview ? "Requires Premium" : "Included with your membership"}</span>
         </div>
-        <div className="training-track-preview" aria-hidden={preview ? undefined : true}>
-          <img src={media + "training-mistakes-preview.webp"} alt={preview ? "Example Game Review position with the missed move marked." : ""} width="384" height="384" />
-        </div>
-      </section>
-      <section className="training-track training-track-vision">
-        <div className="training-track-copy">
-          <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
-          <h2>Board Vision</h2>
-          <p>Spot hanging pieces, undefended pieces and direct threats.</p>
-          <p className="vision-free-label">Free practice for everyone.</p>
-          <Link className="training-action training-action-secondary" to="/training?mode=vision">Start Board Vision <WorkspaceIcon name="arrow" /></Link>
-        </div>
-        <div className="training-track-preview vision-hub-preview" aria-hidden="true">
-          <Suspense fallback={null}><VisionPreview mode="threats" settings={visionSettings} id="vision-hub-preview" /></Suspense>
+        <div className="training-track-grid training-track-grid-premium">
+          <section className="training-track training-track-patterns">
+            <div className="training-track-copy">
+              <div className="training-track-title">
+                <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
+                <h3>Pattern Recognition</h3>
+              </div>
+              <p>Recognize common tactical patterns faster through short, focused puzzle sessions.</p>
+              {preview ? <div className="training-preview-actions">
+                <Link className="training-action" to={TRAINING_MEMBERSHIP_LINK}>{signedIn ? "Unlock Premium training" : "See Premium plans"} <WorkspaceIcon name="arrow" /></Link>
+                <Link className="training-text-link" to="/training?mode=patterns">Watch the guide <WorkspaceIcon name="arrow" /></Link>
+              </div> : <Link className="training-action" to="/training?mode=patterns">Start Pattern Recognition <WorkspaceIcon name="arrow" /></Link>}
+            </div>
+            <div className="training-track-preview" aria-hidden="true">
+              <img src={media + "training-pattern-preview.webp"} alt="" width="384" height="384" />
+            </div>
+          </section>
+          <section className="training-track training-track-mistakes">
+            <div className="training-track-copy">
+              <div className="training-track-title">
+                <span className="training-panel-icon"><WorkspaceIcon name="review" /></span>
+                <h3>Personalized Training</h3>
+              </div>
+              <p>{needsAccounts ? "Set your chess accounts to train your own mistakes automatically." : "Practice your recurring weaknesses with exercises from your games, scheduled for review."}</p>
+              {focus && <p><strong>Training focus:</strong> {focus.title}</p>}
+              {preview ? <div className="training-preview-actions">
+                <Link className="training-action training-action-secondary" to={TRAINING_MEMBERSHIP_LINK}>Unlock personalized training <WorkspaceIcon name="arrow" /></Link>
+                <Link className="training-text-link" to="/my-games">Review a game free <WorkspaceIcon name="arrow" /></Link>
+              </div> :
+                needsAccounts ? <div className="training-preview-actions">
+                  <Link className="training-action" to="/profile#chess-accounts">Set chess accounts <WorkspaceIcon name="arrow" /></Link>
+                  <Link className="training-text-link" to="/training?mode=mistakes">Practice saved mistakes</Link>
+                </div> : <Link className="training-action" to="/training?mode=mistakes">Start Personalized Training <WorkspaceIcon name="arrow" /></Link>}
+            </div>
+            <div className="training-track-preview" aria-hidden={preview ? undefined : true}>
+              <img src={media + "training-mistakes-preview.webp"} alt={preview ? "Example Game Review position with the missed move marked." : ""} width="384" height="384" />
+            </div>
+          </section>
         </div>
       </section>
     </div>
+    <details className="training-track-explainer">
+      <summary>The secret to improvement</summary>
+      <div>
+        <p>{PATTERN_INTRO}</p>
+        <p><strong>The secret to getting better faster? Go below your usual puzzle rating.</strong></p>
+        <p>Pattern recognition sessions are included with Premium.</p>
+        <p>A hard puzzle can take five minutes to solve. Easier puzzles let you practice the same idea on different boards. Those forks, checks, and mates are patterns you'll encounter in your games. Harder puzzles build calculation skills, while easier puzzles give you more repetitions to develop pattern recognition.</p>
+        <p>Do that every day and you'll start seeing the fork before your opponent plays it. Then you start noticing pins and hanging pieces you used to play right past. <strong>That's what getting better at chess actually looks like.</strong></p>
+      </div>
+    </details>
   </>;
 }
 
@@ -490,13 +524,13 @@ export default function TrainingPage() {
   const dailyVision = Boolean(user?.uid && params.get("daily") === "1");
   const waiting = authLoading || (user && userDocLoading);
   const canPractice = Boolean(user && membershipActive);
-  if (waiting) return <div className="training-page training-page-practice"><TrainingPlaceholder /></div>;
+  if (waiting) return <div className="training-page training-page-practice"><TrainingPlaceholder title="Training" /></div>;
   if (canPractice || mode === "patterns" || mode === "vision") {
     const training = mode === "patterns" || mode === "mistakes" || mode === "vision";
     return <div className={`training-page ${training ? "training-page-practice" : "training-page-hub"}`}>
-      {training && <nav className="training-mode-nav" aria-label="Daily training modes">
-        <Link to="/training"><span aria-hidden="true">←</span> Daily training</Link>
-        <Link to="/training?mode=patterns" aria-current={mode === "patterns" ? "page" : undefined}>Pattern recognition</Link>
+      {training && <nav className="training-mode-nav" aria-label="Training modes">
+        <Link to="/training"><span aria-hidden="true">←</span> Training</Link>
+        <Link to="/training?mode=patterns" aria-current={mode === "patterns" ? "page" : undefined}>Pattern Recognition</Link>
         <Link to="/training?mode=vision" aria-current={mode === "vision" ? "page" : undefined}>Board Vision</Link>
         {canPractice ? <Link to="/training?mode=mistakes" aria-current={mode === "mistakes" ? "page" : undefined}>Personalized training</Link> :
           <Link to="/my-games">Game Review</Link>}

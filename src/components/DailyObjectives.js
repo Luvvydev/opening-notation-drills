@@ -48,11 +48,11 @@ export default function DailyObjectives({ compact = false }) {
     if (needsAccounts) return <div className="daily-objectives-resume daily-objectives-resume-setup">
       <span className="daily-objectives-icon" aria-hidden="true">{next ? <WorkspaceIcon name="puzzles" /> : "✓"}</span>
       <div className="daily-objectives-resume-copy">
-        <strong>{next ? "Daily training" : "Daily training complete"}</strong>
+        <strong>{next ? "Daily objectives" : "Daily objectives complete"}</strong>
         <Link className="daily-objectives-setup-link" to="/profile#chess-accounts">Set chess accounts to personalize training <WorkspaceIcon name="arrow" /></Link>
         {progress}
       </div>
-      <Link className="daily-objectives-resume-main" to="/training" aria-label={`Daily training: ${next ? next.label : "All objectives completed"}, ${count}/${objectives.length}`}>
+      <Link className="daily-objectives-resume-main" to="/training" aria-label={`Daily objectives: ${next ? next.label : "All objectives completed"}, ${count}/${objectives.length}`}>
         <small>{next ? next.label : "All objectives completed"}</small>
         <span className="daily-objectives-count">{count}/{objectives.length}</span>
         <WorkspaceIcon name="arrow" />
@@ -61,7 +61,7 @@ export default function DailyObjectives({ compact = false }) {
     return <Link className="daily-objectives-resume" to="/training">
       <span className="daily-objectives-icon" aria-hidden="true">{next ? <WorkspaceIcon name="puzzles" /> : "✓"}</span>
       <div className="daily-objectives-resume-copy">
-        <strong>{next ? "Daily training" : "Daily training complete"}</strong>
+        <strong>{next ? "Daily objectives" : "Daily objectives complete"}</strong>
         <small>{next ? next.label : "All objectives completed"}</small>
         {progress}
       </div>
@@ -70,17 +70,20 @@ export default function DailyObjectives({ compact = false }) {
     </Link>;
   }
 
-  return <section className="daily-objectives" aria-label="Today's training">
+  return <section className="daily-objectives" aria-label="Daily objectives">
     <div className="daily-objectives-header">
       <div>
-        <h2>{next ? "Today's training" : "Today's training complete"}</h2>
-        <span className="daily-objectives-count">{count} of {objectives.length} objectives</span>
+        <h2>Daily objectives</h2>
+        <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
+        <p className="daily-objectives-description">{next
+          ? (membershipActive ? "Includes Premium training. Resets daily." : "Free daily practice. Resets daily.")
+          : "Resets tomorrow"}</p>
       </div>
       {next ? <Link className="daily-objectives-continue" to={next.to}>{count ? "Continue" : "Start"} <WorkspaceIcon name="arrow" /></Link> : <span className="daily-objectives-complete" role="status">✓ Complete</span>}
     </div>
     {progress}
     <ul className="daily-objectives-list">
-      {objectives.map(item => <li key={item.key}>
+      {objectives.map(item => <li key={item.key} data-objective={item.key}>
         <Link className={item.done ? "is-done" : ""} to={item.to}>
           <span className="daily-objectives-check" aria-label={item.done ? "Completed" : "Not completed"}>{item.done ? "✓" : <WorkspaceIcon name={item.icon} />}</span>
           <span className="daily-objectives-task"><strong>{item.label}</strong><small>{item.detail}</small></span>

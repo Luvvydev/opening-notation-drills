@@ -5035,14 +5035,14 @@ function GameReview({ active = true }) {
   const saveActionContent = (
     <>
       <FontAwesomeIcon icon={saveBusy ? faSpinner : faSave} spin={saveBusy} />
-      <span>{saveBusy ? 'Saving…' : 'Save to Daily Training'}</span>
+      <span>{saveBusy ? 'Saving…' : 'Save to Personalized Training'}</span>
     </>
   );
   const saveAction = hasFullReview && (user && membershipActive
-    ? <button type="button" className="gr-option-row" disabled={saveBusy || userDocLoading} onClick={() => saveToTraining(gameData, puzzleQueue, gameAnalysis, user.uid)} title="Save this game and its mistakes to Daily Training" aria-label={saveBusy ? 'Saving to Daily Training' : 'Save game and mistakes to Daily Training'}>{saveActionContent}</button>
+    ? <button type="button" className="gr-option-row" disabled={saveBusy || userDocLoading} onClick={() => saveToTraining(gameData, puzzleQueue, gameAnalysis, user.uid)} title="Save this game and its mistakes to Personalized Training" aria-label={saveBusy ? 'Saving to Personalized Training' : 'Save game and mistakes to Personalized Training'}>{saveActionContent}</button>
     : !user
-      ? <Link className="gr-option-row" to="/signup?from=%2Fmy-games&source=save_review" onClick={preserveGuestReview} title="Sign up to save games and mistakes to Daily Training" aria-label="Sign up to save to Daily Training">{saveActionContent}</Link>
-      : <Link className="gr-option-row" to={{ pathname: "/about", state: { from: "/my-games" } }} title="Premium required to save games and mistakes to Daily Training" aria-label="Premium required to save to Daily Training">{saveActionContent}</Link>);
+      ? <Link className="gr-option-row" to="/signup?from=%2Fmy-games&source=save_review" onClick={preserveGuestReview} title="Sign up to save games and mistakes to Personalized Training" aria-label="Sign up to save to Personalized Training">{saveActionContent}</Link>
+      : <Link className="gr-option-row" to={{ pathname: "/about", state: { from: "/my-games" } }} title="Premium required to save games and mistakes to Personalized Training" aria-label="Premium required to save to Personalized Training">{saveActionContent}</Link>);
   const premiumOffer = showPremiumOffer && (
     <div className="gr-inline-offer">
       <p>Build a practice pack from more of your games.</p>

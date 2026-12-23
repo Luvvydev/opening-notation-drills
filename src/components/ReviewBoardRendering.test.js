@@ -427,19 +427,19 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
       fireEvent.click(view.getByText('Load PGN'));
     }
     await view.findByText(/^Review game$/i);
-    expect(view.queryByText(/Saved to Daily Training|positions added to Daily Training|Could not save this review/i)).toBeNull();
+    expect(view.queryByText(/Saved to Personalized Training|positions added to Personalized Training|Could not save this review/i)).toBeNull();
     expect(view.queryByText('Engine lines')).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Options' }));
     expect(view.getByText('Engine lines').closest('details').open).toBe(false);
     if (scenario === 'free') {
       expect(trainingRequest).not.toHaveBeenCalled();
-      expect(view.getByLabelText('Premium required to save to Daily Training')).toBeTruthy();
+      expect(view.getByLabelText('Premium required to save to Personalized Training')).toBeTruthy();
       return;
     }
 
     if (scenario === 'other account' || scenario === 'unidentified PGN' || scenario === 'other remote') {
       expect(trainingRequest).not.toHaveBeenCalled();
-      fireEvent.click(view.getByLabelText('Save game and mistakes to Daily Training'));
+      fireEvent.click(view.getByLabelText('Save game and mistakes to Personalized Training'));
       await view.findByText('Saved to your training history.');
       expect(trainingRequest).toHaveBeenCalledTimes(1);
       expect(trainingRequest.mock.calls[0][0].review.items).toHaveLength(4);
@@ -447,7 +447,7 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
     }
     await wait(() => expect(trainingRequest).toHaveBeenCalledTimes(1));
     if (scenario === 'failure') await view.findByText(/Could not save this review/);
-    expect(view.queryByText(/Saved to Daily Training|positions added to Daily Training/i)).toBeNull();
+    expect(view.queryByText(/Saved to Personalized Training|positions added to Personalized Training/i)).toBeNull();
     expect(notified).toHaveBeenCalledTimes(scenario === 'paid' || scenario === 'own remote' ? 1 : 0);
     const automatic = trainingRequest.mock.calls[0][0];
     expect(automatic).toMatchObject({ action: 'save_review', review: { depth: 12, multiPv: 3, puzzleCount: 4 } });
@@ -461,7 +461,7 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
     const reviewDock = view.container.querySelector('.gr-control-dock');
     const reviewSummary = view.container.querySelector('.gr-move-summary');
     expect(reviewDock.nextElementSibling).toBe(reviewSummary);
-    expect(view.queryByText(/Saved to Daily Training|positions added to Daily Training|Could not save this review/i)).toBeNull();
+    expect(view.queryByText(/Saved to Personalized Training|positions added to Personalized Training|Could not save this review/i)).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Practice missed moves from this game' }));
     fireEvent.click(view.getByRole('button', { name: 'Auto next: On' }));
     const progress = view.getByRole('group', { name: 'Puzzle progress' });
@@ -487,13 +487,13 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
     fireEvent.click(view.getByRole('button', { name: 'Options' }));
     expect(view.getByText('Position details').closest('details').open).toBe(false);
     expect(view.queryByText('Build Mistake Pack')).toBeNull(); // A PGN has no recent games to combine.
-    expect(view.queryByText(/Saved to Daily Training|positions added to Daily Training/i)).toBeNull();
+    expect(view.queryByText(/Saved to Personalized Training|positions added to Personalized Training/i)).toBeNull();
     fireEvent.click(view.getByText('Leave review'));
     fireEvent.click(view.getByText('Return to review'));
     expect(trainingRequest).toHaveBeenCalledTimes(1);
     const options = view.getByRole('button', { name: 'Options' });
     if (options.getAttribute('aria-expanded') === 'false') fireEvent.click(options);
-    fireEvent.click(view.getByLabelText('Save game and mistakes to Daily Training'));
+    fireEvent.click(view.getByLabelText('Save game and mistakes to Personalized Training'));
     await view.findByText('Saved to your training history.');
     expect(trainingRequest).toHaveBeenCalledTimes(2);
     expect(trainingRequest.mock.calls[1][0].review.items).toHaveLength(4);
