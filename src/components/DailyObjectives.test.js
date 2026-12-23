@@ -57,22 +57,37 @@ test("home prompts for account setup without changing daily progress or access",
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: true });
   const view = render(show({ compact: true }));
   expect(view.getByRole("link", { name: /Daily training/ }).getAttribute("href")).toBe("/training");
-  expect(view.getByRole("link", { name: "Set chess accounts" }).getAttribute("href")).toBe("/profile#chess-accounts");
+  const setup = view.getByRole("link", { name: "Set chess accounts to personalize training" });
+  expect(setup.getAttribute("href")).toBe("/profile#chess-accounts");
+  expect(setup.closest(".daily-objectives-resume-copy")).toBeTruthy();
+  expect(view.getByText("Board Vision")).toBeTruthy();
+  expect(view.getAllByRole("link")).toHaveLength(2);
   expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("3");
   act(() => { recordDailyObjective("player", "vision"); });
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
+  expect(view.getByRole("link", { name: /Daily training: Openings/ }).getAttribute("href")).toBe("/training");
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { trainingAccounts: { lichess: "Player" } }, membershipActive: true });
   view.rerender(show({ compact: true }));
-  expect(view.queryByRole("link", { name: "Set chess accounts" })).toBeNull();
+  expect(view.queryByRole("link", { name: "Set chess accounts to personalize training" })).toBeNull();
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { trainingAccounts: { lichess: "" } }, membershipActive: true });
   view.rerender(show({ compact: true }));
-  expect(view.getByRole("link", { name: "Set chess accounts" })).toBeTruthy();
+  expect(view.getByRole("link", { name: "Set chess accounts to personalize training" })).toBeTruthy();
 });
 
 test("free homepage keeps its ordinary daily training entry", () => {
   const view = render(show({ compact: true }));
-  expect(view.queryByRole("link", { name: "Set chess accounts" })).toBeNull();
+  expect(view.queryByRole("link", { name: "Set chess accounts to personalize training" })).toBeNull();
   expect(view.getByRole("link", { name: /Daily training/ }).getAttribute("href")).toBe("/training");
   expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("2");
+});
+
+test("account setup remains available after all daily objectives are completed", () => {
+  useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: true });
+  ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key));
+  const view = render(show({ compact: true }));
+  expect(view.getByText("Daily training complete")).toBeTruthy();
+  expect(view.getByRole("link", { name: /All objectives completed/ }).getAttribute("href")).toBe("/training");
+  expect(view.getByRole("link", { name: "Set chess accounts to personalize training" })).toBeTruthy();
+  expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("3");
 });

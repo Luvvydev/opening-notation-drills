@@ -45,7 +45,20 @@ export default function DailyObjectives({ compact = false }) {
 
   const needsAccounts = membershipActive && !hasTrainingAccounts(userDoc?.trainingAccounts);
   if (compact) {
-    const resume = <Link className={needsAccounts ? "daily-objectives-resume-main" : "daily-objectives-resume"} to="/training">
+    if (needsAccounts) return <div className="daily-objectives-resume daily-objectives-resume-setup">
+      <span className="daily-objectives-icon" aria-hidden="true">{next ? <WorkspaceIcon name="puzzles" /> : "✓"}</span>
+      <div className="daily-objectives-resume-copy">
+        <strong>{next ? "Daily training" : "Daily training complete"}</strong>
+        <Link className="daily-objectives-setup-link" to="/profile#chess-accounts">Set chess accounts to personalize training <WorkspaceIcon name="arrow" /></Link>
+        {progress}
+      </div>
+      <Link className="daily-objectives-resume-main" to="/training" aria-label={`Daily training: ${next ? next.label : "All objectives completed"}, ${count}/${objectives.length}`}>
+        <small>{next ? next.label : "All objectives completed"}</small>
+        <span className="daily-objectives-count">{count}/{objectives.length}</span>
+        <WorkspaceIcon name="arrow" />
+      </Link>
+    </div>;
+    return <Link className="daily-objectives-resume" to="/training">
       <span className="daily-objectives-icon" aria-hidden="true">{next ? <WorkspaceIcon name="puzzles" /> : "✓"}</span>
       <div className="daily-objectives-resume-copy">
         <strong>{next ? "Daily training" : "Daily training complete"}</strong>
@@ -55,11 +68,6 @@ export default function DailyObjectives({ compact = false }) {
       <span className="daily-objectives-count">{count}/{objectives.length}</span>
       <WorkspaceIcon name="arrow" />
     </Link>;
-    if (!needsAccounts) return resume;
-    return <div className="daily-objectives-resume daily-objectives-resume-setup">
-      {resume}
-      <Link className="daily-objectives-setup-link" to="/profile#chess-accounts">Set chess accounts <WorkspaceIcon name="arrow" /></Link>
-    </div>;
   }
 
   return <section className="daily-objectives" aria-label="Today's training">
