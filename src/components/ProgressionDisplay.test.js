@@ -23,11 +23,11 @@ test("disabled users see no experience controls, server data updates both displa
 test("public summary uses only the server-owned progression document and hides when absent", async () => {
   getDoc.mockResolvedValue({ exists: () => true, data: () => ({ schemaVersion: 1, level: 8, xp: 1215 }) });
   const view = render(<PublicProgression uid="public-user" publicEnabled />);
-  expect(await waitForElement(() => view.getByText("Level 8"))).toBeTruthy();
+  expect(await waitForElement(() => view.getByText("Level 8 · Silver"))).toBeTruthy();
   expect(getDoc).toHaveBeenCalledWith("publicProgression/public-user");
   getDoc.mockResolvedValue({ exists: () => false });
   view.rerender(<PublicProgression uid="no-summary" publicEnabled />);
-  expect(view.queryByText("Level 8")).toBeNull();
+  expect(view.queryByText("Level 8 · Silver")).toBeNull();
 });
 
 
