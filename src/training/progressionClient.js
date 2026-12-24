@@ -3,7 +3,9 @@ import { auth, functions } from "../firebase";
 
 let cachedUid;
 let cachedStatus;
-export async function submitVisionProgression(uid, id, mode, squares) {
+let claimTail = Promise.resolve();
+
+async function submit(uid, name, data) {
   if (!uid || auth?.currentUser?.uid !== uid) return;
   if (cachedUid !== uid || !cachedStatus) {
     cachedUid = uid;
@@ -12,9 +14,22 @@ export async function submitVisionProgression(uid, id, mode, squares) {
       .catch(() => false);
   }
   if (!(await cachedStatus) || auth?.currentUser?.uid !== uid) return;
-  try {
-    await httpsCallable(functions, "progressionVision")({ id, mode, squares });
-  } catch (_) {
+  // Preserve solve order across the daily/recommendation boundary in this tab.
+  const attempt = claimTail.then(async () => {
+    if (auth?.currentUser?.uid !== uid) return;
+    await httpsCallable(functions, name)(data);
+  }).catch(() => {
     // Training never depends on progression.
-  }
+  });
+  claimTail = attempt;
+  return attempt;
+}
+
+export function submitVisionProgression(uid, id, mode, squares, recommendation) {
+  return submit(uid, "progressionVision", { id, mode, squares,
+    ...(recommendation === "threats" ? { recommendation } : {}) });
+}
+
+export function submitPracticeProgression(uid, data) {
+  return submit(uid, "progressionPractice", data);
 }

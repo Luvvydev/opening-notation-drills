@@ -5,7 +5,9 @@ function createProgressionVisionHandler({ service, HttpsError, now = Date.now, p
     const uid = context?.auth?.uid;
     if (!uid) throw new HttpsError("unauthenticated", "sign_in_required");
     if (!data || typeof data !== "object" || Array.isArray(data) ||
-        Object.keys(data).length !== 3 ||
+        ![3, 4].includes(Object.keys(data).length) ||
+        (Object.keys(data).length === 4 && !Object.hasOwn(data, "recommendation")) ||
+        (Object.hasOwn(data, "recommendation") && ![null, "threats"].includes(data.recommendation)) ||
         !["id", "mode", "squares"].every(key => Object.hasOwn(data, key)) ||
         typeof data.id !== "string" || !/^[A-Za-z0-9]{1,32}$/.test(data.id) ||
         !["hanging", "undefended", "threats"].includes(data.mode) ||
@@ -22,7 +24,8 @@ function createProgressionVisionHandler({ service, HttpsError, now = Date.now, p
       throw new HttpsError("invalid-argument", "incorrect_vision_evidence");
     }
     return service.awardVerifiedActivity(uid, {
-      kind: "position", canonicalId: position.canonical, occurredAtMs: now()
+      kind: "position", canonicalId: position.canonical, occurredAtMs: now(),
+      training: { category: "vision", mode: data.mode, recommendation: data.recommendation || null }
     });
   };
 }

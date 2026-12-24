@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { nextBudget, advanceTrainingDay } = require("./progressionTraining");
 
 const SCHEMA_VERSION = 1;
 // A release must deliberately set a server-side launch time. Do not enable
@@ -103,14 +104,53 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
       ]);
       if (!user.exists) throw new Error("progression_account_missing");
       const previousXp = readXp(current);
-      if (existing.exists) return { enabled: true, awarded: false, duplicate: true, ...levelProgress(previousXp) };
-      const next = levelProgress(previousXp + reward.xp);
-      tx.create(receipt, { schemaVersion: SCHEMA_VERSION, kind: reward.kind,
-        day: reward.day, xp: reward.xp, createdAt: timestamp() });
-      tx.set(state, { schemaVersion: SCHEMA_VERSION, xp: next.xp, updatedAt: timestamp() }, { merge: true });
+      // A board shared by Vision and Pattern Recognition earns base XP once,
+      // but may still count toward each distinct daily category once.
+      let extraCategoryRef = null;
+      if (existing.exists) {
+        const originalCategory = existing.data().trainingCategory;
+        const category = activity.training?.category;
+        if (!["vision", "pattern"].includes(originalCategory) || !["vision", "pattern"].includes(category) ||
+            originalCategory === category) return { enabled: true, awarded: false, duplicate: true, ...levelProgress(previousXp) };
+        const id = crypto.createHash("sha256").update(JSON.stringify(["category", reward.id, category])).digest("hex");
+        extraCategoryRef = userRef.collection("progressionReceipts").doc(id);
+        if ((await tx.get(extraCategoryRef)).exists) return { enabled: true, awarded: false, duplicate: true, ...levelProgress(previousXp) };
+      }
+      let trainingDay, trainingBudget;
+      const bonuses = [];
+      if (activity.training) {
+        if (reward.kind !== "position" || reward.day !== new Date(nowMs).toISOString().slice(0, 10)) throw new Error("invalid_training_reward");
+        const previous = current.exists ? current.data() : {};
+        const training = extraCategoryRef ? { ...activity.training, recommendation: null } : activity.training;
+        const result = advanceTrainingDay(previous.trainingDay, reward.day, training, user.data(), nowMs);
+        if (!result) return { enabled: true, awarded: false, ineligible: true, ...levelProgress(previousXp) };
+        trainingBudget = nextBudget(previous.trainingBudget, nowMs);
+        if (!trainingBudget) return { enabled: true, awarded: false, rateLimited: true, ...levelProgress(previousXp) };
+        trainingDay = result.state;
+        for (const kind of ["daily", "recommendation"]) {
+          if (!result[kind]) continue;
+          const bonus = rewardIdentity({ kind, occurredAtMs: activity.occurredAtMs }, nowMs, launchAtMs);
+          const ref = userRef.collection("progressionReceipts").doc(bonus.id);
+          if (!(await tx.get(ref)).exists) bonuses.push({ ...bonus, ref });
+        }
+      }
+      const baseXp = extraCategoryRef ? 0 : reward.xp;
+      const awardedXp = baseXp + bonuses.reduce((sum, item) => sum + item.xp, 0);
+      const next = levelProgress(previousXp + awardedXp);
+      tx.create(extraCategoryRef || receipt, { schemaVersion: SCHEMA_VERSION,
+        kind: extraCategoryRef ? "trainingEvidence" : reward.kind,
+        day: reward.day, xp: baseXp, createdAt: timestamp(),
+        ...(activity.training ? { trainingCategory: activity.training.category } : {}) });
+      for (const bonus of bonuses) tx.create(bonus.ref, { schemaVersion: SCHEMA_VERSION, kind: bonus.kind,
+        day: bonus.day, xp: bonus.xp, createdAt: timestamp() });
+      tx.set(state, { schemaVersion: SCHEMA_VERSION, xp: next.xp, updatedAt: timestamp(),
+        ...(trainingDay ? { trainingDay, trainingBudget } : {}) }, { merge: true });
       // No private activities, timestamps, streak protection or weaknesses.
       tx.set(publicRef, { schemaVersion: SCHEMA_VERSION, xp: next.xp, level: next.level });
-      return { enabled: true, awarded: true, awardedXp: reward.xp, ...next };
+      return { enabled: true, awarded: awardedXp > 0, awardedXp, ...next,
+        ...(extraCategoryRef ? { duplicate: true, counted: true } : {}),
+        ...(trainingDay ? { dailyAwarded: bonuses.some(b => b.kind === "daily"),
+          recommendationAwarded: bonuses.some(b => b.kind === "recommendation") } : {}) };
     });
   }
 

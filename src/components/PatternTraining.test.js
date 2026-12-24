@@ -2,6 +2,8 @@ import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import PatternTraining from "./PatternTraining";
+import { submitPracticeProgression } from "../training/progressionClient";
+jest.mock("../training/progressionClient", () => ({ submitPracticeProgression: jest.fn() }));
 
 let mockBoard;
 jest.mock("chessboardjsx", () => (props) => { mockBoard = props; return <div>Pattern board</div>; });
@@ -15,6 +17,7 @@ jest.mock("../data/patternPuzzles", () => ({
 
 beforeEach(() => {
   window.localStorage.clear();
+  submitPracticeProgression.mockClear();
   jest.spyOn(HTMLMediaElement.prototype, "play").mockClear().mockResolvedValue();
   jest.spyOn(HTMLMediaElement.prototype, "pause").mockClear().mockImplementation(() => {});
 });
@@ -36,6 +39,7 @@ test("a live pattern session applies the setup and opponent moves, saves clean a
   expect(mockBoard.position.split(" ")[1]).toBe("b");
   expect(mockBoard.arePiecesDraggable).toBe(true);
   act(() => mockBoard.onDrop({ sourceSquare: "b8", targetSquare: "c6" }));
+  expect(submitPracticeProgression).toHaveBeenCalledWith("player", expect.objectContaining({ category: "pattern", id: "fixture", moves: ["e7e5", "b8c6"], recommendation: null }));
   expect(view.getByText("Correct")).toBeTruthy();
   expect(view.container.querySelector(".training-celebration")).toBeTruthy();
   expect(HTMLMediaElement.prototype.play.mock.instances.map((audio) => audio.getAttribute("src"))).toEqual([
@@ -59,6 +63,7 @@ test("a reveal stays assisted even when the player finishes on a replay", async 
   expect(mockBoard.arePiecesDraggable).toBe(true);
   fireEvent.click(view.getByRole("button", { name: "Finish session" }));
   expect(view.getByText("0 of 1 solved on the first try without a hint")).toBeTruthy();
+  expect(submitPracticeProgression).not.toHaveBeenCalled();
 });
 
 test("Stockfish is optional, left of the board, and remembers the choice", async () => {

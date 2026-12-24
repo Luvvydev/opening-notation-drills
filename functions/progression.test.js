@@ -145,3 +145,84 @@ test("corrupt or unknown state fails closed rather than overwriting it", async (
   f.docs.set("users/alice/progression/state", { schemaVersion: 1, xp: -1 });
   await assert.rejects(f.service.awardVerifiedActivity("alice", activity("daily")), /invalid_progression_xp/);
 });
+
+const verified = (category, id, at, details = {}) => ({
+  kind: "position", canonicalId: id, occurredAtMs: at, training: { category, ...details }
+});
+
+test("free verified daily awards 50 XP once and only extra chosen work earns optional XP", async () => {
+  const f = fixture();
+  let at = launch;
+  async function solve(category, id, details) {
+    at += 1500;
+    f.setTime(at);
+    return f.service.awardVerifiedActivity("alice", verified(category, id, at, details));
+  }
+  for (let i = 0; i < 5; i++) {
+    const r = await solve("vision", "v" + i, { mode: "threats", recommendation: "threats" });
+    assert.equal(r.awardedXp, 5);
+  }
+  const daily = await solve("opening", "opening");
+  assert.equal(daily.awardedXp, 55);
+  assert.equal(daily.dailyAwarded, true);
+  assert.equal(daily.xp, 80);
+  assert.equal((await solve("vision", "v0", { mode: "threats", recommendation: "threats" })).duplicate, true);
+  for (let i = 0; i < 4; i++) assert.equal((await solve("vision", "extra" + i, { mode: "threats", recommendation: "threats" })).awardedXp, 5);
+  const bonus = await solve("vision", "extra4", { mode: "threats", recommendation: "threats" });
+  assert.equal(bonus.awardedXp, 30);
+  assert.equal(bonus.recommendationAwarded, true);
+  assert.equal((await solve("vision", "extra5", { mode: "threats", recommendation: "threats" })).awardedXp, 5);
+  assert.equal((await solve("opening", "newLine")).awardedXp, 5);
+  assert.equal(f.docs.get("publicProgression/alice").xp, 140);
+  assert.equal(f.docs.get("users/alice/progression/state").trainingDay.threatBonus, 5);
+  assert.deepEqual(Object.keys(f.docs.get("publicProgression/alice")).sort(), ["level", "schemaVersion", "xp"]);
+});
+
+test("Premium requires five verified pattern answers in a single session; free cannot claim pattern XP", async () => {
+  const f = fixture();
+  let at = launch;
+  async function solve(uid, category, id, details) {
+    at += 1500;
+    f.setTime(at);
+    return f.service.awardVerifiedActivity(uid, verified(category, id, at, details));
+  }
+  assert.equal((await solve("alice", "pattern", "denied", { sessionId: "session01" })).ineligible, true);
+  for (let i = 0; i < 5; i++) await solve("bob", "vision", "v" + i, { mode: "hanging" });
+  assert.equal((await solve("bob", "opening", "line")).awardedXp, 5);
+  for (let i = 0; i < 4; i++) await solve("bob", "pattern", "first" + i, { sessionId: "session01" });
+  assert.equal((await solve("bob", "pattern", "second0", { sessionId: "session02" })).awardedXp, 5);
+  for (let i = 1; i < 4; i++) await solve("bob", "pattern", "second" + i, { sessionId: "session02" });
+  assert.equal((await solve("bob", "pattern", "second4", { sessionId: "session02" })).awardedXp, 55);
+  for (let i = 0; i < 2; i++) assert.equal((await solve("bob", "pattern", "extra" + i, { sessionId: "session03", recommendation: "patterns" })).awardedXp, 5);
+  assert.equal((await solve("bob", "pattern", "extra2", { sessionId: "session03", recommendation: "patterns" })).awardedXp, 30);
+});
+
+test("training pace bounds bursts and refills without a fixed daily cap; duplicates never consume budget", async () => {
+  const f = fixture();
+  const solve = id => f.service.awardVerifiedActivity("alice", verified("vision", id, launch, { mode: "hanging" }));
+  const results = await Promise.all(Array.from({ length: 12 }, (_, i) => solve("v" + i)));
+  assert.equal(results.filter(r => r.awarded).length, 8);
+  assert.equal(results.filter(r => r.rateLimited).length, 4);
+  assert.equal((await solve("v0")).duplicate, true);
+  f.setTime(launch + 1500);
+  assert.equal((await f.service.awardVerifiedActivity("alice", verified("vision", "v8", launch + 1500, { mode: "hanging" }))).awarded, true);
+  const nextDay = launch + 86400000;
+  f.setTime(nextDay);
+  assert.equal((await f.service.awardVerifiedActivity("alice", verified("vision", "v0", nextDay, { mode: "hanging" }))).awarded, true);
+  const day = f.docs.get("users/alice/progression/state").trainingDay;
+  assert.equal(day.vision, 1);
+  assert.equal(day.dailyAwarded, false);
+});
+
+test("same board across Vision and Patterns counts both daily categories but never pays base XP twice", async () => {
+  const f = fixture();
+  const vision = verified("vision", "shared", launch, { mode: "hanging" });
+  const pattern = verified("pattern", "shared", launch, { sessionId: "session01" });
+  assert.equal((await f.service.awardVerifiedActivity("bob", vision)).awardedXp, 5);
+  const results = await Promise.all([f.service.awardVerifiedActivity("bob", pattern), f.service.awardVerifiedActivity("bob", pattern)]);
+  assert.equal(results.filter(r => r.counted).length, 1);
+  assert.equal((await f.service.status("bob")).xp, 5);
+  const day = f.docs.get("users/bob/progression/state").trainingDay;
+  assert.equal(day.vision, 1);
+  assert.equal(day.patternCount, 1);
+});

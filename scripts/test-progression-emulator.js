@@ -120,3 +120,63 @@ test("vision callable rejects injected rewards and stays disabled for real accou
   assert.deepEqual((await result.json()).result, { enabled: false, awarded: false });
   assert.equal((await request("users/" + accountData.localId + "/progression/state", accountData.idToken)).status, 404);
 });
+
+test("practice callable checks exact transcripts and is disabled by default", async () => {
+  const a = await account("practice");
+  const { openings, patterns } = require("../functions/trainingEvidence.json");
+  const [opening, lines] = Object.entries(openings)[0];
+  const [id, entry] = Object.entries(lines)[0];
+  const payload = { category: "opening", id, opening, moves: entry[1] };
+  const call = (data, token) => fetch(callBase + "progressionPractice", {
+    method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: JSON.stringify({ data })
+  });
+  assert.equal((await call(payload, null)).status, 401);
+  assert.equal((await call({ ...payload, xp: 500 }, a.idToken)).status, 400);
+  assert.equal((await call({ ...payload, moves: [] }, a.idToken)).status, 400);
+  let result = await call(payload, a.idToken);
+  assert.equal(result.status, 200);
+  assert.deepEqual((await result.json()).result, { enabled: false, awarded: false });
+  const [patternId, pattern] = Object.entries(patterns)[0];
+  result = await call({ category: "pattern", id: patternId, moves: pattern[1][0],
+    sessionId: "session01", recommendation: null }, a.idToken);
+  assert.deepEqual((await result.json()).result, { enabled: false, awarded: false });
+  assert.equal((await request("users/" + a.localId + "/progression/state", a.idToken)).status, 404);
+});
+
+test("verified training bonuses are atomic, once per day, and ignore client daily flags", async () => {
+  process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
+  const fromFunctions = require("node:module").createRequire(require("node:path").resolve(__dirname, "../functions/package.json"));
+  const admin = fromFunctions("firebase-admin");
+  const { FieldValue } = fromFunctions("firebase-admin/firestore");
+  const { createProgressionService } = require("../functions/progression");
+  const app = admin.initializeApp({ projectId: project }, "training-emulator-" + Date.now());
+  try {
+    const db = app.firestore();
+    const { localId: uid } = await account("training_bonuses");
+    let now = Date.UTC(2026, 11, 24, 12);
+    await db.collection("users").doc(uid).set({ membershipTier: "free",
+      dailyTraining: { "2026-12-24": { vision: true, opening: true, tactics: true } } });
+    const service = createProgressionService({ db, timestamp: () => FieldValue.serverTimestamp(), now: () => now, launchAtMs: now });
+    const event = (category, canonicalId, recommendation = null) => ({ kind: "position", canonicalId,
+      occurredAtMs: now, training: { category, mode: "threats", recommendation } });
+    const opening = await service.awardVerifiedActivity(uid, event("opening", "line"));
+    assert.equal(opening.awardedXp, 5);
+    for (let i = 0; i < 4; i++) {
+      now += 1500;
+      assert.equal((await service.awardVerifiedActivity(uid, event("vision", "v" + i))).awardedXp, 5);
+    }
+    now += 1500;
+    const last = event("vision", "v4");
+    const retries = await Promise.all([service.awardVerifiedActivity(uid, last), service.awardVerifiedActivity(uid, last)]);
+    assert.equal(retries.filter(r => r.dailyAwarded).length, 1);
+    assert.equal((await service.status(uid)).xp, 80);
+    for (let i = 0; i < 5; i++) {
+      now += 1500;
+      const result = await service.awardVerifiedActivity(uid, event("vision", "extra" + i, "threats"));
+      assert.equal(result.awardedXp, i === 4 ? 30 : 5);
+    }
+    assert.equal((await service.status(uid)).xp, 130);
+    assert.deepEqual((await db.collection("publicProgression").doc(uid).get()).data(), { schemaVersion: 1, xp: 130, level: 2 });
+  } finally { await app.delete(); }
+});

@@ -1,5 +1,6 @@
 import { reportTrainingActivity } from "../utils/trainingActivity";
-import { recordRecommendationActivity } from "../training/recommendations";
+import { submitPracticeProgression } from "../training/progressionClient";
+import { recordRecommendationActivity, readRecommendations } from "../training/recommendations";
 import { recordDailyObjective, PATTERN_DAILY_TARGET } from "../training/dailyObjectives";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Chessboard from "chessboardjsx";
@@ -34,6 +35,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
   const [answer, setAnswer] = useState("");
   const [lastMove, setLastMove] = useState(null);
   const assisted = useRef(false);
+  const playedMoves = useRef([]);
   const locked = useRef(false);
   const timer = useRef(null);
   const sounds = useRef({});
@@ -118,9 +120,10 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
       setFeedback("That move misses the tactic.");
       return;
     }
+    playedMoves.current.push(played.from + played.to + (played.promotion || ""));
     playSound(played.captured ? "capture" : "move");
     if (ply + 1 >= puzzle.solution.length || position.in_checkmate()) {
-      record(id, !assisted.current);
+      record(id, !assisted.current, playedMoves.current.slice());
       setStatus("solved");
       setFeedback("Correct");
       return;
@@ -139,6 +142,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
   }
 
   function restart(withHint = false) {
+    playedMoves.current = [];
     setFen(puzzle.startFen);
     setPly(0);
     setStatus("playing");
@@ -328,12 +332,19 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     setRemaining(minutes * 60);
     setFlipped(false);
     setSummary(null);
-    setSession({ queue, index: 0, level, deadline: Date.now() + minutes * 60000 });
+    setSession({ queue, index: 0, level, deadline: Date.now() + minutes * 60000,
+      progressionSession: Date.now().toString(36) + "_" + Math.random().toString(36).slice(2) });
   }
 
-  function record(id, correct) {
+  function record(id, correct, moves) {
     if (!Object.prototype.hasOwnProperty.call(actions.current, id)) {
       actions.current[id] = correct;
+      if (correct && moves?.length && session && Date.now() < session.deadline) {
+        const choice = shortRecommendation ? readRecommendations(uid) : null;
+        void submitPracticeProgression(uid, { category: "pattern", id, moves,
+          sessionId: session.progressionSession,
+          recommendation: choice?.selected === "patterns" && choice.status === "selected" ? "patterns" : null });
+      }
     }
   }
 

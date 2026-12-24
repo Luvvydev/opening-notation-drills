@@ -24,7 +24,7 @@ test("only exact curated answers reach the server-owned award API", async () => 
   }
   assert.equal(calls.length, 0);
   assert.deepEqual(await handler({ ...data, squares: [...squares].reverse() }, context), { enabled: false, awarded: false });
-  assert.deepEqual(calls, [["player", { kind: "position", canonicalId: entry.canonical, occurredAtMs: 12345 }]]);
+  assert.deepEqual(calls, [["player", { kind: "position", canonicalId: entry.canonical, occurredAtMs: 12345, training: { category: "vision", mode, recommendation: null } }]]);
 });
 test("same board across modes uses identical reward identity", async () => {
   const [id, entry] = Object.entries(evidence).find(([, item]) => Object.keys(item.targets).length >= 2);

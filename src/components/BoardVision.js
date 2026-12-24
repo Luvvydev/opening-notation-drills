@@ -1,6 +1,6 @@
 import { reportTrainingActivity } from "../utils/trainingActivity";
 import { submitVisionProgression } from "../training/progressionClient";
-import { recordRecommendationActivity } from "../training/recommendations";
+import { recordRecommendationActivity, readRecommendations } from "../training/recommendations";
 import { readDailyVision, recordDailyVisionPosition, VISION_DAILY_TARGET } from "../training/dailyObjectives";
 import { ymdLocal } from "../utils/streak";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -226,7 +226,12 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     if (complete) {
       current.locked = true;
       creditPosition(current);
-      void submitVisionProgression(uid, current.queue[current.index].id, current.mode, current.correct);
+      const choice = recommendation === "threats" && !current.timed ? readRecommendations(uid) : null;
+      if (choice?.selected === "threats" && choice.status === "selected") {
+        void submitVisionProgression(uid, current.queue[current.index].id, current.mode, current.correct, "threats");
+      } else {
+        void submitVisionProgression(uid, current.queue[current.index].id, current.mode, current.correct);
+      }
       advanceTimer.current = window.setTimeout(advance, 220);
     }
   }

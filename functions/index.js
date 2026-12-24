@@ -617,3 +617,8 @@ const { createProgressionVisionHandler } = require("./progressionVision");
 exports.progressionVision = functions.region(REGION).https.onCall(createProgressionVisionHandler({
   service: progression, HttpsError: functions.https.HttpsError
 }));
+
+const { createProgressionPracticeHandler } = require("./progressionPractice");
+exports.progressionPractice = functions.region(REGION).https.onCall(createProgressionPracticeHandler({
+  service: progression, HttpsError: functions.https.HttpsError
+}));
