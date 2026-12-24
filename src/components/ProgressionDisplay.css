@@ -31,3 +31,35 @@
 @keyframes progression-bank-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .progression-nav-award { animation: none; } }
 
+
+/* Persistent progress and restrained level identity. */
+.progression-nav-track { opacity: 1; height: 3px; }
+.progression-track { height: 7px; }
+.progression-profile { padding: 12px 14px; gap: 9px; }
+.progression-ring { box-shadow: 0 0 0 2px var(--progression-ring), 0 0 0 5px #202832; }
+.progression-ring-silver { --progression-ring: #9aa8b8; }
+.progression-ring-blue { --progression-ring: #79b7df; }
+.progression-ring-violet { --progression-ring: #ad94df; }
+.progression-ring-gold { --progression-ring: #d7b76d; }
+
+/* Training ranks share one palette across private and public profiles. */
+.progression-rank-bronze { --progression-ring: #c49169; }
+.progression-rank-silver { --progression-ring: #b5c2d2; }
+.progression-rank-gold { --progression-ring: #e8ba62; }
+.progression-rank-platinum { --progression-ring: #75c9b7; }
+.progression-rank-diamond { --progression-ring: #80c8f5; }
+.progression-rank-master { --progression-ring: #b69af4; }
+.progression-rank-grandmaster { --progression-ring: #ef8197; }
+.progression-rank-challenger { --progression-ring: #f5d58a; }
+.progression-ring { box-shadow: 0 0 0 2px var(--progression-ring), 0 0 0 5px #202832, 0 10px 26px rgba(0,0,0,.35); }
+.progression-nav-track i, .progression-track i { background: #a48be8; }
+.progression-profile { gap: 10px; border-radius: 10px; padding: 14px; }
+.progression-profile-heading { align-items: center; }
+.progression-identity, .progression-total { display: flex; flex-direction: column; gap: 3px; }
+.progression-total { text-align: right; }
+.progression-profile-heading strong { color: #e6e1f2; font-size: 19px; }
+.progression-profile-heading small { font-size: 11px; color: var(--progression-ring); }
+.progression-total small { color: #abb7c4; }
+.progression-total span { font-size: 16px; }
+.progression-next { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; border-top: 1px solid #303943; padding-top: 9px; font-size: 11px; color: #c9c1df; }
+.progression-public-level { color: var(--progression-ring); border-color: var(--progression-ring); background: transparent; }

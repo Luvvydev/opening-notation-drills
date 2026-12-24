@@ -1,5 +1,6 @@
 import { httpsCallable } from "firebase/functions";
 import { auth, functions } from "../firebase";
+import { RECOMMENDATIONS_UPDATED, DISCOVERY_IDS, readRecommendations } from "./recommendations";
 import { configureTrainingClock } from "./trainingClock";
 import { clearProgressionDisplay, publishProgressionDisplay } from "./progressionPresentation";
 
@@ -61,10 +62,24 @@ export function installProgressionClock(uid) {
   void loadProgressionClock(uid);
   const refresh = () => { void loadProgressionClock(uid, true); };
   const visible = () => { if (!document.hidden) refresh(); };
+  const claimDiscovery = () => {
+    const state = readRecommendations(uid);
+    if (state.status === "complete" && DISCOVERY_IDS.includes(state.selected) && state.done[state.selected] === state.date) {
+      void submit(uid, "progressionProfileRecommendation", { id: state.selected });
+    }
+  };
+  const recommendationChanged = event => {
+    if (event.detail?.uid === uid && event.detail.event === "complete") claimDiscovery();
+  };
+  window.addEventListener(RECOMMENDATIONS_UPDATED, recommendationChanged);
+  window.addEventListener("focus", claimDiscovery);
+  claimDiscovery();
   window.addEventListener("focus", refresh);
   window.addEventListener("online", refresh);
   document.addEventListener("visibilitychange", visible);
   return () => {
+    window.removeEventListener(RECOMMENDATIONS_UPDATED, recommendationChanged);
+    window.removeEventListener("focus", claimDiscovery);
     window.removeEventListener("focus", refresh);
     window.removeEventListener("online", refresh);
     document.removeEventListener("visibilitychange", visible);

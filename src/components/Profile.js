@@ -1,4 +1,4 @@
-import { ProfileProgression } from "./ProgressionDisplay";
+import { ProfileProgression, useProgression, progressionBorder } from "./ProgressionDisplay";
 import { readRewardSoundEnabled, setRewardSoundEnabled } from "../training/progressionSound";
 // Profile.js
 import React, { useEffect, useRef, useState, useCallback } from "react";
@@ -312,6 +312,7 @@ export default function Profile() {
   const [userData, setUserData] = useState(null);
   const [activityTick, setActivityTick] = useState(0);
   const trainingUid = user?.uid;
+  const avatarProgression = useProgression(trainingUid);
   const [dailyDate, setDailyDate] = useState(() => trainingDate(trainingUid));
   const [weaknessAccount, setWeaknessAccount] = useState("auto");
   const [weaknessGroup, setWeaknessGroup] = useState("auto");
@@ -974,7 +975,7 @@ async function syncPublicProfile(patch) {
 
           <div className="profile-avatar-control">
           <div
-            className={`profile-avatar-trigger${avatarDataUrl ? " has-custom-avatar" : ""}`}
+            className={`profile-avatar-trigger${avatarDataUrl ? " has-custom-avatar" : ""}${progressionBorder(avatarProgression)}`}
             onMouseDown={beginLongPress}
             onMouseUp={cancelLongPress}
             onMouseLeave={cancelLongPress}
@@ -994,7 +995,7 @@ async function syncPublicProfile(patch) {
               fontWeight: 800,
               background: "radial-gradient(circle at 30% 30%, rgba(183,177,255,0.95), rgba(58,44,110,0.95))",
               border: "1px solid rgba(255,255,255,0.14)",
-              boxShadow: "0 10px 26px rgba(0,0,0,0.35)",
+              boxShadow: progressionBorder(avatarProgression) ? undefined : "0 10px 26px rgba(0,0,0,0.35)",
               userSelect: "none",
               WebkitUserSelect: "none",
               touchAction: "manipulation",

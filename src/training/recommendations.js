@@ -139,7 +139,9 @@ export function recordRecommendationActivity(uid, id, { qualified = true, count 
   const newDiscovery = ACTIVITIES[id].once && qualified && !state.done[id];
   if (newDiscovery) state.done[id] = date;
   const selected = state.selected === id && state.status === "selected";
-  if (selected && qualified) {
+  const offeredDiscovery = newDiscovery && state.offered[id] === date && !["complete", "dismissed"].includes(state.status);
+  if ((selected || offeredDiscovery) && qualified) {
+    if (offeredDiscovery && !selected) { state.selected = id; state.count = 0; }
     const target = ["notation", "visualization"].includes(id) ? 3 : 1;
     state.count = Math.min(target, state.count + count);
     if (state.count >= target) {

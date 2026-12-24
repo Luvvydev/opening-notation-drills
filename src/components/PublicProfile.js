@@ -1,4 +1,4 @@
-import { PublicProgression } from "./ProgressionDisplay";
+import { PublicProgression, usePublicProgression, progressionBorder } from "./ProgressionDisplay";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
@@ -192,6 +192,7 @@ export default function PublicProfile() {
   const canReadMemberStats = Boolean(user && isMember);
 
   const [profile, setProfile] = useState(null);
+  const publicProgress = usePublicProgression(profile?.isSyntheticLeaderboardProfile ? null : profile?.uid, user?.uid);
   const [loading, setLoading] = useState(Boolean(un));
   const [profileLoadFailed, setProfileLoadFailed] = useState(false);
   const heatmapScrollRef = useRef(null);
@@ -502,9 +503,9 @@ export default function PublicProfile() {
             <div className="pp-head">
               <div className="pp-identity">
                 {profile.avatar?.dataUrl ? (
-                  <img className="pp-avatar" src={profile.avatar.dataUrl} alt="Avatar" />
+                  <img className={`pp-avatar${progressionBorder(publicProgress)}`} src={profile.avatar.dataUrl} alt="Avatar" />
                 ) : (
-                  <span className="pp-avatar pp-avatar-placeholder" aria-hidden="true">
+                  <span className={`pp-avatar pp-avatar-placeholder${progressionBorder(publicProgress)}`} aria-hidden="true">
                     {(profile.displayName || profile.username || un || "?").trim().slice(0, 1).toUpperCase()}
                   </span>
                 )}
@@ -512,7 +513,7 @@ export default function PublicProfile() {
                   <h2 className="pp-name">{profile.displayName || "Player"}</h2>
                   <div className="pp-handle">@{profile.username || un}</div>
                   {membershipStatus && <div className="pp-membership">{membershipStatus}</div>}
-                  {!profile.isSyntheticLeaderboardProfile && <PublicProgression uid={profile.uid} viewerUid={user?.uid} />}
+                  {!profile.isSyntheticLeaderboardProfile && <PublicProgression uid={profile.uid} viewerUid={user?.uid} progress={publicProgress} publicEnabled />}
                   <div className="pp-badges">
                     {tier && <span className="pp-pill">{tier.label}</span>}
                     {lastActive && <span className="pp-pill">Last active {lastActive}</span>}

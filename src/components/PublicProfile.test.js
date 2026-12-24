@@ -48,7 +48,7 @@ test.each([null, { uid: "free-viewer" }])("shows public activity without inventi
   expect(view.getByText("Detailed training stats are visible to members.")).toBeTruthy();
   expect(view.queryByText("Unranked")).toBeNull();
   expect(view.queryByText("Lines completed in practice")).toBeNull();
-  expect(getDoc).toHaveBeenCalledTimes(1);
+  expect(getDoc).toHaveBeenCalledTimes(2);
   expect(getDocs).not.toHaveBeenCalled();
 });
 
@@ -104,5 +104,5 @@ test("visitors can see earned activity awards without member stats reads", async
   fireEvent.click(button);
   expect(view.getByText("Regular")).toBeTruthy();
   expect(view.queryByText("Repertoire")).toBeNull();
-  expect(getDoc).toHaveBeenCalledTimes(1);
+  expect(getDoc).toHaveBeenCalledTimes(2);
 });

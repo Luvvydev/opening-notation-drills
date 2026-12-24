@@ -5,7 +5,7 @@ const { normalizeTimeZone, trainingDay: dayFor } = require("./progressionClock")
 const SCHEMA_VERSION = 1;
 // A release must deliberately set a server-side launch time. Do not enable
 // until the verified activity adapters and the final earning rules are ready.
-const LAUNCH_AT_MS = null;
+const LAUNCH_AT_MS = Date.UTC(2026, 11, 24, 19, 0);
 const XP = Object.freeze({ position: 5, daily: 50, recommendation: 25, review: 15 });
 
 function isActive(launchAtMs, nowMs) {
@@ -134,6 +134,11 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
     return awardVerifiedActivity(uid, { kind: "recommendation", occurredAtMs: now(), rushId });
   }
 
+  async function claimProfileRecommendation(uid, id) {
+    if (!["avatar", "accounts", "public_profile"].includes(id)) throw new Error("invalid_profile_recommendation");
+    return awardVerifiedActivity(uid, { kind: "recommendation", occurredAtMs: now(), profileRecommendation: id });
+  }
+
   // Internal API only. Future adapters must verify the activity, account and
   // entitlement before calling it. Keep all reads ahead of transaction writes.
   async function awardVerifiedActivity(uid, activity) {
@@ -193,6 +198,20 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
         if (elapsed < 60000) return { enabled: true, awarded: false, retryAfterMs: 60000 - elapsed };
         trainingDay = { ...previous.trainingDay, recommendationAwarded: true };
       }
+      let profileReceipt;
+      if (activity.profileRecommendation) {
+        const id = activity.profileRecommendation;
+        const data = user.data();
+        const valid = id === "avatar" ? /^data:image\/(png|jpeg|webp|gif);base64,/i.test(data.avatar?.dataUrl || "") :
+          id === "accounts" ? ["chesscom", "lichess"].some(key => /^[a-z0-9_-]{2,40}$/i.test(data.trainingAccounts?.[key] || "")) :
+          id === "public_profile" && typeof data.username === "string" && Boolean(data.username.trim());
+        if (!valid || previous.trainingDay?.day !== reward.day || !previous.trainingDay.dailyAwarded || previous.trainingDay.recommendationAwarded) {
+          return { enabled: true, awarded: false, ineligible: true, ...levelProgress(previousXp) };
+        }
+        profileReceipt = userRef.collection("progressionReceipts").doc("profile-" + id);
+        if ((await tx.get(profileReceipt)).exists) return { enabled: true, awarded: false, duplicate: true, ...levelProgress(previousXp) };
+        trainingDay = { ...previous.trainingDay, recommendationAwarded: true };
+      }
       const bonuses = [];
       if (activity.training) {
         if (reward.kind !== "position" || reward.day !== dayFor(nowMs, timeZone)) throw new Error("invalid_training_reward");
@@ -221,6 +240,7 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
         kind: extraCategoryRef ? "trainingEvidence" : reward.kind,
         day: reward.day, xp: baseXp, createdAt: timestamp(),
         ...(activity.training ? { trainingCategory: activity.training.category } : {}) });
+      if (profileReceipt) tx.create(profileReceipt, { schemaVersion: SCHEMA_VERSION, kind: "profileRecommendation", day: reward.day, createdAt: timestamp() });
       for (const bonus of bonuses) tx.create(bonus.ref, { schemaVersion: SCHEMA_VERSION, kind: bonus.kind,
         day: bonus.day, xp: bonus.xp, createdAt: timestamp() });
       tx.set(state, { schemaVersion: SCHEMA_VERSION, xp: next.xp, timeZone, updatedAt: timestamp(),
@@ -230,11 +250,11 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
       return { enabled: true, awarded: awardedXp > 0, awardedXp, ...next,
         ...(extraCategoryRef ? { duplicate: true, counted: true } : {}),
         ...(trainingDay ? { dailyAwarded: bonuses.some(b => b.kind === "daily"),
-          recommendationAwarded: Boolean(activity.rushId) || bonuses.some(b => b.kind === "recommendation") } : {}) };
+          recommendationAwarded: Boolean(activity.rushId || activity.profileRecommendation) || bonuses.some(b => b.kind === "recommendation") } : {}) };
     });
   }
 
-  return { status, initializeClock, startRush, finishRush, awardVerifiedActivity };
+  return { status, initializeClock, startRush, finishRush, claimProfileRecommendation, awardVerifiedActivity };
 }
 
 function createProgressionStatusHandler({ service, HttpsError }) {

@@ -34,7 +34,7 @@ function fixture({ enabled = true } = {}) {
     return run;
   }};
   const service = createProgressionService({ db, timestamp: () => "server-time",
-    now: () => time, ...(enabled ? { launchAtMs: launch } : {}) });
+    now: () => time, launchAtMs: enabled ? launch : null });
   return { docs, service, call: createProgressionStatusHandler({ service, HttpsError }),
     setTime: value => { time = value; }, reads: () => reads, failNext: () => { failCommit = true; } };
 }
@@ -55,7 +55,7 @@ test("level curve is fast early, increases monotonically and derives from XP", (
   }
 });
 
-test("production default is disabled, no Firestore reads or writes", async () => {
+test("explicitly disabled service, no Firestore reads or writes", async () => {
   const f = fixture({ enabled: false });
   assert.deepEqual(await f.call({}, context), { enabled: false, ...levelProgress(0) });
   assert.deepEqual(await f.service.awardVerifiedActivity("alice", activity("daily")), { enabled: false, awarded: false });
@@ -368,4 +368,25 @@ test("a clean due saved mistake counts toward Premium daily XP with bounded opti
   assert.equal((await f.service.awardVerifiedActivity("bob", verified("mistake", "saved:" + second, at + 86400000, {
     itemId: second, attemptId: attempt.lastAttemptId, move: "e2e4"
   }))).ineligible, true);
+});
+
+test("profile recommendation requires verified daily and persisted setup, and is once per day and lifetime", async () => {
+  const f = fixture();
+  let at = launch;
+  const solve = async (category, id) => { at += 1500; f.setTime(at); return f.service.awardVerifiedActivity("alice", verified(category, id, at, { mode: "threats" })); };
+  assert.equal((await f.service.claimProfileRecommendation("alice", "avatar")).ineligible, true);
+  for (let i=0;i<5;i++) await solve("vision", "v"+i);
+  await solve("opening", "o");
+  assert.equal((await f.service.claimProfileRecommendation("alice", "avatar")).ineligible, true);
+  Object.assign(f.docs.get("users/alice"), { avatar: { dataUrl: "data:image/jpeg;base64,abc" }, trainingAccounts: { chesscom: "player" } });
+  const results = await Promise.all([f.service.claimProfileRecommendation("alice", "avatar"), f.service.claimProfileRecommendation("alice", "avatar")]);
+  assert.equal(results.filter(r => r.awarded).length, 1);
+  assert.equal(results[0].awardedXp, 25);
+  assert.equal(results[0].recommendationAwarded, true);
+  assert.equal((await f.service.claimProfileRecommendation("alice", "accounts")).awarded, false);
+  at += 86400000; f.setTime(at);
+  for (let i=0;i<5;i++) await solve("vision", "v"+i);
+  await solve("opening", "o");
+  assert.equal((await f.service.claimProfileRecommendation("alice", "avatar")).duplicate, true);
+  assert.equal((await f.service.claimProfileRecommendation("alice", "accounts")).awardedXp, 25);
 });

@@ -5,7 +5,7 @@ import { db } from "../firebase";
 import { PROGRESSION_DISPLAY_UPDATED, previewProgression, readProgressionDisplay } from "../training/progressionPresentation";
 import "./ProgressionDisplay.css";
 
-function useProgression(uid) {
+export function useProgression(uid) {
   const [, refresh] = useState(0);
   useEffect(() => {
     const update = e => { if (e.detail?.uid === uid) refresh(n => n + 1); };
@@ -17,6 +17,15 @@ function useProgression(uid) {
 }
 
 const number = n => n.toLocaleString();
+export const TRAINING_RANKS = [
+  [1, "Bronze", "bronze"], [5, "Silver", "silver"], [10, "Gold", "gold"],
+  [20, "Platinum", "platinum"], [35, "Diamond", "diamond"], [50, "Master", "master"],
+  [75, "Grandmaster", "grandmaster"], [100, "Challenger", "challenger"]
+];
+export function trainingRank(level) {
+  return TRAINING_RANKS.reduce((rank, entry) => level >= entry[0] ? entry : rank, TRAINING_RANKS[0]);
+}
+const percent = progress => Math.max(0, Math.min(100, 100 * progress.levelXp / Math.max(1, progress.levelTargetXp)));
 
 export function NavigationProgression({ uid }) {
   const progress = useProgression(uid);
@@ -36,7 +45,7 @@ export function NavigationProgression({ uid }) {
   if (!progress) return null;
   return <Link className={`progression-nav${award?.uid === uid ? " is-banking" : ""}`} to="/profile" aria-label={`Level ${progress.level}, ${number(progress.xp)} total XP${progress.preview ? ", preview" : ""}`} title={`${number(progress.levelTargetXp - progress.levelXp)} XP to Level ${progress.level + 1}`}>
     <span className="progression-nav-level">Level <strong>{progress.level}</strong></span>
-    <span className="progression-nav-track" aria-hidden="true"><i style={{ width: 100 * progress.levelXp / progress.levelTargetXp + "%" }} /></span>
+    <span className="progression-nav-track" aria-hidden="true"><i style={{ width: percent(progress) + "%" }} /></span>
     {award?.uid === uid && <span className="progression-nav-award" aria-hidden="true">+{number(award.xp)} XP</span>}
   </Link>;
 }
@@ -45,25 +54,27 @@ export function ProfileProgression({ uid }) {
   const progress = useProgression(uid);
   if (!progress) return null;
   const remaining = progress.levelTargetXp - progress.levelXp;
-  return <section className="progression-profile" aria-label="Training experience">
+  const rank = trainingRank(progress.level);
+  const next = TRAINING_RANKS.find(entry => entry[0] > progress.level);
+  return <section className={`progression-profile progression-rank-${rank[2]}`} aria-label="Training experience">
     <div className="progression-profile-heading">
-      <strong>Level {progress.level}</strong>
-      <span>{number(progress.xp)} XP</span>
+      <div className="progression-identity"><strong>Level {progress.level}</strong><small>{rank[1]} · Training rank{progress.preview ? " · Preview" : ""}</small></div>
+      <div className="progression-total"><span>{number(progress.xp)}</span><small>Total XP</small></div>
     </div>
     <div className="progression-track" role="progressbar" aria-label="Experience toward next level" aria-valuemin={0} aria-valuemax={progress.levelTargetXp} aria-valuenow={progress.levelXp}>
-      <i style={{ width: 100 * progress.levelXp / progress.levelTargetXp + "%" }} />
+      <i style={{ width: percent(progress) + "%" }} />
     </div>
     <div className="progression-profile-caption"><span>{number(progress.levelXp)} / {number(progress.levelTargetXp)} XP</span><span>{number(remaining)} to Level {progress.level + 1}</span></div>
-
+    <div className="progression-next"><span>{next ? `Next rank: ${next[1]}` : "Highest training rank"}</span><span>{next ? `Level ${next[0]}` : "Keep leveling"}</span></div>
   </section>;
 }
 
-// Public reads are intentionally gated until the public progression launch.
-export function PublicProgression({ uid, viewerUid, publicEnabled = false }) {
+// Public reads expose only the server-owned XP summary.
+export function usePublicProgression(uid, viewerUid, publicEnabled = true) {
   const own = useProgression(uid === viewerUid ? uid : null);
   const [result, setResult] = useState(null);
   useEffect(() => {
-    if (!publicEnabled || !uid || own) return undefined;
+    if (!publicEnabled || !uid || (own && !own.preview)) return undefined;
     let active = true;
     getDoc(doc(db, "publicProgression", uid)).then(snap => {
       if (!active || !snap.exists()) return;
@@ -73,9 +84,19 @@ export function PublicProgression({ uid, viewerUid, publicEnabled = false }) {
     }).catch(() => {});
     return () => { active = false; };
   }, [uid, own, publicEnabled]);
-  const progress = own || (publicEnabled && result?.uid === uid ? result : null);
+  return (own && !own.preview ? own : null) || (publicEnabled && result?.uid === uid ? result : null);
+}
+
+export function progressionBorder(progress) {
+  if (!progress || progress.preview) return "";
+  return " progression-ring progression-rank-" + trainingRank(progress.level)[2];
+}
+
+export function PublicProgression({ uid, viewerUid, publicEnabled = false, progress: supplied }) {
+  const fetched = usePublicProgression(supplied === undefined ? uid : null, viewerUid, publicEnabled);
+  const progress = supplied === undefined ? fetched : supplied;
   if (!uid || !progress) return null;
-  return <div className="progression-public" aria-label="Training experience">
-    <span className="progression-public-level">Level {progress.level}</span><span>{number(progress.xp)} XP{progress.preview ? " · Preview" : ""}</span>
+  return <div className={`progression-public progression-rank-${trainingRank(progress.level)[2]}`} aria-label="Training experience">
+    <span className="progression-public-level">Level {progress.level} · {trainingRank(progress.level)[1]}</span><span>{number(progress.xp)} XP{progress.preview ? " · Preview" : ""}</span>
   </div>;
 }

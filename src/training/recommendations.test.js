@@ -82,3 +82,11 @@ test("cloud discovery stays complete across days and does not complete daily pra
   mergeRecommendationDiscoveries("player", { avatar: false }, tomorrow);
   expect(readRecommendations("player", tomorrow).done.avatar).toBe(date);
 });
+
+test("offered profile setup completes without clicking its recommendation", () => {
+  markRecommendationImpression("player", ids(), date);
+  expect(recordRecommendationActivity("player", "avatar", { date })).toBe(true);
+  expect(readRecommendations("player", date).selected).toBe("avatar");
+  expect(ids()).toEqual([]);
+  expect(recordRecommendationActivity("player", "accounts", { date })).toBe(false);
+});
