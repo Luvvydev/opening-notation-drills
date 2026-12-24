@@ -1,6 +1,6 @@
 import { prepareLocalAccount } from "./accountStorage";
-import { readDailyObjectives, readDailyVision, readDailyMistakes } from "../training/dailyObjectives";
-import { ymdLocal } from "./streak";
+import { localDailyTrainingPatch } from "../training/dailyObjectives";
+import { trainingDate } from "../training/trainingClock";
 import { db, serverTimestamp } from "../firebase";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 
@@ -347,12 +347,8 @@ export async function syncAccountFromLocalAndCloud(user, isCurrent = () => true)
   saveLS(LS_ACTIVITY_DAYS_KEY, mergedActivityDays);
 
   // Retry locally completed daily objectives when the account reconnects.
-  const dailyDate = ymdLocal();
-  const todayObjectives = readDailyObjectives(uid, dailyDate);
-  const { positions: visionPositions } = readDailyVision(uid, dailyDate);
-  if (Object.keys(visionPositions).length) todayObjectives.visionPositions = visionPositions;
-  const { positions: mistakePositions } = readDailyMistakes(uid, dailyDate);
-  if (Object.keys(mistakePositions).length) todayObjectives.mistakePositions = mistakePositions;
+  const dailyDate = trainingDate(uid);
+  const todayObjectives = localDailyTrainingPatch(uid, dailyDate);
 
   // Update remote (also store profile fields here)
   const displayName = user.displayName || "";

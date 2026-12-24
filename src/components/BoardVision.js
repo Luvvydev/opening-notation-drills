@@ -4,6 +4,7 @@ import { recordRecommendationActivity, readRecommendations } from "../training/r
 import { readDailyVision, recordDailyVisionPosition, VISION_DAILY_TARGET } from "../training/dailyObjectives";
 import { trainingDate } from "../training/trainingClock";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import Chessboard from "chessboardjsx";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
@@ -179,11 +180,11 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     const elapsed = Math.max(0, Math.round((Math.min(now, current.deadline || now) - current.startedAt) / 1000));
     const result = saveVisionProgress(uid, current.mode, current.timed, current.score, current.recent.slice().reverse(), undefined, !current.timed || expired || reason !== "Session finished");
     if (current.rushProgression && result.saved && expired && current.score.solved > 0) void finishRushProgression(uid, current.rushProgression);
-    if (current.timed && current.score.correct + current.score.wrong + current.score.missed > 0) recordRecommendationActivity(uid, "rush", { qualified: result.saved && expired && current.score.solved > 0 });
-    if (!current.timed && current.mode === "threats" && current.score.correct + current.score.wrong + current.score.missed > 0) recordRecommendationActivity(uid, "threats", { qualified: result.saved && current.score.solved >= 5 });
+    if (current.timed && current.score.correct + current.score.wrong + current.score.missed > 0) current.recommendationEarned = recordRecommendationActivity(uid, "rush", { qualified: result.saved && expired && current.score.solved > 0 });
+    if (!current.threatRecorded && !current.timed && current.mode === "threats" && current.score.correct + current.score.wrong + current.score.missed > 0) current.recommendationEarned = recordRecommendationActivity(uid, "threats", { qualified: result.saved && current.score.solved >= 5 });
     const objectiveEarned = Boolean(current.objectiveEarned);
     setProgress(readVisionProgress(uid));
-    setSummary({ ...current.score, ...result, objectiveEarned, timed: current.timed, elapsed, reason: expired ? "Time is up" : reason });
+    setSummary({ ...current.score, ...result, objectiveEarned, recommendationEarned: current.recommendationEarned, timed: current.timed, elapsed, reason: expired ? "Time is up" : reason });
     setSession(null);
   }
   actions.current.finish = finish;
@@ -237,6 +238,10 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
       } else {
         void submitVisionProgression(uid, current.queue[current.index].id, current.mode, current.correct);
       }
+      if (!current.timed && current.mode === "threats" && current.score.solved >= 5 && !current.threatRecorded) {
+        current.threatRecorded = true;
+        current.recommendationEarned = recordRecommendationActivity(uid, "threats");
+      }
       advanceTimer.current = window.setTimeout(advance, 220);
     }
   }
@@ -271,6 +276,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
         <div className="training-controls vision-controls">
           <div className="vision-stats"><div><strong>{score.correct}</strong><small>Correct</small></div><div><strong>{visionAccuracy(score)}%</strong><small>Accuracy</small></div><div><strong>{score.streak}</strong><small>Streak</small></div></div>
           <p className="vision-feedback" role="status">{feedback}</p>
+          {(active.current?.objectiveEarned || active.current?.recommendationEarned) && <Link className="training-text-link" to="/training">✓ {active.current.recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
           <div className="training-move-actions"><button className="training-action-secondary" type="button" disabled={completed} onClick={revealed.length ? advance : skip}>{session.timed ? "Skip position" : revealed.length ? "Next position" : "Show targets"}</button><button className="training-action-secondary" type="button" onClick={() => finish("Session finished")}>Finish session</button></div>
         </div>
       </div>
@@ -283,7 +289,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
       <div className="vision-stats"><div><strong>{summary.correct}</strong><small>Correct</small></div><div><strong>{visionAccuracy(summary)}%</strong><small>Accuracy</small></div><div><strong>{summary.solved}</strong><small>Solved</small></div></div>
       <p>Streak: {summary.bestStreak} · Skipped: {summary.skipped} · Time: {Math.floor(summary.elapsed / 60)}:{String(summary.elapsed % 60).padStart(2, "0")}</p>
       {summary.timed && <p>Rush score: {visionRushScore(summary)} points · Personal best: {summary.best} points</p>}
-      {summary.objectiveEarned && <p className="daily-objective-earned">✓ Daily objective complete</p>}
+      {(summary.objectiveEarned || summary.recommendationEarned) && <Link className="training-text-link" to="/training">✓ {summary.recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
       {!summary.saved && <p role="alert">Your browser could not save this session.</p>}
     </div>}
     <h1>Board Vision</h1>

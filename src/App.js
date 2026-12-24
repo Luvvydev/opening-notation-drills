@@ -12,7 +12,7 @@ import WorkspaceShell from './components/WorkspaceShell';
 
 import { schedulePagePreloads } from './utils/preloadPages';
 import { publicProfileUrl } from './utils/publicProfileUrl';
-import { loadProgressionClock } from './training/progressionClient';
+import { installProgressionClock } from './training/progressionClient';
 import { installRecommendationDiscoverySync } from './training/recommendationSync';
 import { installWeaknessCloudSync } from './review/weaknessCloudSync';
 import { installCloudSync } from './utils/cloudSync';
@@ -51,7 +51,7 @@ function PagePreloadInstaller() {
 }
 
 function CloudSyncInstaller() {
-  const { user } = useAuth();
+  const { user, syncing } = useAuth();
 
   useEffect(() => {
     const off = installCloudSync(() => user);
@@ -63,7 +63,7 @@ function CloudSyncInstaller() {
   const userId = user?.uid;
   useEffect(() => installWeaknessCloudSync(userId), [userId]);
   useEffect(() => installRecommendationDiscoverySync(userId), [userId]);
-  useEffect(() => { void loadProgressionClock(userId); }, [userId]);
+  useEffect(() => { if (!syncing) return installProgressionClock(userId); }, [userId, syncing]);
 
   return null;
 }

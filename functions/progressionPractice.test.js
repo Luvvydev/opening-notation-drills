@@ -29,3 +29,13 @@ test("trusted opening transcript and pattern answers, not arbitrary FEN or rewar
     training: { category: "pattern", sessionId: "session01", recommendation: null } }]);
   assert.equal(calls.length, 2);
 });
+
+test("client-generated reviews and saved mistakes cannot claim position or daily XP", async () => {
+  const calls = [];
+  const handler = createProgressionPracticeHandler({ HttpsError,
+    service: { awardVerifiedActivity: async (...args) => calls.push(args) } });
+  for (const category of ["review", "saved_mistake", "mistake", "daily", "recommendation"]) {
+    await assert.rejects(handler({ category, id: "fake", moves: ["e2e4"] }, ctx), { code: "invalid-argument" });
+  }
+  assert.equal(calls.length, 0);
+});

@@ -14,7 +14,7 @@ export function configureTrainingClock(uid, status) {
       clocks.set(uid, { format, serverNowMs: status.serverNowMs, anchor: monotonicNow() });
     } catch (_) { clocks.delete(uid); }
   } else clocks.delete(uid);
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(TRAINING_CLOCK_UPDATED));
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(TRAINING_CLOCK_UPDATED, { detail: { uid, configured: clocks.has(uid) } }));
 }
 
 export function trainingDate(uid) {

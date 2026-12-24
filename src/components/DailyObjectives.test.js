@@ -107,7 +107,7 @@ test("premium objectives explain the tactics requirement without marking persona
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: true });
   const view = render(show());
   expect(view.getByText("Includes Premium training. Resets daily.")).toBeTruthy();
-  expect(view.getByText("5 puzzles in one session or 1 saved mistake (first try, no hints)")).toBeTruthy();
+  expect(view.getByText("5 puzzles today or 1 saved mistake (first try, no hints)")).toBeTruthy();
   expect(view.getByRole("link", { name: /Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
   act(() => { ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key)); });
   expect(view.getByRole("status").textContent).toContain("Daily objectives complete");

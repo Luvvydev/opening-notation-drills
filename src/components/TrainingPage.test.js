@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { hasDueTraining, loadDueTraining, loadTrainingHistory, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
 import { createReviewWorkerHandle, disposeReviewWorkerHandle, sendCommandsToWorker } from "../review/stockfishWorker";
 import TrainingPage from "./TrainingPage";
+import { readRecommendations, selectRecommendation } from "../training/recommendations";
 import { readDailyObjectives, readDailyMistakes, recordDailyObjective } from "../training/dailyObjectives";
 jest.mock("../auth/AuthProvider", () => ({ useAuth: jest.fn() }));
 jest.mock("../utils/trackEvent", () => ({ trackEvent: jest.fn() }));
@@ -443,4 +444,91 @@ test("Premium members can access both training tracks after daily objective comp
   await waitForElement(() => screen.getByRole("region", { name: "Recommended for you" }));
   expect(screen.getByRole("link", { name: /Practice a missed tactic/ }).getAttribute("href")).toBe("/training?mode=mistakes&recommend=mistakes");
   expect(hasDueTraining).toHaveBeenCalledWith("member");
+});
+
+
+test("a hinted solve explains why the recommendation is incomplete rather than claiming completion", async () => {
+  selectRecommendation("member", "mistakes");
+  const screen = render(<MemoryRouter initialEntries={["/training?mode=mistakes&recommend=mistakes"]}><TrainingPage /></MemoryRouter>);
+  await waitForElement(() => screen.getByRole("heading", { name: "White to move" }));
+  expect(screen.getByText("First try, no hints")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Hint" }));
+  await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
+  expect(readRecommendations("member").status).toBe("selected");
+  expect(readDailyObjectives("member").tactics).not.toBe(true);
+  expect(screen.getByText("Hint used · Practice only")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Finish session" })).toBeNull();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 900)); });
+  expect(screen.getByRole("heading", { name: "White to move" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Session complete" })).toBeNull();
+});
+
+test("an incorrect first attempt explains that a retry does not qualify", async () => {
+  selectRecommendation("member", "mistakes");
+  const screen = render(<MemoryRouter initialEntries={["/training?mode=mistakes&recommend=mistakes"]}><TrainingPage /></MemoryRouter>);
+  await waitForElement(() => screen.getByRole("heading", { name: "White to move" }));
+  await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e3" }); });
+  expect(readRecommendations("member").status).toBe("selected");
+  expect(screen.getByText("First attempt incorrect · Practice only")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
+  expect(readRecommendations("member").status).toBe("selected");
+  expect(readDailyObjectives("member").tactics).not.toBe(true);
+  expect(trainingRequest.mock.calls.filter(([data]) => data.action === "attempt")).toHaveLength(1);
+});
+
+test("leaving while a correct saved mistake is saving preserves the objective and recommendation", async () => {
+  selectRecommendation("member", "mistakes");
+  let resolve;
+  trainingRequest.mockImplementation(() => new Promise(r => { resolve = r; }));
+  const screen = render(<MemoryRouter initialEntries={["/training?mode=mistakes&recommend=mistakes"]}><TrainingPage /></MemoryRouter>);
+  await waitForElement(() => screen.getByRole("heading", { name: "White to move" }));
+  act(() => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
+  screen.unmount();
+  await act(async () => { resolve({ ok: true }); });
+  expect(readDailyObjectives("member").tactics).toBe(true);
+  expect(readRecommendations("member").status).toBe("complete");
+});
+
+test("short recommendation can try another due puzzle and returns to the hub with completion", async () => {
+  ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("member", key));
+  useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: { trainingAccounts: { chesscom: "Player" } }, membershipActive: true });
+  loadDueTraining.mockResolvedValue([item, { ...item, id: "b".repeat(64) }]);
+  const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
+  const link = await waitForElement(() => screen.getByRole("link", { name: /Practice a missed tactic/ }));
+  fireEvent.click(link);
+  await waitForElement(() => screen.getByRole("heading", { name: "White to move" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hint" }));
+  await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
+  expect(readRecommendations("member").status).toBe("selected");
+  fireEvent.click(screen.getByRole("button", { name: "Try another puzzle" }));
+  await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
+  expect(readRecommendations("member").status).toBe("complete");
+  fireEvent.click(screen.getByRole("link", { name: /Recommendation complete.*Back to Training/ }));
+  expect(screen.getByText("✓ Recommendation complete")).toBeTruthy();
+});
+
+
+test("short recommendation auto advances after a hinted solve but stays after a qualifying solve", async () => {
+  selectRecommendation("member", "mistakes");
+  loadDueTraining.mockResolvedValue([item, { ...item, id: "b".repeat(64) }, { ...item, id: "c".repeat(64) }]);
+  const screen = render(<MemoryRouter initialEntries={["/training?mode=mistakes&recommend=mistakes"]}><TrainingPage /></MemoryRouter>);
+  await waitForElement(() => screen.getByRole("heading", { name: "White to move" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hint" }));
+  await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
+  expect(screen.getByText("Hint used · Practice only")).toBeTruthy();
+  expect(screen.getByLabelText("Puzzle 1")).toBeTruthy();
+  expect(readRecommendations("member").status).toBe("selected");
+  expect(readDailyObjectives("member").tactics).not.toBe(true);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 900)); });
+  expect(screen.getByLabelText("Puzzle 2")).toBeTruthy();
+  expect(screen.queryByText("Hint used · Practice only")).toBeNull();
+  await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
+  expect(readRecommendations("member").status).toBe("complete");
+  expect(readDailyObjectives("member").tactics).toBe(true);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 900)); });
+  expect(screen.getByLabelText("Puzzle 2")).toBeTruthy();
+  expect(screen.queryByLabelText("Puzzle 3")).toBeNull();
+  expect(screen.getByRole("link", { name: /Recommendation complete.*Back to Training/ })).toBeTruthy();
+  expect(trainingRequest.mock.calls.filter(([data]) => data.action === "attempt")).toHaveLength(2);
 });

@@ -50,3 +50,50 @@ test("rush ties a verified solve and finish to the server session, never a clien
   expect(claim).toHaveBeenCalledWith({ id: "board", mode: "hanging", squares: ["a1"], rushId: id });
   expect(rush).toHaveBeenNthCalledWith(2, { action: "finish", sessionId: id });
 });
+
+test("active clocks resync on focus, disabled clocks stay quiet, and account changes discard old responses", async () => {
+  const { installProgressionClock, loadProgressionClock } = require("./progressionClient");
+  const { trainingDate } = require("./trainingClock");
+  const clockNow = jest.spyOn(Date, "now").mockReturnValue(100000);
+  auth.currentUser = { uid: "focus-user" };
+  const status = jest.fn().mockResolvedValue({ data: { enabled: true, timeZone: "UTC", serverNowMs: Date.UTC(2026, 11, 24, 23, 59) } });
+  httpsCallable.mockImplementation(() => status);
+  const uninstall = installProgressionClock("focus-user");
+  try {
+    await loadProgressionClock("focus-user");
+    expect(trainingDate("focus-user")).toBe("2026-12-24");
+    window.dispatchEvent(new Event("focus"));
+    await loadProgressionClock("focus-user");
+    expect(status).toHaveBeenCalledTimes(1);
+    clockNow.mockReturnValue(200000);
+    status.mockResolvedValue({ data: { enabled: true, timeZone: "UTC", serverNowMs: Date.UTC(2026, 11, 25, 1) } });
+    window.dispatchEvent(new Event("focus"));
+    await loadProgressionClock("focus-user");
+    expect(trainingDate("focus-user")).toBe("2026-12-25");
+    expect(status).toHaveBeenCalledTimes(2);
+  } finally { uninstall(); clockNow.mockRestore(); }
+
+  auth.currentUser = { uid: "disabled-focus" };
+  status.mockResolvedValue({ data: { enabled: false } });
+  const disabledOff = installProgressionClock("disabled-focus");
+  await loadProgressionClock("disabled-focus");
+  const calls = status.mock.calls.length;
+  window.dispatchEvent(new Event("online"));
+  await loadProgressionClock("disabled-focus");
+  expect(status).toHaveBeenCalledTimes(calls);
+  disabledOff();
+
+  auth.currentUser = { uid: "stale" };
+  let resolveOld;
+  status.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
+  const staleOff = installProgressionClock("stale");
+  const old = loadProgressionClock("stale");
+  await Promise.resolve();
+  staleOff();
+  auth.currentUser = { uid: "fresh" };
+  status.mockResolvedValue({ data: { enabled: true, timeZone: "UTC", serverNowMs: Date.UTC(2026, 11, 26) } });
+  await loadProgressionClock("fresh");
+  resolveOld({ data: { enabled: true, timeZone: "UTC", serverNowMs: Date.UTC(2000, 0, 1) } });
+  expect(await old).toBe(false);
+  expect(trainingDate("fresh")).toBe("2026-12-26");
+});

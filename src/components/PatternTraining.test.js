@@ -2,6 +2,7 @@ import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import PatternTraining from "./PatternTraining";
+import { recordDailyPatternPosition, readDailyPatterns, readDailyObjectives } from "../training/dailyObjectives";
 import { submitPracticeProgression } from "../training/progressionClient";
 jest.mock("../training/progressionClient", () => ({ submitPracticeProgression: jest.fn() }));
 
@@ -95,4 +96,19 @@ test("the guide is visible on setup without autoplay or an animated preview", as
   expect(view.queryByText("All training lessons")).toBeNull();
   await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start practice" })); });
   expect(view.queryByLabelText("How to train pattern recognition")).toBeNull();
+});
+
+
+test("the fifth distinct daily puzzle is credited immediately without finishing the session", async () => {
+  ["a", "b", "c", "d"].forEach(id => recordDailyPatternPosition("player", id));
+  const view = render(<MemoryRouter><PatternTraining uid="player" /></MemoryRouter>);
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start practice" })); });
+  act(() => mockBoard.onDrop({ sourceSquare: "e7", targetSquare: "e5" }));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)); });
+  act(() => mockBoard.onDrop({ sourceSquare: "b8", targetSquare: "c6" }));
+  expect(readDailyPatterns("player").count).toBe(5);
+  expect(readDailyObjectives("player").tactics).toBe(true);
+  expect(view.getByRole("link", { name: /Daily objective complete.*Back to Training/ })).toBeTruthy();
+  view.unmount();
+  expect(readDailyPatterns("player").count).toBe(5);
 });

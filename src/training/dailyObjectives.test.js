@@ -1,4 +1,4 @@
-import { dailyObjectives, mergeDailyObjectives, readDailyObjectives, recordDailyObjective, recordDailyVisionPosition, readDailyVision, recordDailyMistakePosition, readDailyMistakes, personalizedTrainingStatus } from "./dailyObjectives";
+import { dailyObjectives, mergeDailyObjectives, readDailyObjectives, recordDailyObjective, recordDailyVisionPosition, readDailyVision, recordDailyPatternPosition, readDailyPatterns, recordDailyMistakePosition, readDailyMistakes, personalizedTrainingStatus } from "./dailyObjectives";
 import { getStreakState, ymdLocal } from "../utils/streak";
 
 beforeEach(() => localStorage.clear());
@@ -95,4 +95,16 @@ test("profile does not present an endless quota after daily tactics or five revi
   expect(personalizedTrainingStatus({ tacticsDone: true, reviewed: 0, mastery })).toMatchObject({ message: "Daily Pattern Recognition complete", complete: true });
   expect(personalizedTrainingStatus({ reviewed: 2, mastery: { stats: { total: 7, due: 0 } } })).toMatchObject({ message: "You’re caught up.", complete: true });
   expect(personalizedTrainingStatus({ reviewed: 0, mastery: { stats: { total: 0, due: 0 } } })).toMatchObject({ action: "Review a game", link: "/my-games" });
+});
+
+test("daily patterns preserve unique partial positions across visits and merge remote progress", () => {
+  expect(recordDailyPatternPosition("a", "p1").count).toBe(1);
+  expect(recordDailyPatternPosition("a", "p1").count).toBe(1);
+  expect(recordDailyPatternPosition("a", "p2").count).toBe(2);
+  const remote = { patternPositions: { p1: true, p3: true, p4: true } };
+  expect(readDailyPatterns("a", undefined, remote).count).toBe(4);
+  expect(recordDailyPatternPosition("a", "p5", remote).earned).toBe(true);
+  expect(readDailyObjectives("a").tactics).toBe(true);
+  expect(readDailyPatterns("b").count).toBe(0);
+  expect(readDailyPatterns("a", "2000-01-01").count).toBe(0);
 });

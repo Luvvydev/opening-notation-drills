@@ -44,7 +44,7 @@ function MoveArrow({ move, orientation, id, correct }) {
   </svg>;
 }
 
-function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound, index, total, completed, onNext, onPrevious, autoNext, toggleAutoNext, savedResult }) {
+function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound, index, total, completed, onNext, onPrevious, autoNext, toggleAutoNext, savedResult, objectiveEarned, recommendationEarned, onRecommendationEarned, shortRecommendation, canTryAnother }) {
   const [fen, setFen] = useState(item.fen);
   const [selected, setSelected] = useState(null);
   const [hintShown, setHintShown] = useState(false);
@@ -92,6 +92,10 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
       // Credit the saved review before checking the component is still mounted.
       recordDailyMistakePosition(uid, item.id, dailyTraining?.[trainingDate(uid)]);
       reportTrainingActivity("saved_mistakes", uid);
+      // Persist qualifying completion even if the player left while saving.
+      const earned = !result.duplicate && nextAttempt.correct && !nextAttempt.assisted && recordDailyObjective(uid, "tactics");
+      const recommended = !result.duplicate && recordRecommendationActivity(uid, "mistakes", { qualified: nextAttempt.correct && !nextAttempt.assisted });
+      if (recommended && mounted.current) onRecommendationEarned();
       if (!mounted.current) return;
       setRecorded(result.duplicate ? "duplicate" : "saved");
       if (result.duplicate) {
@@ -99,7 +103,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
         return;
       }
       trackEvent("saved_puzzle_attempt", { correct: nextAttempt.correct }, null, { persist: false });
-      onSaved(item.id, nextAttempt.correct, true, !nextAttempt.assisted);
+      onSaved(item.id, nextAttempt.correct, true, earned);
     } catch (_) { if (mounted.current) setSaveFailed(true); }
     finally { saving.current = false; if (mounted.current) setBusy(false); }
   }
@@ -174,16 +178,16 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
   const nextRef = useRef(onNext);
   nextRef.current = onNext;
   useEffect(() => {
-    if (!autoNext || !resolved || !recorded || wrongMove || answerShown || !lastMove || busy) return undefined;
+    if ((shortRecommendation && (recommendationEarned || !canTryAnother)) || !autoNext || !resolved || !recorded || wrongMove || answerShown || !lastMove || busy) return undefined;
     const timeout = window.setTimeout(() => nextRef.current(), 850);
     return () => window.clearTimeout(timeout);
-  }, [autoNext, resolved, recorded, wrongMove, answerShown, lastMove, busy]);
+  }, [shortRecommendation, recommendationEarned, canTryAnother, autoNext, resolved, recorded, wrongMove, answerShown, lastMove, busy]);
   useEffect(() => {
     const handler = (event) => {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName)) return;
       if (event.code === "Space" || event.key === " ") { event.preventDefault(); toggleHint(); }
-      else if (event.key === "ArrowRight") { event.preventDefault(); if (!busy && (!attempt || recorded)) onNext(); }
-      else if (event.key === "ArrowLeft") { event.preventDefault(); if (!busy && (!attempt || recorded) && onPrevious) onPrevious(); }
+      else if (event.key === "ArrowRight") { event.preventDefault(); if (!shortRecommendation && !busy && (!attempt || recorded)) onNext(); }
+      else if (event.key === "ArrowLeft") { event.preventDefault(); if (!shortRecommendation && !busy && (!attempt || recorded) && onPrevious) onPrevious(); }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -191,7 +195,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
   if (!game) return <section className="training-start">
     <h1>Personalized training</h1>
     <p role="alert">This position could not be loaded.</p>
-    <button onClick={onNext}>{index + 1 === total ? "Finish session" : "Next puzzle"}</button>
+    {shortRecommendation ? (canTryAnother && <button onClick={onNext}>Try another puzzle</button>) : <button onClick={onNext}>{index + 1 === total ? "Finish session" : "Next puzzle"}</button>}
   </section>;
   const correct = answerShown || (lastMove && !wrongMove);
   const hintSquare = hintShown ? item.bestMove.slice(0, 2) : null;
@@ -234,10 +238,12 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
       <div className="training-prompt">
         <h1>Personalized training</h1>
         <h2 ref={prompt} tabIndex={-1}>{game.turn() === "w" ? "White" : "Black"} to move</h2>
-        <div className="training-puzzle-count">Puzzle {index + 1} of {total}</div>
-        <div className="training-session-progress" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}>
-          <span style={{ width: (completed / total * 100) + "%" }} />
-        </div>
+        {shortRecommendation ? <div className="training-puzzle-count">First try, no hints</div> : <>
+          <div className="training-puzzle-count">Puzzle {index + 1} of {total}</div>
+          <div className="training-session-progress" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}>
+            <span style={{ width: (completed / total * 100) + "%" }} />
+          </div>
+        </>}
       </div>
       <div className="training-controls">
         {(message || hintSquare || solutionSan || busy || recorded === "duplicate") && <p role="status" className={correct ? "training-correct" : undefined}>
@@ -247,6 +253,9 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
           {recorded === "duplicate" && <small>Already recorded</small>}
           {busy && <small>Saving…</small>}
         </p>}
+        {(recommendationEarned || objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
+        {shortRecommendation && !recommendationEarned && (usedHint.current || (attempt && (!attempt.correct || attempt.assisted)) || recorded === "duplicate") &&
+          <small role="status">{usedHint.current || attempt?.assisted ? "Hint used" : recorded === "duplicate" ? "Attempt already recorded" : "First attempt incorrect"} · Practice only</small>}
         {saveFailed && <p role="alert">Attempt could not be saved.</p>}
         <div className="training-move-actions">
           {(!resolved || (wrongMove && !answerShown)) && <button aria-pressed={hintShown}
@@ -255,13 +264,14 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
           {attempt && !recorded && !busy && <button onClick={() => save(attempt)}>Retry saving attempt</button>}
           {resolved && wrongMove && !answerShown && <button className="training-action-secondary" onClick={showSolution}>Show solution</button>}
           {resolved && (wrongMove || answerShown) && <button className="training-action-secondary" onClick={() => retryPosition()}>Try again</button>}
-          {recorded && <button className="training-next" onClick={onNext}>{label}<WorkspaceIcon name="arrow" /></button>}
+          {recorded && !shortRecommendation && <button className="training-next" onClick={onNext}>{label}<WorkspaceIcon name="arrow" /></button>}
+          {recorded && shortRecommendation && !recommendationEarned && canTryAnother && <button className="training-action-secondary" onClick={onNext}>Try another puzzle</button>}
         </div>
-        <div className="pattern-utility">
+        {!shortRecommendation && <div className="pattern-utility">
           <button type="button" className="training-action-secondary" onClick={onPrevious} disabled={!onPrevious || busy || Boolean(attempt && !recorded)} aria-label="Previous puzzle">‹</button>
           <button type="button" className="training-action-secondary" onClick={onNext} disabled={busy || Boolean(attempt && !recorded)} aria-label="Next puzzle">›</button>
           <button type="button" className="training-action-secondary" aria-pressed={autoNext} onClick={toggleAutoNext}>Auto next: {autoNext ? "On" : "Off"}</button>
-        </div>
+        </div>}
       </div>
     </div>
   </article>;
@@ -275,6 +285,7 @@ function DailyPractice({ uid, dailyTraining, trainingAccounts, shortRecommendati
   const [autoNext, setAutoNext] = useState(true);
   const [results, setResults] = useState({});
   const [objectiveEarned, setObjectiveEarned] = useState(false);
+  const [recommendationEarned, setRecommendationEarned] = useState(false);
   const [settings, setSettings] = useState(() => loadSettings(DEFAULT_THEME));
   const sounds = useRef({});
   const trainingAccountsRef = useRef(trainingAccounts);
@@ -283,7 +294,7 @@ function DailyPractice({ uid, dailyTraining, trainingAccounts, shortRecommendati
   useEffect(() => {
     let cancelled = false;
     setError(false);
-    loadDueTraining(uid, Date.now(), dailyWeaknessPriorities(null, uid, trainingAccountsRef.current)).then((items) => { if (!cancelled) setQueue(shortRecommendation ? items.slice(0, 1) : items); })
+    loadDueTraining(uid, Date.now(), dailyWeaknessPriorities(null, uid, trainingAccountsRef.current)).then((items) => { if (!cancelled) setQueue(items); })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
   }, [uid, reload, shortRecommendation]);
@@ -363,20 +374,19 @@ function DailyPractice({ uid, dailyTraining, trainingAccounts, shortRecommendati
     {hasPuzzle ? <div ref={nextFocus} className="training-puzzle" tabIndex={-1} aria-label={"Puzzle " + (index + 1)}>
       <SavedPosition key={queue[index].id} item={queue[index]} uid={uid} dailyTraining={dailyTraining} index={index} total={queue.length}
         settings={settings} playSound={playSound} completed={completed}
-        onNext={() => setIndex(index + 1)}
+        onNext={() => { if (!shortRecommendation || (!recommendationEarned && index + 1 < queue.length)) setIndex(index + 1); }}
         onPrevious={index > 0 ? () => setIndex(index - 1) : null}
-        savedResult={results[queue[index].id]} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
-        onSaved={(id, correct, counted, unassisted) => {
+        savedResult={results[queue[index].id]} objectiveEarned={objectiveEarned} recommendationEarned={recommendationEarned} onRecommendationEarned={() => setRecommendationEarned(true)} shortRecommendation={shortRecommendation} canTryAnother={index + 1 < queue.length} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
+        onSaved={(id, correct, counted, earned) => {
            setResults((value) => ({ ...value, [id]: { correct, counted } }));
-           if (counted) recordRecommendationActivity(uid, "mistakes", { qualified: correct && unassisted });
-           if (correct && counted && unassisted && recordDailyObjective(uid, "tactics")) setObjectiveEarned(true);
+           if (earned) setObjectiveEarned(true);
          }} />
     </div> : sessionComplete ? <section className="training-start training-finish">
-      <div className="training-finish-icon" aria-hidden="true">{completed === queue.length ? "✓" : "→"}</div>
-      <h2 ref={nextFocus} tabIndex={-1}>{completed === queue.length ? "Session complete" : "End of puzzle queue"}</h2>
+      <div className="training-finish-icon" aria-hidden="true">{(shortRecommendation ? recommendationEarned : completed === queue.length) ? "✓" : "→"}</div>
+      <h2 ref={nextFocus} tabIndex={-1}>{shortRecommendation ? (recommendationEarned ? "Recommendation complete" : "Recommendation not completed") : completed === queue.length ? "Session complete" : "End of puzzle queue"}</h2>
       <div className="training-finish-score" aria-hidden="true">{firstTry}<span> / {queue.length}</span></div>
-      <p>{firstTry} of {queue.length} correct on the first try</p>
-      {objectiveEarned && <p className="daily-objective-earned">✓ Daily objective complete</p>}
+      <p>{shortRecommendation && !recommendationEarned ? "Solve a saved mistake on the first try without hints to complete this recommendation." : firstTry + " of " + queue.length + " correct on the first try"}</p>
+      {!shortRecommendation && objectiveEarned && <p className="daily-objective-earned">✓ Daily objective complete</p>}
       <div className="training-finish-results" aria-label="Puzzle results">
         {queue.map((item, i) => <span key={item.id} className={results[item.id] ? (results[item.id].correct ? "is-correct" : "is-retry") : "is-skipped"} aria-label={`Puzzle ${i + 1}: ${results[item.id] ? (results[item.id].correct ? "Correct" : "Needs practice") : "Skipped"}`}>{results[item.id] ? (results[item.id].correct ? "✓" : "↻") : "·"}</span>)}
       </div>
@@ -540,7 +550,7 @@ export default function TrainingPage() {
           <Link to="/my-games">Game Review</Link>}
       </nav>}
       {mode === "patterns" ? <Suspense fallback={<p role="status">Loading pattern puzzles…</p>}>
-        <PatternTraining key={(canPractice ? user.uid : "preview") + ":" + (recommendation === "patterns")} uid={canPractice ? user.uid : undefined} shortRecommendation={recommendation === "patterns"}
+        <PatternTraining key={(canPractice ? user.uid : "preview") + ":" + (recommendation === "patterns")} uid={canPractice ? user.uid : undefined} shortRecommendation={recommendation === "patterns"} dailyTraining={userDoc?.dailyTraining}
           membershipLink={{ ...TRAINING_MEMBERSHIP_LINK, state: { from: "/training?mode=patterns" } }} />
       </Suspense> : mode === "vision" ? <Suspense fallback={<p role="status">Loading Board Vision…</p>}>
         <BoardVision key={`${user?.uid || "guest"}:${dailyVision}:${recommendation || ""}`} uid={user?.uid} daily={dailyVision} recommendation={recommendation} dailyTraining={userDoc?.dailyTraining} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid, userDoc?.trainingAccounts)) : null} />

@@ -4,33 +4,77 @@ import { configureTrainingClock } from "./trainingClock";
 
 let cachedUid;
 let cachedStatus;
+let enabled = false;
+let pending = false;
+let lastRefresh = 0;
+let generation = 0;
 let claimTail = Promise.resolve();
 
-export function loadProgressionClock(uid) {
+function resetClock(uid) {
+  if (cachedUid !== uid) return;
+  generation++;
+  cachedUid = undefined;
+  cachedStatus = undefined;
+  enabled = false;
+  pending = false;
+  lastRefresh = 0;
+  configureTrainingClock(uid, null);
+}
+
+export function loadProgressionClock(uid, refresh = false) {
   if (!uid || auth?.currentUser?.uid !== uid) return Promise.resolve(false);
-  if (cachedUid !== uid || !cachedStatus) {
+  if (cachedUid !== uid) {
+    resetClock(cachedUid);
     cachedUid = uid;
-    cachedStatus = httpsCallable(functions, "progressionStatus")({})
+  }
+  // Disabled progression makes one status request per sign-in. Active clocks
+  // resynchronize after a device wakes, reconnects, or returns to the tab.
+  if (!cachedStatus || (refresh && enabled && !pending && Math.abs(Date.now() - lastRefresh) >= 60000)) {
+    const attemptGeneration = generation;
+    const isCurrent = () => generation === attemptGeneration && cachedUid === uid && auth?.currentUser?.uid === uid;
+    pending = true;
+    cachedStatus = Promise.resolve().then(() => httpsCallable(functions, "progressionStatus")({}))
       .then(async result => {
         let status = result.data;
-        if (status?.enabled && !status.timeZone && auth?.currentUser?.uid === uid) {
+        if (status?.enabled && !status.timeZone && isCurrent()) {
           const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
           status = (await httpsCallable(functions, "progressionClock")({ timeZone })).data;
         }
-        if (auth?.currentUser?.uid !== uid) return false;
+        if (!isCurrent()) return false;
         configureTrainingClock(uid, status);
-        return status?.enabled === true && Boolean(status.timeZone);
+        enabled = status?.enabled === true && Boolean(status.timeZone) && Number.isSafeInteger(status.serverNowMs);
+        lastRefresh = Date.now();
+        return enabled;
       })
-      .catch(() => { if (cachedUid === uid) cachedStatus = undefined; return false; });
+      .catch(() => { if (isCurrent()) cachedStatus = undefined; return false; })
+      .finally(() => { if (isCurrent()) pending = false; });
   }
   return cachedStatus;
 }
 
+export function installProgressionClock(uid) {
+  if (!uid) return undefined;
+  void loadProgressionClock(uid);
+  const refresh = () => { void loadProgressionClock(uid, true); };
+  const visible = () => { if (!document.hidden) refresh(); };
+  window.addEventListener("focus", refresh);
+  window.addEventListener("online", refresh);
+  document.addEventListener("visibilitychange", visible);
+  return () => {
+    window.removeEventListener("focus", refresh);
+    window.removeEventListener("online", refresh);
+    document.removeEventListener("visibilitychange", visible);
+    resetClock(uid);
+  };
+}
+
 async function submit(uid, name, data) {
-  if (!(await loadProgressionClock(uid)) || auth?.currentUser?.uid !== uid) return;
+  const status = loadProgressionClock(uid);
+  const attemptGeneration = generation;
+  if (!(await status) || generation !== attemptGeneration || auth?.currentUser?.uid !== uid) return;
   // Preserve solve order across the daily/recommendation boundary in this tab.
   const attempt = claimTail.then(async () => {
-    if (auth?.currentUser?.uid !== uid) return;
+    if (generation !== attemptGeneration || auth?.currentUser?.uid !== uid) return;
     return (await httpsCallable(functions, name)(data)).data;
   }).catch(() => {
     // Training never depends on progression.

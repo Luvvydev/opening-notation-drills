@@ -1,5 +1,6 @@
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import * as ChessModule from "chess.js";
 import BoardVision, { visionInstruction } from "./BoardVision";
 import { readDailyVision, recordDailyVisionPosition, readDailyObjectives } from "../training/dailyObjectives";
@@ -153,7 +154,7 @@ test("setup exposes all exercise and session choices", () => {
 
 test("daily Board Vision resumes remaining positions, credits answers shown immediately and preserves accuracy", async () => {
   ["a", "b", "c"].forEach(id => recordDailyVisionPosition("member", id));
-  const view = render(<BoardVision uid="member" daily />);
+  const view = render(<MemoryRouter><BoardVision uid="member" daily /></MemoryRouter>);
   expect(view.getByText(/3\/5 positions/)).toBeTruthy();
   expect(view.queryByRole("radio", { name: "20 positions" })).toBeNull();
   await start(view);
@@ -185,7 +186,7 @@ test("Rush recommendation preselects one minute and credits an actual completed 
   let now = Date.now();
   jest.spyOn(Date, "now").mockImplementation(() => now);
   selectRecommendation("member", "rush");
-  const view = render(<BoardVision uid="member" recommendation="rush" />);
+  const view = render(<MemoryRouter><BoardVision uid="member" recommendation="rush" /></MemoryRouter>);
   expect(view.getByRole("radio", { name: "60 second rush" }).checked).toBe(true);
   await start(view);
   fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));

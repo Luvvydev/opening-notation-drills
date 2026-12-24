@@ -73,3 +73,12 @@ test("mastery requires consecutive independent solutions", () => {
   assert.equal(nextTrainingSchedule(item, false, false, now).dueAtMs, now + 600000);
   assert.equal(nextTrainingSchedule(item, true, false, now).dueAtMs, now + 86400000);
 });
+
+test("saving reviews and recording saved mistake attempts cannot grant progression", async () => {
+  const { call, docs } = fixture();
+  await call({ action: "save_review", review, xp: 500 }, context);
+  const itemId = normalizeReview(review).items[0].id;
+  await call({ action: "attempt", itemId, correct: true, attemptId: "attempt_123456", xp: 500 }, context);
+  assert.equal(docs.get("users/test/trainingItems/" + itemId).successes, 1);
+  assert.ok([...docs.keys()].every(key => !key.includes("progression") && !key.includes("publicProgression")));
+});

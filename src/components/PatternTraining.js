@@ -2,7 +2,7 @@ import { trainingDate } from "../training/trainingClock";
 import { reportTrainingActivity } from "../utils/trainingActivity";
 import { submitPracticeProgression } from "../training/progressionClient";
 import { recordRecommendationActivity, readRecommendations } from "../training/recommendations";
-import { recordDailyObjective, PATTERN_DAILY_TARGET } from "../training/dailyObjectives";
+import { recordDailyPatternPosition } from "../training/dailyObjectives";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Chessboard from "chessboardjsx";
 import * as ChessModule from "chess.js";
@@ -22,7 +22,7 @@ const GUIDE_VERSION = "?v=6";
 const GUIDE_POSTER = GUIDE + "-poster.jpg";
 const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal" };
 
-function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish }) {
+function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish, objectiveEarned, recommendationEarned }) {
   const [id, sourceFen, moves, rating, tags] = raw;
   const puzzle = useMemo(() => preparePuzzle({ fen: sourceFen, moves: moves.split(" ") }), [sourceFen, moves]);
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
@@ -264,13 +264,14 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
           <button className="training-action-secondary" aria-pressed={flipped} onClick={() => setFlipped(!flipped)}>Flip board</button>
           <button className="training-action-secondary" onClick={finish}>Finish session</button>
         </div>
+        {(recommendationEarned || objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
         {complete && <a className="training-text-link" href={`https://lichess.org/training/${id}`} target="_blank" rel="noopener noreferrer">Source puzzle on Lichess</a>}
       </div>
     </div>
   </article>;
 }
 
-export default function PatternTraining({ uid, membershipLink, shortRecommendation = false }) {
+export default function PatternTraining({ uid, membershipLink, shortRecommendation = false, dailyTraining }) {
   const canPractice = Boolean(uid);
   const [progress, setProgress] = useState(() => canPractice ? patternProgress(uid, LEVELS[0]) : { level: LEVELS[0], days: 0 });
   const [level, setLevel] = useState(LEVELS.includes(progress.level) ? progress.level : LEVELS[0]);
@@ -278,6 +279,8 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
   const [theme, setTheme] = useState("mixed");
   const [session, setSession] = useState(null);
   const [summary, setSummary] = useState(null);
+  const [objectiveEarned, setObjectiveEarned] = useState(false);
+  const [recommendationEarned, setRecommendationEarned] = useState(false);
   const [remaining, setRemaining] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [autoNext, setAutoNext] = useState(true);
@@ -292,6 +295,8 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
   });
   const actions = useRef({});
   const ending = useRef(false);
+  const earned = useRef(false);
+  const recommendationRecorded = useRef(false);
   const summaryHeading = useRef(null);
   const deadline = session && session.deadline;
 
@@ -330,6 +335,10 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     if (!queue.length) return;
     ending.current = false;
     actions.current = {};
+    earned.current = false;
+    recommendationRecorded.current = false;
+    setObjectiveEarned(false);
+    setRecommendationEarned(false);
     setRemaining(minutes * 60);
     setFlipped(false);
     setSummary(null);
@@ -340,11 +349,24 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
   function record(id, correct, moves) {
     if (!Object.prototype.hasOwnProperty.call(actions.current, id)) {
       actions.current[id] = correct;
+      // Save the attempted position and daily credit immediately; only the
+      // session-level difficulty score still depends on the session summary.
+      const date = trainingDate(uid);
+      const last = patternProgress(uid, LEVELS[0]);
+      savePatternProgress(uid, updatePatternProgress(last, { level: session.level, levels: LEVELS, results: { [id]: correct }, date }));
+      if (correct) {
+        const result = recordDailyPatternPosition(uid, id, dailyTraining?.[date]);
+        if (result.earned) { earned.current = true; setObjectiveEarned(true); }
+      }
       if (correct && moves?.length && session && Date.now() < session.deadline) {
         const choice = shortRecommendation ? readRecommendations(uid) : null;
         void submitPracticeProgression(uid, { category: "pattern", id, moves,
           sessionId: session.progressionSession,
           recommendation: choice?.selected === "patterns" && choice.status === "selected" ? "patterns" : null });
+      }
+      if (correct && !recommendationRecorded.current && minutes <= 5 && Object.values(actions.current).filter(Boolean).length >= 3) {
+        if (recordRecommendationActivity(uid, "patterns")) setRecommendationEarned(true);
+        recommendationRecorded.current = true;
       }
     }
   }
@@ -360,9 +382,8 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     setProgress(nextProgress);
     if (results.length && LEVELS.includes(nextProgress.level)) setLevel(nextProgress.level);
     const correct = results.filter(Boolean).length;
-    if (results.length) recordRecommendationActivity(uid, "patterns", { qualified: saved && minutes <= 5 && correct >= 3 });
-    const objectiveEarned = saved && correct >= PATTERN_DAILY_TARGET && recordDailyObjective(uid, "tactics");
-    setSummary({ correct, total: results.length, level: session.level, saved, objectiveEarned });
+    if (results.length && !recommendationRecorded.current) recordRecommendationActivity(uid, "patterns", { qualified: false });
+    setSummary({ correct, total: results.length, level: session.level, saved, objectiveEarned: earned.current });
     setSession(null);
   }
 
@@ -374,7 +395,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
         try { window.localStorage.setItem(evalKey, String(!showEval)); } catch (_) {}
       }}
       timeLeft={remaining > 0 ? `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "Time is up"}
-      record={record} finish={finish} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
+      record={record} finish={finish} objectiveEarned={objectiveEarned} recommendationEarned={recommendationEarned} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
       previous={session.index > 0 ? () => setSession((current) => ({ ...current, index: Math.max(0, current.index - 1) })) : null} next={() => {
         if (Date.now() >= session.deadline || session.index + 1 >= session.queue.length) finish();
         else setSession((current) => ({ ...current, index: current.index + 1 }));
@@ -386,7 +407,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
       <h2 ref={summaryHeading} tabIndex={-1}>Session complete</h2>
       <p>{summary.correct} of {summary.total} solved on the first try without a hint</p>
       {progress.level > summary.level && summary.total > 0 && <p>Next difficulty {progress.level} to {progress.level + 99}</p>}
-      {summary.objectiveEarned && <p className="daily-objective-earned">✓ Daily objective complete</p>}
+      {(recommendationEarned || summary.objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
       {!summary.saved && <p role="alert">This browser could not save your training progress.</p>}
     </section>}
     <section className="pattern-setup" aria-labelledby="pattern-setup-title">

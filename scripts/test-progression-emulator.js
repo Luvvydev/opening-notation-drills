@@ -196,3 +196,33 @@ test("clock and rush callable authentication, strict arguments and disabled prod
   }
   assert.equal((await request("users/" + a.localId + "/progression/state", a.idToken)).status, 404);
 });
+
+test("independent service instances agree on the pinned account day and deduplicate across devices", async () => {
+  process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
+  const fromFunctions = require("node:module").createRequire(require("node:path").resolve(__dirname, "../functions/package.json"));
+  const admin = fromFunctions("firebase-admin");
+  const { FieldValue } = fromFunctions("firebase-admin/firestore");
+  const { createProgressionService } = require("../functions/progression");
+  const app = admin.initializeApp({ projectId: project }, "clock-devices-" + Date.now());
+  try {
+    const db = app.firestore();
+    const { localId: uid } = await account("clock_devices");
+    const midnight = Date.UTC(2026, 11, 24, 5);
+    let now = midnight - 1;
+    await db.collection("users").doc(uid).set({ membershipTier: "free" });
+    const options = { db, timestamp: () => FieldValue.serverTimestamp(), now: () => now, launchAtMs: now };
+    const desktop = createProgressionService(options);
+    const mobile = createProgressionService(options);
+    assert.equal((await desktop.initializeClock(uid, "America/New_York")).timeZone, "America/New_York");
+    assert.equal((await mobile.initializeClock(uid, "Asia/Tokyo")).timeZone, "America/New_York");
+    const event = () => ({ kind: "position", canonicalId: "local-midnight-board", occurredAtMs: now, training: { category: "vision" } });
+    const grants = await Promise.all([desktop.awardVerifiedActivity(uid, event()), mobile.awardVerifiedActivity(uid, event())]);
+    assert.equal(grants.filter(r => r.awardedXp === 5).length, 1);
+    now = midnight;
+    assert.equal((await mobile.awardVerifiedActivity(uid, event())).awardedXp, 5);
+    assert.equal((await desktop.status(uid)).xp, 10);
+    const state = (await db.collection("users").doc(uid).collection("progression").doc("state").get()).data();
+    assert.equal(state.trainingDay.day, "2026-12-24");
+    assert.equal(state.trainingDay.vision, 1);
+  } finally { await app.delete(); }
+});

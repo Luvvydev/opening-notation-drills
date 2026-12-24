@@ -8,7 +8,7 @@ const ACTIVITIES = {
   rush: { title: "60 Second Rush", detail: "Find targets against the clock", time: "1 min", icon: "puzzles", group: "explore", to: "/training?mode=vision&recommend=rush" },
   threats: { title: "Spot threats", detail: "Find the threats in five positions", time: "3 min", icon: "puzzles", group: "improve", to: "/training?mode=vision&recommend=threats" },
   patterns: { title: "Practice tactics", detail: "Solve three patterns", time: "5 min", icon: "review", group: "improve", to: "/training?mode=patterns&recommend=patterns", premium: true },
-  mistakes: { title: "Practice a missed tactic", detail: "Solve one saved mistake", time: "3 min", icon: "review", group: "improve", to: "/training?mode=mistakes&recommend=mistakes", premium: true },
+  mistakes: { title: "Practice a missed tactic", detail: "Solve one saved mistake (first try, no hints)", time: "3 min", icon: "review", group: "improve", to: "/training?mode=mistakes&recommend=mistakes", premium: true },
   notation: { title: "Practice notation", detail: "Read three moves correctly", time: "2 min", icon: "notation", group: "explore", to: "/practice" },
   visualization: { title: "Find the square", detail: "Identify three squares", time: "1 min", icon: "notation", group: "explore", to: "/practice?exercise=coordinates" },
   avatar: { title: "Upload an avatar", detail: "Personalize your profile", time: "1 min", icon: "profile", group: "personalize", once: true, to: "/profile" },

@@ -40,10 +40,8 @@ function advanceTrainingDay(previous, day, training, user, now) {
   if (training.category === "vision") state.vision = Math.min(5, state.vision + 1);
   else if (training.category === "opening") state.opening = true;
   else if (training.category === "pattern" && typeof training.sessionId === "string" && SESSION_RE.test(training.sessionId)) {
-    if (state.patternSession !== training.sessionId) {
-      state.patternSession = training.sessionId;
-      state.patternCount = 0;
-    }
+    // Unique verified solves count across sessions; the receipt still deduplicates each board.
+    state.patternSession = training.sessionId;
     state.patternCount = Math.min(5, state.patternCount + 1);
     state.tactics = state.tactics || state.patternCount >= 5;
   } else throw new Error("invalid_verified_training_kind");

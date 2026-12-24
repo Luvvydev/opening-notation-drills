@@ -178,7 +178,7 @@ test("free verified daily awards 50 XP once and only extra chosen work earns opt
   assert.deepEqual(Object.keys(f.docs.get("publicProgression/alice")).sort(), ["level", "schemaVersion", "xp"]);
 });
 
-test("Premium requires five verified pattern answers in a single session; free cannot claim pattern XP", async () => {
+test("Premium requires five verified pattern answers across sessions; free cannot claim pattern XP", async () => {
   const f = fixture();
   let at = launch;
   async function solve(uid, category, id, details) {
@@ -190,9 +190,9 @@ test("Premium requires five verified pattern answers in a single session; free c
   for (let i = 0; i < 5; i++) await solve("bob", "vision", "v" + i, { mode: "hanging" });
   assert.equal((await solve("bob", "opening", "line")).awardedXp, 5);
   for (let i = 0; i < 4; i++) await solve("bob", "pattern", "first" + i, { sessionId: "session01" });
-  assert.equal((await solve("bob", "pattern", "second0", { sessionId: "session02" })).awardedXp, 5);
+  assert.equal((await solve("bob", "pattern", "second0", { sessionId: "session02" })).awardedXp, 55);
   for (let i = 1; i < 4; i++) await solve("bob", "pattern", "second" + i, { sessionId: "session02" });
-  assert.equal((await solve("bob", "pattern", "second4", { sessionId: "session02" })).awardedXp, 55);
+  assert.equal((await solve("bob", "pattern", "second4", { sessionId: "session02" })).awardedXp, 5);
   for (let i = 0; i < 2; i++) assert.equal((await solve("bob", "pattern", "extra" + i, { sessionId: "session03", recommendation: "patterns" })).awardedXp, 5);
   assert.equal((await solve("bob", "pattern", "extra2", { sessionId: "session03", recommendation: "patterns" })).awardedXp, 30);
 });
@@ -284,4 +284,40 @@ test("rush requires today's verified daily, one fresh solved board and 60 server
   assert.equal(results.filter(r => r.awardedXp === 25).length, 1);
   assert.equal((await f.service.status("alice")).xp, 110);
   assert.equal((await f.service.startRush("alice")).ready, false);
+});
+
+test("concurrent first-device clocks pin one zone, and independent devices cannot double-credit", async () => {
+  const f = fixture();
+  const [a, b] = await Promise.all([
+    f.service.initializeClock("alice", "America/New_York"),
+    f.service.initializeClock("alice", "Asia/Tokyo")
+  ]);
+  assert.equal(a.timeZone, b.timeZone);
+  const midnight = launch + 5 * 3600000;
+  f.setTime(midnight - 1);
+  const solve = () => f.service.awardVerifiedActivity("alice", verified("vision", "same-board", midnight - 1));
+  const attempts = await Promise.all([solve(), solve()]);
+  assert.equal(attempts.filter(r => r.awardedXp === 5).length, 1);
+  assert.equal((await f.service.status("alice")).xp, 5);
+  f.setTime(midnight);
+  assert.equal((await f.service.awardVerifiedActivity("alice", verified("vision", "same-board", midnight))).awardedXp, 5);
+  assert.equal((await f.service.status("alice")).xp, 10);
+  assert.equal(f.docs.get("users/alice/progression/state").trainingDay.vision, 1);
+});
+
+test("active trial and paid training get identical position XP; expired and future trials do not", async () => {
+  const f = fixture();
+  const at = launch + 1000;
+  f.setTime(at);
+  for (const [uid, start, used] of [
+    ["active", at - 100, true], ["expired", at - 3 * 86400000, true],
+    ["future", at + 100, true], ["unused", at - 100, false]
+  ]) f.docs.set("users/" + uid, { membershipTier: "free", trialUsed: used, trialStartedAt: { toMillis: () => start } });
+  for (const uid of ["bob", "active"]) {
+    assert.equal((await f.service.awardVerifiedActivity(uid, verified("pattern", "board", at, { sessionId: "session01" }))).awardedXp, 5);
+  }
+  for (const uid of ["alice", "expired", "future", "unused"]) {
+    assert.equal((await f.service.awardVerifiedActivity(uid, verified("pattern", "board", at, { sessionId: "session01" }))).ineligible, true);
+    assert.equal((await f.service.status(uid)).xp, 0);
+  }
 });

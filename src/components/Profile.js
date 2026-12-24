@@ -22,7 +22,7 @@ import { loadProgress, loadLearnProgress, getOpeningCompletionSummary } from "./
 import { getStreakState } from "../utils/streak";
 import { trainingDate, TRAINING_CLOCK_UPDATED } from "../training/trainingClock";
 import { recordRecommendationActivity } from "../training/recommendations";
-import { DAILY_OBJECTIVES_UPDATED, mergeDailyObjectives, readDailyObjectives, readDailyMistakes, personalizedTrainingStatus } from "../training/dailyObjectives";
+import { DAILY_OBJECTIVES_UPDATED, mergeDailyObjectives, readDailyObjectives, readDailyMistakes, readDailyPatterns, PATTERN_DAILY_TARGET, personalizedTrainingStatus } from "../training/dailyObjectives";
 import { readWeaknessAccounts, readWeaknessTrend } from "../review/weaknessInsights";
 
 import { loadMasteryProgress } from "../training/workspace";
@@ -942,7 +942,7 @@ async function syncPublicProfile(patch) {
   const progressHighlight = bestImprovement || biggestSetback;
   const comparisonSample = weaknessTrend?.comparisons?.find(item => item.sampleSize)?.sampleSize;
   const remoteDaily = userData?.dailyTraining?.[dailyDate] || userDoc?.dailyTraining?.[dailyDate];
-  const tacticsDone = mergeDailyObjectives(readDailyObjectives(user.uid, dailyDate), remoteDaily).tactics;
+  const tacticsDone = mergeDailyObjectives(readDailyObjectives(user.uid, dailyDate), remoteDaily).tactics || readDailyPatterns(user.uid, dailyDate, remoteDaily).count >= PATTERN_DAILY_TARGET;
   const reviewed = readDailyMistakes(user.uid, dailyDate, remoteDaily).count;
   const trainingStatus = personalizedTrainingStatus({ tacticsDone, reviewed, mastery });
   const masteredPositions = mastery?.stats?.mastered || 0;

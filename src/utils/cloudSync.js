@@ -1,6 +1,7 @@
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { getStreakState } from "./streak";
-import { DAILY_OBJECTIVES_UPDATED } from "../training/dailyObjectives";
+import { DAILY_OBJECTIVES_UPDATED, localDailyTrainingPatch } from "../training/dailyObjectives";
+import { trainingDate, TRAINING_CLOCK_UPDATED } from "../training/trainingClock";
 import { markActivityToday } from "./activityDays";
 
 const STORAGE_KEY = "notation_trainer_opening_progress_v2";
@@ -219,7 +220,21 @@ export function installCloudSync(getCurrentUser) {
     if (!u || !detail || detail.uid !== u.uid) return;
     // Merge true flags only; simultaneous devices cannot erase another objective.
     writeUserPatch(u.uid, { dailyTraining: { [detail.date]: detail.completed } }).catch(() => {});
-    if (detail.key !== "opening" && detail.key !== "visionPosition" && detail.key !== "mistakePosition") markActivityToday();
+    if (detail.key !== "opening" && detail.key !== "visionPosition" && detail.key !== "mistakePosition" && detail.key !== "patternPosition") markActivityToday();
+  };
+
+  // Account sync can run before the server clock arrives. Retry the pinned
+  // day's existing local flags once, without replaying streaks or XP events.
+  let retriedDay;
+  const onTrainingClock = event => {
+    const u = getCurrentUser();
+    if (!u || event.detail?.uid !== u.uid || !event.detail.configured) return;
+    const date = trainingDate(u.uid);
+    if (retriedDay === date) return;
+    const completed = localDailyTrainingPatch(u.uid, date);
+    if (!Object.keys(completed).length) return;
+    retriedDay = date;
+    writeUserPatch(u.uid, { dailyTraining: { [date]: completed } }).catch(() => { if (retriedDay === date) retriedDay = undefined; });
   };
 
   const onProgress = () => {
@@ -260,6 +275,7 @@ export function installCloudSync(getCurrentUser) {
 
   window.addEventListener("streak:updated", onStreak);
   window.addEventListener(DAILY_OBJECTIVES_UPDATED, onDailyObjective);
+  window.addEventListener(TRAINING_CLOCK_UPDATED, onTrainingClock);
   window.addEventListener("progress:updated", onProgress);
   window.addEventListener("learnprogress:updated", onLearnProgress);
   window.addEventListener("customreps:updated", onCustom);
@@ -268,6 +284,7 @@ export function installCloudSync(getCurrentUser) {
   return () => {
     window.removeEventListener("streak:updated", onStreak);
     window.removeEventListener(DAILY_OBJECTIVES_UPDATED, onDailyObjective);
+    window.removeEventListener(TRAINING_CLOCK_UPDATED, onTrainingClock);
     window.removeEventListener("progress:updated", onProgress);
     window.removeEventListener("learnprogress:updated", onLearnProgress);
     window.removeEventListener("customreps:updated", onCustom);

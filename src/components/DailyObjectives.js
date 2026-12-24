@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { trainingDate, TRAINING_CLOCK_UPDATED } from "../training/trainingClock";
-import { DAILY_OBJECTIVES_UPDATED, dailyObjectives, mergeDailyObjectives, readDailyObjectives, readDailyVision, VISION_DAILY_TARGET } from "../training/dailyObjectives";
+import { DAILY_OBJECTIVES_UPDATED, dailyObjectives, mergeDailyObjectives, readDailyObjectives, readDailyVision, readDailyPatterns, VISION_DAILY_TARGET, PATTERN_DAILY_TARGET } from "../training/dailyObjectives";
 import WorkspaceIcon from "./WorkspaceIcon";
 import { hasTrainingAccounts } from "../training/trainingAccounts";
 import "./DailyObjectives.css";
@@ -41,7 +41,9 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
   const completed = mergeDailyObjectives(readDailyObjectives(uid, date), userDoc?.dailyTraining?.[date]);
   const { count: visionCount } = readDailyVision(uid, date, userDoc?.dailyTraining?.[date]);
   if (visionCount >= VISION_DAILY_TARGET) completed.vision = true;
-  const objectives = dailyObjectives(membershipActive, completed, visionCount);
+  const { count: patternCount } = readDailyPatterns(uid, date, userDoc?.dailyTraining?.[date]);
+  if (patternCount >= PATTERN_DAILY_TARGET) completed.tactics = true;
+  const objectives = dailyObjectives(membershipActive, completed, visionCount, patternCount);
   const count = objectives.filter(item => item.done).length;
   const next = objectives.find(item => !item.done);
   const progress = <div className="daily-objectives-progress" role="progressbar" aria-label="Daily objectives" aria-valuemin={0} aria-valuemax={objectives.length} aria-valuenow={count}>
