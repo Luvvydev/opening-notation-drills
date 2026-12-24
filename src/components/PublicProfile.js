@@ -1,3 +1,4 @@
+import { PublicProgression } from "./ProgressionDisplay";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
@@ -511,6 +512,7 @@ export default function PublicProfile() {
                   <h2 className="pp-name">{profile.displayName || "Player"}</h2>
                   <div className="pp-handle">@{profile.username || un}</div>
                   {membershipStatus && <div className="pp-membership">{membershipStatus}</div>}
+                  {!profile.isSyntheticLeaderboardProfile && <PublicProgression uid={profile.uid} viewerUid={user?.uid} />}
                   <div className="pp-badges">
                     {tier && <span className="pp-pill">{tier.label}</span>}
                     {lastActive && <span className="pp-pill">Last active {lastActive}</span>}

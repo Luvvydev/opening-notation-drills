@@ -1,6 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import { auth, functions } from "../firebase";
 import { configureTrainingClock } from "./trainingClock";
+import { clearProgressionDisplay, publishProgressionDisplay } from "./progressionPresentation";
 
 let cachedUid;
 let cachedStatus;
@@ -19,6 +20,7 @@ function resetClock(uid) {
   pending = false;
   lastRefresh = 0;
   configureTrainingClock(uid, null);
+  clearProgressionDisplay(uid);
 }
 
 export function loadProgressionClock(uid, refresh = false) {
@@ -38,11 +40,13 @@ export function loadProgressionClock(uid, refresh = false) {
         let status = result.data;
         if (status?.enabled && !status.timeZone && isCurrent()) {
           const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-          status = (await httpsCallable(functions, "progressionClock")({ timeZone })).data;
+          // Clock initialization returns time-zone fields, not the XP snapshot.
+          status = { ...status, ...(await httpsCallable(functions, "progressionClock")({ timeZone })).data };
         }
         if (!isCurrent()) return false;
         configureTrainingClock(uid, status);
         enabled = status?.enabled === true && Boolean(status.timeZone) && Number.isSafeInteger(status.serverNowMs);
+        publishProgressionDisplay(uid, enabled ? status : { enabled: false });
         lastRefresh = Date.now();
         return enabled;
       })
@@ -75,7 +79,9 @@ async function submit(uid, name, data) {
   // Preserve solve order across the daily/recommendation boundary in this tab.
   const attempt = claimTail.then(async () => {
     if (generation !== attemptGeneration || auth?.currentUser?.uid !== uid) return;
-    return (await httpsCallable(functions, name)(data)).data;
+    const result = (await httpsCallable(functions, name)(data)).data;
+    if (generation === attemptGeneration && auth?.currentUser?.uid === uid) publishProgressionDisplay(uid, result, true);
+    return result;
   }).catch(() => {
     // Training never depends on progression.
   });

@@ -1,0 +1,33 @@
+/* Training experience is distinct from membership and chess rating. */
+.progression-nav {
+  position: relative; display: flex; align-items: center; justify-content: center; min-width: 47px; height: 36px;
+  padding: 0 6px; box-sizing: border-box; color: #aeb5bf;
+  text-decoration: none; border: 0; border-radius: 5px; background: transparent;
+  flex: 0 0 auto; font-size: 12px; font-weight: 500; line-height: 1;
+}
+.progression-nav:hover, .progression-nav:focus-visible { color: #e5e9ee; text-decoration: none; }
+.progression-nav:focus-visible { outline: 2px solid #a7c5e5; outline-offset: 2px; }
+.progression-nav-level { display: flex; align-items: baseline; justify-content: center; gap: 4px; white-space: nowrap; }
+.progression-nav-level strong { font-size: inherit; font-weight: 650; color: #d6dbe2; font-variant-numeric: tabular-nums; }
+.progression-nav-track, .progression-track { display: block; overflow: hidden; background: #303943; border-radius: 999px; }
+.progression-nav-track { position: absolute; left: 6px; right: 6px; bottom: 5px; height: 2px; opacity: 0; }
+.progression-nav:hover .progression-nav-track, .progression-nav:focus-visible .progression-nav-track, .progression-nav.is-banking .progression-nav-track { opacity: 1; }
+.progression-track { height: 5px; }
+.progression-nav-track i, .progression-track i { display: block; height: 100%; background: #8cb7df; border-radius: inherit; transition: width .25s ease; }
+.progression-profile { box-sizing: border-box; min-width: 0; display: grid; gap: 7px; margin: 10px 0; padding: 10px 12px; border: 1px solid #303b49; background: #181e26; border-radius: 7px; color: #adbac9; }
+.progression-profile-heading, .progression-profile-caption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 10px; font-variant-numeric: tabular-nums; }
+.progression-profile-heading strong { color: #b9d5ef; font-size: 14px; font-weight: 700; }
+.progression-profile-heading span { color: #dae2ec; font-size: 12px; font-weight: 600; }
+.progression-profile-caption { font-size: 11px; }
+.progression-public { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; margin-top: 7px; color: #abb7c4; font-size: 12px; font-variant-numeric: tabular-nums; }
+.progression-public-level { padding: 3px 7px; border-radius: 5px; border: 1px solid #3a4b60; background: #1d2936; color: #b9d5ef; font-weight: 650; }
+@media (max-width: 520px) {
+  .progression-nav { padding-inline: 4px; min-width: 43px; }
+  .progression-profile { padding: 9px 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .progression-nav-track i, .progression-track i { transition: none; } }
+
+.progression-nav-award { position: absolute; left: 50%; top: -5px; transform: translateX(-50%); white-space: nowrap; color: #ead18a; font-size: 10px; font-weight: 650; pointer-events: none; animation: progression-bank-in .18s ease-out; }
+@keyframes progression-bank-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .progression-nav-award { animation: none; } }
+

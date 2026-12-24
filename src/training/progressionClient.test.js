@@ -97,3 +97,14 @@ test("active clocks resync on focus, disabled clocks stay quiet, and account cha
   expect(await old).toBe(false);
   expect(trainingDate("fresh")).toBe("2026-12-26");
 });
+
+test("initializing the account clock preserves the server XP snapshot for display", async () => {
+  const { loadProgressionClock } = require("./progressionClient");
+  const { readProgressionDisplay } = require("./progressionPresentation");
+  auth.currentUser = { uid: "new-clock-display" };
+  const status = jest.fn().mockResolvedValue({ data: { enabled: true, level: 1, xp: 0, levelXp: 0, levelTargetXp: 75 } });
+  const clock = jest.fn().mockResolvedValue({ data: { enabled: true, timeZone: "UTC", serverNowMs: 1798100000000 } });
+  httpsCallable.mockImplementation((_, name) => ({ progressionStatus: status, progressionClock: clock }[name]));
+  expect(await loadProgressionClock("new-clock-display")).toBe(true);
+  expect(readProgressionDisplay("new-clock-display")).toEqual({ level: 1, xp: 0, levelXp: 0, levelTargetXp: 75 });
+});

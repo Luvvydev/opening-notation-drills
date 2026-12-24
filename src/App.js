@@ -4,6 +4,7 @@ import './App.css';
 import PublicHome from './auth/PublicHome';
 import { RouteSEO } from './components/SEO';
 import StreakModal from './components/StreakModal';
+import ProgressionFeedback from './components/ProgressionFeedback';
 
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import ProtectedRoute from './auth/ProtectedRoute';
@@ -124,6 +125,7 @@ class App extends React.Component {
             <AnalyticsInstaller />
             <PagePreloadInstaller />
             <StreakModal />
+            <ProgressionFeedback />
 
             <WorkspaceShell>
             <Suspense fallback={<p className="workspace-review-loading" role="status">Loading page…</p>}>

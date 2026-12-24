@@ -1,3 +1,4 @@
+import { NavigationProgression } from "./ProgressionDisplay";
 // TopNav.js
 import React, { useState, useEffect, useRef, useContext } from 'react';
 import { Link } from 'react-router-dom';
@@ -266,6 +267,7 @@ function TopNav(props) {
                 </Link>
               )}
 
+              {user && <NavigationProgression uid={user.uid} />}
               <div className="topnav-streak-wrap" ref={streakWrapRef}>
                 <button
                   type="button"

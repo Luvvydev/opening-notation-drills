@@ -1,3 +1,5 @@
+import { ProfileProgression } from "./ProgressionDisplay";
+import { readRewardSoundEnabled, setRewardSoundEnabled } from "../training/progressionSound";
 // Profile.js
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -322,6 +324,7 @@ export default function Profile() {
   const [editingUsername, setEditingUsername] = useState(false);
   const [editingDisplayName, setEditingDisplayName] = useState(false);
   const [boardTheme, setBoardTheme] = useState(DEFAULT_THEME);
+  const [rewardSounds, setRewardSounds] = useState(readRewardSoundEnabled);
   const [pieceTheme, setPieceTheme] = useState("default");
   const [coachTheme, setCoachTheme] = useState("default");
   const [secretUnlocked, setSecretUnlocked] = useState(false);
@@ -1046,6 +1049,7 @@ async function syncPublicProfile(patch) {
             </div>
           </div>
 
+          <ProfileProgression uid={user?.uid} />
           <ul className="profile-identity-strip" aria-label="Training totals">
             <li>Current streak <strong>{trainingSnapshot.streakCurrent || 0}</strong></li>
             <li>Lines learned <strong>{trainingSnapshot.linesLearned || 0}</strong></li>
@@ -1133,6 +1137,11 @@ async function syncPublicProfile(patch) {
               ) : null}
             </div>
           )}
+
+          <label className="profile-reward-sounds">
+            <input type="checkbox" checked={rewardSounds} onChange={e => { setRewardSoundEnabled(e.target.checked); setRewardSounds(e.target.checked); }} />
+            Reward sounds <small>(this device)</small>
+          </label>
 
           </details>
 

@@ -1,0 +1,27 @@
+/* A single pointer-transparent notification. Confetti stays inside its bounds. */
+.progression-feedback {
+  position: fixed; z-index: 90; top: 12px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; box-sizing: border-box;
+  max-width: calc(100vw - 28px); width: max-content; min-height: 48px; padding: 8px 14px;
+  background: #19231f; border: 1px solid #385546; border-radius: 8px; color: #e8f1eb;
+  box-shadow: 0 7px 24px #0005; pointer-events: none; overflow: hidden;
+}
+.progression-feedback.is-daily { background: #24231a; border-color: #65552f; }
+.progression-feedback.is-level { background: #232134; border-color: #584c79; }
+.progression-feedback-mark { position: relative; display: grid; place-items: center; flex: 0 0 28px; height: 28px; border-radius: 6px; background: #293f34; color: #9ad6ad; line-height: 1; font-size: 18px; font-weight: 700; z-index: 1; }
+.progression-feedback.is-daily .progression-feedback-mark { background: #463b21; color: #f3d478; }
+.progression-feedback.is-level .progression-feedback-mark { background: #40345d; color: #d7c3fb; }
+.progression-feedback-copy { position: relative; z-index: 1; min-width: 0; display: grid; gap: 3px; line-height: 1.2; }
+.progression-feedback-copy strong { font-size: 13px; font-weight: 650; }
+.progression-feedback-xp { position: relative; z-index: 1; margin-left: 4px; padding-left: 10px; border-left: 1px solid #ffffff20; white-space: nowrap; color: #ead18a; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.progression-feedback-copy small { font-size: 11px; color: #b8c6be; }
+.progression-feedback.has-motion { animation: progression-notice-in .19s ease-out both; }
+.progression-feedback-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.progression-feedback-confetti i { position: absolute; left: 20px; bottom: 3px; width: 4px; height: 6px; border-radius: 1px; opacity: 0; animation: progression-spark .8s var(--delay) ease-out both; }
+@keyframes progression-notice-in { from { opacity: 0; transform: translate(-50%, -5px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes progression-spark { 0% { opacity: 0; transform: translate(0, 0); } 20% { opacity: .85; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--spin)); } }
+@media (max-width: 600px) { .progression-feedback { top: 8px; padding: 7px 10px; min-height: 42px; } .progression-feedback-copy strong { font-size: 12px; } }
+@media (prefers-reduced-motion: reduce) {
+  .progression-feedback.has-motion { animation: none; }
+  .progression-feedback-confetti { display: none; }
+}

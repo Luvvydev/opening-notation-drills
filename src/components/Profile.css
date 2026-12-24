@@ -593,3 +593,7 @@
 .profile-card .profile-avatar-upload-label { padding: 0; border: 0; background: transparent; color: #91b9df; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .profile-card .profile-avatar-upload-label:hover { text-decoration: underline; }
 @media (hover: none) { .profile-avatar-trigger.has-custom-avatar .profile-avatar-camera { opacity: 1; } }
+
+.profile-reward-sounds { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 14px; font-size: 13px; color: #dce1e7; cursor: pointer; }
+.profile-reward-sounds input { accent-color: #e8c55d; width: 15px; height: 15px; margin: 0; }
+.profile-reward-sounds small { color: #a9adb5; font-size: 11px; }
