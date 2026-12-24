@@ -246,6 +246,22 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // One-time discovery preferences only, never reward evidence.
+      match /recommendationHistory/{historyId} {
+        function validDiscovery() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(["avatar", "accounts", "public_profile"])
+            && (!("avatar" in d) || d.avatar == true)
+            && (!("accounts" in d) || d.accounts == true)
+            && (!("public_profile" in d) || d.public_profile == true);
+        }
+        allow get: if isOwner(userId) && historyId == "discovery";
+        allow create: if isOwner(userId) && historyId == "discovery" && validDiscovery();
+        allow update: if isOwner(userId) && historyId == "discovery" && validDiscovery()
+          && request.resource.data.keys().hasAll(resource.data.keys());
+        allow list, delete: if false;
+      }
+
       // Progression is separate from client-writable account fields.
       match /progression/{stateId} {
         allow get: if isOwner(userId) && stateId == "state";

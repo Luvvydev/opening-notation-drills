@@ -1,5 +1,5 @@
 import { readRecommendations, recommendationChoices, markRecommendationImpression,
-  selectRecommendation, dismissRecommendations, recordRecommendationActivity } from "./recommendations";
+  selectRecommendation, dismissRecommendations, recordRecommendationActivity, mergeRecommendationDiscoveries } from "./recommendations";
 const date = "2026-12-23";
 const tomorrow = "2026-12-24";
 const options = { uid: "player", date, userDoc: {}, membershipActive: false };
@@ -70,4 +70,15 @@ test("a new date does not credit a previously selected activity", () => {
   selectRecommendation("player", "rush", date);
   expect(recordRecommendationActivity("player", "rush", { date: tomorrow })).toBe(false);
   expect(readRecommendations("player", tomorrow).status).toBe("");
+});
+
+test("cloud discovery stays complete across days and does not complete daily practice", () => {
+  selectRecommendation("player", "rush", date);
+  mergeRecommendationDiscoveries("player", { public_profile: true, avatar: true, accounts: false, rush: true }, date);
+  expect(readRecommendations("player", date).status).toBe("selected");
+  expect(readRecommendations("player", tomorrow).done).toEqual({ avatar: date, public_profile: date });
+  expect(ids({ date: tomorrow, userDoc: { username: "player" } })).not.toContain("public_profile");
+  expect(readRecommendations("other", tomorrow).done).toEqual({});
+  mergeRecommendationDiscoveries("player", { avatar: false }, tomorrow);
+  expect(readRecommendations("player", tomorrow).done.avatar).toBe(date);
 });

@@ -1,4 +1,5 @@
 import { reportTrainingActivity } from "../utils/trainingActivity";
+import { submitVisionProgression } from "../training/progressionClient";
 import { recordRecommendationActivity } from "../training/recommendations";
 import { readDailyVision, recordDailyVisionPosition, VISION_DAILY_TARGET } from "../training/dailyObjectives";
 import { ymdLocal } from "../utils/streak";
@@ -225,6 +226,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     if (complete) {
       current.locked = true;
       creditPosition(current);
+      void submitVisionProgression(uid, current.queue[current.index].id, current.mode, current.correct);
       advanceTimer.current = window.setTimeout(advance, 220);
     }
   }

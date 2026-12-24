@@ -85,3 +85,38 @@ test("real Firestore transactions deduplicate concurrent reward grants", async (
     await app.delete();
   }
 });
+
+test("discovery history is private, monotonic, restricted and does not grant XP", async () => {
+  const a = await account("discovery_a");
+  const b = await account("discovery_b");
+  const path = "users/" + a.localId + "/recommendationHistory/discovery";
+  const avatar = { booleanValue: true };
+  assert.equal((await request(path, b.idToken, "PATCH", { avatar })).status, 403);
+  assert.equal((await request(path, a.idToken, "PATCH", { avatar })).status, 200);
+  assert.equal((await request(path, a.idToken)).status, 200);
+  assert.equal((await request(path, b.idToken)).status, 403);
+  assert.equal((await request(path, null)).status, 403);
+  assert.equal((await request(path, a.idToken, "PATCH", { avatar, xp: number(50) })).status, 403);
+  assert.equal((await request(path, a.idToken, "PATCH", { avatar: { booleanValue: false } })).status, 403);
+  assert.equal((await request(path, a.idToken, "PATCH", { accounts: avatar })).status, 403);
+  assert.equal((await request(path, a.idToken, "PATCH", { avatar, public_profile: avatar })).status, 200);
+  assert.equal((await request(path, a.idToken, "DELETE")).status, 403);
+});
+
+test("vision callable rejects injected rewards and stays disabled for real accounts", async () => {
+  const accountData = await account("vision");
+  const evidence = require("../functions/visionEvidence.json");
+  const [id, position] = Object.entries(evidence)[0];
+  const [mode, squares] = Object.entries(position.targets)[0];
+  const payload = { id, mode, squares };
+  const call = (data, token) => fetch(callBase + "progressionVision", {
+    method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: JSON.stringify({ data })
+  });
+  assert.equal((await call(payload, null)).status, 401);
+  assert.equal((await call({ ...payload, xp: 500 }, accountData.idToken)).status, 400);
+  const result = await call(payload, accountData.idToken);
+  assert.equal(result.status, 200);
+  assert.deepEqual((await result.json()).result, { enabled: false, awarded: false });
+  assert.equal((await request("users/" + accountData.localId + "/progression/state", accountData.idToken)).status, 404);
+});

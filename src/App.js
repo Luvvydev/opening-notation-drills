@@ -12,6 +12,7 @@ import WorkspaceShell from './components/WorkspaceShell';
 
 import { schedulePagePreloads } from './utils/preloadPages';
 import { publicProfileUrl } from './utils/publicProfileUrl';
+import { installRecommendationDiscoverySync } from './training/recommendationSync';
 import { installWeaknessCloudSync } from './review/weaknessCloudSync';
 import { installCloudSync } from './utils/cloudSync';
 import { trackDay2Return, trackDiscoveryEntry, trackFirstVisit, trackMembershipMilestones, trackEvent } from './utils/trackEvent';
@@ -60,6 +61,7 @@ function CloudSyncInstaller() {
 
   const userId = user?.uid;
   useEffect(() => installWeaknessCloudSync(userId), [userId]);
+  useEffect(() => installRecommendationDiscoverySync(userId), [userId]);
 
   return null;
 }

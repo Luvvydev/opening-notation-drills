@@ -6,6 +6,9 @@ import { readDailyVision, recordDailyVisionPosition, readDailyObjectives } from 
 import { selectRecommendation, readRecommendations } from "../training/recommendations";
 import { visionTargets } from "../training/boardVision";
 
+import { submitVisionProgression } from "../training/progressionClient";
+jest.mock("../training/progressionClient", () => ({ submitVisionProgression: jest.fn() }));
+
 let mockBoard;
 jest.mock("chessboardjsx", () => props => { mockBoard = props; return <div>Chess board</div>; });
 jest.mock("../data/patternPuzzles", () => ({
@@ -17,6 +20,7 @@ jest.mock("../data/patternPuzzles", () => ({
 
 beforeEach(() => {
   window.localStorage.clear();
+  submitVisionProgression.mockClear();
   jest.useFakeTimers();
   jest.spyOn(Math, "random").mockReturnValue(.999);
 });
@@ -191,4 +195,15 @@ test("Rush recommendation preselects one minute and credits an actual completed 
   now += 60000;
   act(() => { jest.advanceTimersByTime(100); });
   expect(readRecommendations("member").status).toBe("complete");
+});
+
+test("only solved positions submit progression evidence, never a skip", async () => {
+  const view = render(<BoardVision uid="member" />);
+  await start(view);
+  fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
+  fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
+  expect(submitVisionProgression).toHaveBeenCalledWith("member", "first", "hanging", ["d5", "f5"]);
+  act(() => { jest.advanceTimersByTime(220); });
+  fireEvent.click(view.getByRole("button", { name: "Show targets" }));
+  expect(submitVisionProgression).toHaveBeenCalledTimes(1);
 });

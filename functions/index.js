@@ -603,11 +603,17 @@ exports.weaknessHistory = functions.region(REGION).https.onCall(require('./weakn
 
 const { createProgressionService, createProgressionStatusHandler } = require("./progression");
 
-// Only read-only status is callable. Awarding XP is reserved for trusted
-// server activity adapters, and progression remains disabled in Phase 03B.
+// Progression remains disabled until the final earning policy is approved.
+// Only verified server adapters may call the internal award API.
 const progression = createProgressionService({
   db, timestamp: () => FieldValue.serverTimestamp()
 });
 exports.progressionStatus = functions.region(REGION).https.onCall(createProgressionStatusHandler({
+  service: progression, HttpsError: functions.https.HttpsError
+}));
+
+const { createProgressionVisionHandler } = require("./progressionVision");
+// Server-checked solution pilot; progression remains disabled.
+exports.progressionVision = functions.region(REGION).https.onCall(createProgressionVisionHandler({
   service: progression, HttpsError: functions.https.HttpsError
 }));

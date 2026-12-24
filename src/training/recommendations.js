@@ -46,6 +46,22 @@ function save(uid, state, event, id, storage) {
   try { window.dispatchEvent(new CustomEvent(RECOMMENDATIONS_UPDATED, { detail: { uid, event, id } })); } catch (_) {}
 }
 
+// Account-wide discovery is separate from daily completion and XP.
+export const DISCOVERY_IDS = Object.freeze(["avatar", "accounts", "public_profile"]);
+
+export function mergeRecommendationDiscoveries(uid, discoveries, date = ymdLocal(), storage = window.localStorage) {
+  if (!uid || !discoveries) return;
+  const state = readRecommendations(uid, date, storage);
+  let changed = false;
+  for (const id of DISCOVERY_IDS) {
+    if (discoveries[id] === true && !state.done[id]) {
+      state.done[id] = date;
+      changed = true;
+    }
+  }
+  if (changed) save(uid, state, "sync", null, storage);
+}
+
 export function recommendationChoices({ uid, date = ymdLocal(), membershipActive, userDoc, weakness, due, patternUsed, state = readRecommendations(uid, date) }) {
   if (["complete", "dismissed"].includes(state.status)) return [];
   const avatar = Boolean(userDoc?.avatar?.dataUrl || userDoc?.avatarUrl);
@@ -120,7 +136,8 @@ export function recordRecommendationActivity(uid, id, { qualified = true, count 
   const state = readRecommendations(uid, date, storage);
   const previouslyUsed = state.used[id] === date;
   state.used[id] = date;
-  if (ACTIVITIES[id].once && qualified) state.done[id] = date;
+  const newDiscovery = ACTIVITIES[id].once && qualified && !state.done[id];
+  if (newDiscovery) state.done[id] = date;
   const selected = state.selected === id && state.status === "selected";
   if (selected && qualified) {
     const target = ["notation", "visualization"].includes(id) ? 3 : 1;
@@ -131,6 +148,6 @@ export function recordRecommendationActivity(uid, id, { qualified = true, count 
       return true;
     }
   }
-  if (!previouslyUsed || selected) save(uid, state, "activity", id, storage);
+  if (!previouslyUsed || selected || newDiscovery) save(uid, state, "activity", id, storage);
   return false;
 }

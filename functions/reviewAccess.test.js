@@ -15,6 +15,7 @@ function fixture(user, training = false) {
     if (name === "./trainingWorkspace") return { hasTrainingAccess, createTrainingHandler: ({ timestamp }) => () => timestamp() };
     if (name === "./weaknessHistory") return require("./weaknessHistory");
     if (name === "./progression") return require("./progression");
+    if (name === "./progressionVision") return require("./progressionVision");
     if (name === "firebase-admin/firestore") return { FieldValue };
     if (name === "firebase-admin") return { initializeApp() {}, firestore };
     if (name === "firebase-functions") return { https: { HttpsError },
