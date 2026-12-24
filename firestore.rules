@@ -246,6 +246,16 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Progression is separate from client-writable account fields.
+      match /progression/{stateId} {
+        allow get: if isOwner(userId) && stateId == "state";
+        allow list, write: if false;
+      }
+      // Reward receipts are internal idempotency records.
+      match /progressionReceipts/{receiptId} {
+        allow read, write: if false;
+      }
+
       // Member-readable stats for public profile highlights
       match /memberStats/{docId} {
         allow read: if isMember(request.auth.uid);
@@ -285,6 +295,12 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if usernameOwner(username) && isValidPublicProfileWrite(username);
       allow delete: if false;
+    }
+
+    // Minimal server-maintained summary, fetched by known profile UID.
+    match /publicProgression/{uid} {
+      allow get: if true;
+      allow list, write: if false;
     }
 
     // username -> uid mapping (public readable so /u lookup works)

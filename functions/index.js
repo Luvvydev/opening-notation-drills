@@ -599,3 +599,15 @@ exports.trainingWorkspace = functions.region(REGION).https.onCall(createTraining
 exports.weaknessHistory = functions.region(REGION).https.onCall(require('./weaknessHistory').createWeaknessHandler({
   db, HttpsError: functions.https.HttpsError
 }));
+
+
+const { createProgressionService, createProgressionStatusHandler } = require("./progression");
+
+// Only read-only status is callable. Awarding XP is reserved for trusted
+// server activity adapters, and progression remains disabled in Phase 03B.
+const progression = createProgressionService({
+  db, timestamp: () => FieldValue.serverTimestamp()
+});
+exports.progressionStatus = functions.region(REGION).https.onCall(createProgressionStatusHandler({
+  service: progression, HttpsError: functions.https.HttpsError
+}));

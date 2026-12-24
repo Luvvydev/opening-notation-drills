@@ -14,6 +14,7 @@ function fixture(user, training = false) {
     if (name === "crypto") return require("node:crypto");
     if (name === "./trainingWorkspace") return { hasTrainingAccess, createTrainingHandler: ({ timestamp }) => () => timestamp() };
     if (name === "./weaknessHistory") return require("./weaknessHistory");
+    if (name === "./progression") return require("./progression");
     if (name === "firebase-admin/firestore") return { FieldValue };
     if (name === "firebase-admin") return { initializeApp() {}, firestore };
     if (name === "firebase-functions") return { https: { HttpsError },
@@ -21,6 +22,7 @@ function fixture(user, training = false) {
     throw new Error(name);
   } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "index.js"), "utf8"), sandbox);
+  if (training === "progression") return sandbox.exports.progressionStatus;
   return training ? sandbox.exports.trainingWorkspace : sandbox.exports.authorizeGameReview;
 }
 const review = { action: "review", gameKey: "e2e4 e7e5" };
@@ -50,4 +52,15 @@ test("pack requires an account and Premium or an active trial", async () => {
 
 test("training timestamps work without the legacy namespace FieldValue property", () => {
   assert.equal(fixture(undefined, true)(), "time");
+});
+
+
+test("progression callable is authenticated, read only and disabled by default", async () => {
+  const call = fixture(undefined, "progression");
+  await assert.rejects(call({}, {}), { code: "unauthenticated" });
+  await assert.rejects(call({ xp: 1000 }, context), { code: "invalid-argument" });
+  const status = await call({}, context);
+  assert.equal(status.enabled, false);
+  assert.equal(status.xp, 0);
+  assert.equal(status.level, 1);
 });
