@@ -7,7 +7,7 @@ import { selectRecommendation, readRecommendations } from "../training/recommend
 import { visionTargets } from "../training/boardVision";
 
 import { submitVisionProgression } from "../training/progressionClient";
-jest.mock("../training/progressionClient", () => ({ submitVisionProgression: jest.fn() }));
+jest.mock("../training/progressionClient", () => ({ submitVisionProgression: jest.fn(), startRushProgression: jest.fn().mockResolvedValue(null), finishRushProgression: jest.fn() }));
 
 let mockBoard;
 jest.mock("chessboardjsx", () => props => { mockBoard = props; return <div>Chess board</div>; });

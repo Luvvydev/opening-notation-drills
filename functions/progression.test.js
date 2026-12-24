@@ -226,3 +226,62 @@ test("same board across Vision and Patterns counts both daily categories but nev
   assert.equal(day.vision, 1);
   assert.equal(day.patternCount, 1);
 });
+
+test("account clock is pinned once, private, and resets at local midnight", async () => {
+  const f = fixture();
+  const first = await f.service.initializeClock("alice", "America/New_York");
+  assert.equal(first.timeZone, "America/New_York");
+  assert.equal((await f.service.initializeClock("alice", "Asia/Tokyo")).timeZone, first.timeZone);
+  const before = launch + 5 * 3600000 - 1;
+  f.setTime(before);
+  await f.service.awardVerifiedActivity("alice", activity("position", "local", before));
+  f.setTime(before + 1);
+  assert.equal((await f.service.awardVerifiedActivity("alice", activity("position", "local", before + 1))).awarded, true);
+  assert.equal((await f.service.status("alice")).timeZone, first.timeZone);
+  assert.equal(f.docs.get("publicProgression/alice").timeZone, undefined);
+  const { trainingDay } = require("./progressionClock");
+  assert.equal(trainingDay(Date.UTC(2026, 2, 9, 3, 59), first.timeZone), "2026-03-08");
+  assert.equal(trainingDay(Date.UTC(2026, 2, 9, 4), first.timeZone), "2026-03-09");
+});
+
+test("clock and rush make no reads or writes when disabled; callable inputs are strict", async () => {
+  const f = fixture({ enabled: false });
+  const { createProgressionClockHandler, createProgressionRushHandler } = require("./progressionClock");
+  const clock = createProgressionClockHandler({ service: f.service, HttpsError });
+  const rush = createProgressionRushHandler({ service: f.service, HttpsError });
+  for (const handler of [clock, rush]) await assert.rejects(handler({}, {}), { code: "unauthenticated" });
+  await assert.rejects(clock({ timeZone: "invalid" }, context), { code: "invalid-argument" });
+  await assert.rejects(clock({ timeZone: "UTC", uid: "bob" }, context), { code: "invalid-argument" });
+  await assert.rejects(rush({ action: "start", xp: 500 }, context), { code: "invalid-argument" });
+  assert.deepEqual(await clock({ timeZone: "UTC" }, context), { enabled: false });
+  assert.deepEqual(await rush({ action: "start" }, context), { enabled: false });
+  assert.deepEqual(await rush({ action: "finish", sessionId: "a".repeat(32) }, context), { enabled: false, awarded: false });
+  assert.equal(f.reads(), 0);
+});
+
+test("rush requires today's verified daily, one fresh solved board and 60 server seconds", async () => {
+  const f = fixture();
+  assert.equal((await f.service.startRush("alice")).ready, false);
+  let at = launch;
+  const solve = async (category, id, details) => {
+    at += 1500; f.setTime(at);
+    return f.service.awardVerifiedActivity("alice", verified(category, id, at, details));
+  };
+  for (let i = 0; i < 5; i++) await solve("vision", "v" + i);
+  await solve("opening", "line");
+  const { sessionId } = await f.service.startRush("alice");
+  assert.match(sessionId, /^[a-f0-9]{32}$/);
+  assert.equal((await f.service.startRush("alice")).ready, false);
+  assert.equal((await f.service.finishRush("bob", sessionId)).ineligible, true);
+  assert.equal((await f.service.finishRush("alice", sessionId)).ineligible, true);
+  const started = at;
+  await solve("vision", "v0", { rushId: sessionId });
+  assert.equal((await f.service.finishRush("alice", sessionId)).ineligible, true);
+  await solve("vision", "new", { rushId: sessionId });
+  assert.equal((await f.service.finishRush("alice", sessionId)).retryAfterMs, 57000);
+  f.setTime(started + 60000);
+  const results = await Promise.all([f.service.finishRush("alice", sessionId), f.service.finishRush("alice", sessionId)]);
+  assert.equal(results.filter(r => r.awardedXp === 25).length, 1);
+  assert.equal((await f.service.status("alice")).xp, 110);
+  assert.equal((await f.service.startRush("alice")).ready, false);
+});

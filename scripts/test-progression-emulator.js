@@ -180,3 +180,19 @@ test("verified training bonuses are atomic, once per day, and ignore client dail
     assert.deepEqual((await db.collection("publicProgression").doc(uid).get()).data(), { schemaVersion: 1, xp: 130, level: 2 });
   } finally { await app.delete(); }
 });
+
+test("clock and rush callable authentication, strict arguments and disabled production", async () => {
+  const a = await account("clock_rush");
+  const call = (name, data, token) => fetch(callBase + name, {
+    method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: JSON.stringify({ data })
+  });
+  for (const [name, data] of [["progressionClock", { timeZone: "America/New_York" }], ["progressionRush", { action: "start" }]]) {
+    assert.equal((await call(name, data, null)).status, 401);
+    assert.equal((await call(name, { ...data, xp: 500 }, a.idToken)).status, 400);
+    const response = await call(name, data, a.idToken);
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).result, { enabled: false });
+  }
+  assert.equal((await request("users/" + a.localId + "/progression/state", a.idToken)).status, 404);
+});

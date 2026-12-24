@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { nextBudget, advanceTrainingDay } = require("./progressionTraining");
+const { normalizeTimeZone, trainingDay: dayFor } = require("./progressionClock");
 
 const SCHEMA_VERSION = 1;
 // A release must deliberately set a server-side launch time. Do not enable
@@ -54,15 +55,15 @@ function readXp(snap) {
 // Only called with evidence already verified by trusted server code. A server
 // timestamp and canonical identity must come from that adapter, NOT raw client
 // claims. No exported Firebase callable grants rewards in this phase.
-// UTC is provisional; align the final day policy with daily objectives before launch.
-function rewardIdentity(activity, nowMs, launchAtMs) {
+// The account clock is pinned before reward identity is derived.
+function rewardIdentity(activity, nowMs, launchAtMs, timeZone = "UTC") {
   if (!activity || !Object.prototype.hasOwnProperty.call(XP, activity.kind) ||
       !Number.isSafeInteger(activity.occurredAtMs) ||
       activity.occurredAtMs < launchAtMs || activity.occurredAtMs > nowMs) {
     throw new Error("invalid_verified_activity");
   }
   const { kind, occurredAtMs, canonicalId } = activity;
-  const day = new Date(occurredAtMs).toISOString().slice(0, 10);
+  const day = dayFor(occurredAtMs, timeZone);
   let identity;
   if (kind === "position" || kind === "review") {
     if (typeof canonicalId !== "string" || canonicalId.length < 1 || canonicalId.length > 256) {
@@ -84,7 +85,53 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
   async function status(uid) {
     if (!isValidUid(uid)) throw new Error("invalid_progression_uid");
     if (!isActive(launchAtMs, now())) return { enabled: false, ...levelProgress(0) };
-    return { enabled: true, ...levelProgress(readXp(await stateRef(uid).get())) };
+    const snap = await stateRef(uid).get();
+    const xp = readXp(snap);
+    const timeZone = snap.exists ? snap.data().timeZone : undefined;
+    return { enabled: true, ...levelProgress(xp),
+      ...(timeZone ? { timeZone: normalizeTimeZone(timeZone), serverNowMs: now() } : {}) };
+  }
+
+  async function initializeClock(uid, requestedZone) {
+    if (!isValidUid(uid)) throw new Error("invalid_progression_uid");
+    const nowMs = now();
+    if (!isActive(launchAtMs, nowMs)) return { enabled: false };
+    const requested = normalizeTimeZone(requestedZone);
+    const userRef = db.collection("users").doc(uid);
+    const ref = stateRef(uid);
+    return db.runTransaction(async tx => {
+      const [user, snap] = await Promise.all([tx.get(userRef), tx.get(ref)]);
+      if (!user.exists) throw new Error("progression_account_missing");
+      const xp = readXp(snap);
+      const pinned = snap.exists ? snap.data().timeZone : undefined;
+      const timeZone = pinned ? normalizeTimeZone(pinned) : xp > 0 ? "UTC" : requested;
+      if (!pinned) tx.set(ref, { schemaVersion: SCHEMA_VERSION, xp, timeZone }, { merge: true });
+      return { enabled: true, timeZone, serverNowMs: nowMs };
+    });
+  }
+
+  async function startRush(uid) {
+    if (!isValidUid(uid)) throw new Error("invalid_progression_uid");
+    const nowMs = now();
+    if (!isActive(launchAtMs, nowMs)) return { enabled: false };
+    const ref = stateRef(uid);
+    return db.runTransaction(async tx => {
+      const [user, snap] = await Promise.all([tx.get(db.collection("users").doc(uid)), tx.get(ref)]);
+      if (!user.exists) throw new Error("progression_account_missing");
+      readXp(snap);
+      const previous = snap.exists ? snap.data() : {};
+      const day = dayFor(nowMs, previous.timeZone || "UTC");
+      if (previous.trainingDay?.day !== day || !previous.trainingDay.dailyAwarded ||
+          previous.trainingDay.recommendationAwarded) return { enabled: true, ready: false };
+      if (previous.rush?.day === day && nowMs - previous.rush.startedAtMs <= 120000) return { enabled: true, ready: false };
+      const rush = { id: crypto.randomBytes(16).toString("hex"), day, startedAtMs: nowMs, solved: false };
+      tx.set(ref, { rush }, { merge: true });
+      return { enabled: true, sessionId: rush.id };
+    });
+  }
+
+  async function finishRush(uid, rushId) {
+    return awardVerifiedActivity(uid, { kind: "recommendation", occurredAtMs: now(), rushId });
   }
 
   // Internal API only. Future adapters must verify the activity, account and
@@ -93,17 +140,19 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
     if (!isValidUid(uid)) throw new Error("invalid_progression_uid");
     const nowMs = now();
     if (!isActive(launchAtMs, nowMs)) return { enabled: false, awarded: false };
-    const reward = rewardIdentity(activity, nowMs, launchAtMs);
+    rewardIdentity(activity, nowMs, launchAtMs); // validate before touching Firestore
     const userRef = db.collection("users").doc(uid);
     const state = stateRef(uid);
-    const receipt = userRef.collection("progressionReceipts").doc(reward.id);
     const publicRef = db.collection("publicProgression").doc(uid);
     return db.runTransaction(async tx => {
-      const [user, current, existing] = await Promise.all([
-        tx.get(userRef), tx.get(state), tx.get(receipt)
-      ]);
+      const [user, current] = await Promise.all([tx.get(userRef), tx.get(state)]);
       if (!user.exists) throw new Error("progression_account_missing");
       const previousXp = readXp(current);
+      const previous = current.exists ? current.data() : {};
+      const timeZone = previous.timeZone === undefined ? "UTC" : normalizeTimeZone(previous.timeZone);
+      const reward = rewardIdentity(activity, nowMs, launchAtMs, timeZone);
+      const receipt = userRef.collection("progressionReceipts").doc(reward.id);
+      const existing = await tx.get(receipt);
       // A board shared by Vision and Pattern Recognition earns base XP once,
       // but may still count toward each distinct daily category once.
       let extraCategoryRef = null;
@@ -116,20 +165,35 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
         extraCategoryRef = userRef.collection("progressionReceipts").doc(id);
         if ((await tx.get(extraCategoryRef)).exists) return { enabled: true, awarded: false, duplicate: true, ...levelProgress(previousXp) };
       }
-      let trainingDay, trainingBudget;
+      let trainingDay, trainingBudget, rush;
+      if (activity.rushId) {
+        const session = previous.rush;
+        const elapsed = nowMs - session?.startedAtMs;
+        if (reward.kind !== "recommendation" || session?.id !== activity.rushId || session.day !== reward.day ||
+            previous.trainingDay?.day !== reward.day || !previous.trainingDay.dailyAwarded ||
+            previous.trainingDay.recommendationAwarded || !session.solved || elapsed > 120000 || elapsed < 0) {
+          return { enabled: true, awarded: false, ineligible: true };
+        }
+        if (elapsed < 60000) return { enabled: true, awarded: false, retryAfterMs: 60000 - elapsed };
+        trainingDay = { ...previous.trainingDay, recommendationAwarded: true };
+      }
       const bonuses = [];
       if (activity.training) {
-        if (reward.kind !== "position" || reward.day !== new Date(nowMs).toISOString().slice(0, 10)) throw new Error("invalid_training_reward");
-        const previous = current.exists ? current.data() : {};
+        if (reward.kind !== "position" || reward.day !== dayFor(nowMs, timeZone)) throw new Error("invalid_training_reward");
         const training = extraCategoryRef ? { ...activity.training, recommendation: null } : activity.training;
         const result = advanceTrainingDay(previous.trainingDay, reward.day, training, user.data(), nowMs);
         if (!result) return { enabled: true, awarded: false, ineligible: true, ...levelProgress(previousXp) };
         trainingBudget = nextBudget(previous.trainingBudget, nowMs);
         if (!trainingBudget) return { enabled: true, awarded: false, rateLimited: true, ...levelProgress(previousXp) };
         trainingDay = result.state;
+        if (!extraCategoryRef && training.category === "vision" && training.rushId &&
+            previous.rush?.id === training.rushId && previous.rush.day === reward.day &&
+            nowMs >= previous.rush.startedAtMs && nowMs - previous.rush.startedAtMs <= 60000) {
+          rush = { ...previous.rush, solved: true };
+        }
         for (const kind of ["daily", "recommendation"]) {
           if (!result[kind]) continue;
-          const bonus = rewardIdentity({ kind, occurredAtMs: activity.occurredAtMs }, nowMs, launchAtMs);
+          const bonus = rewardIdentity({ kind, occurredAtMs: activity.occurredAtMs }, nowMs, launchAtMs, timeZone);
           const ref = userRef.collection("progressionReceipts").doc(bonus.id);
           if (!(await tx.get(ref)).exists) bonuses.push({ ...bonus, ref });
         }
@@ -143,18 +207,18 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
         ...(activity.training ? { trainingCategory: activity.training.category } : {}) });
       for (const bonus of bonuses) tx.create(bonus.ref, { schemaVersion: SCHEMA_VERSION, kind: bonus.kind,
         day: bonus.day, xp: bonus.xp, createdAt: timestamp() });
-      tx.set(state, { schemaVersion: SCHEMA_VERSION, xp: next.xp, updatedAt: timestamp(),
-        ...(trainingDay ? { trainingDay, trainingBudget } : {}) }, { merge: true });
+      tx.set(state, { schemaVersion: SCHEMA_VERSION, xp: next.xp, timeZone, updatedAt: timestamp(),
+        ...(trainingDay ? { trainingDay } : {}), ...(trainingBudget ? { trainingBudget } : {}), ...(rush ? { rush } : {}) }, { merge: true });
       // No private activities, timestamps, streak protection or weaknesses.
       tx.set(publicRef, { schemaVersion: SCHEMA_VERSION, xp: next.xp, level: next.level });
       return { enabled: true, awarded: awardedXp > 0, awardedXp, ...next,
         ...(extraCategoryRef ? { duplicate: true, counted: true } : {}),
         ...(trainingDay ? { dailyAwarded: bonuses.some(b => b.kind === "daily"),
-          recommendationAwarded: bonuses.some(b => b.kind === "recommendation") } : {}) };
+          recommendationAwarded: Boolean(activity.rushId) || bonuses.some(b => b.kind === "recommendation") } : {}) };
     });
   }
 
-  return { status, awardVerifiedActivity };
+  return { status, initializeClock, startRush, finishRush, awardVerifiedActivity };
 }
 
 function createProgressionStatusHandler({ service, HttpsError }) {

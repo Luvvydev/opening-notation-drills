@@ -17,6 +17,7 @@ function fixture(user, training = false) {
     if (name === "./progression") return require("./progression");
     if (name === "./progressionVision") return require("./progressionVision");
     if (name === "./progressionPractice") return require("./progressionPractice");
+    if (name === "./progressionClock") return require("./progressionClock");
     if (name === "firebase-admin/firestore") return { FieldValue };
     if (name === "firebase-admin") return { initializeApp() {}, firestore };
     if (name === "firebase-functions") return { https: { HttpsError },

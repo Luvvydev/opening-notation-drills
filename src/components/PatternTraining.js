@@ -1,3 +1,4 @@
+import { trainingDate } from "../training/trainingClock";
 import { reportTrainingActivity } from "../utils/trainingActivity";
 import { submitPracticeProgression } from "../training/progressionClient";
 import { recordRecommendationActivity, readRecommendations } from "../training/recommendations";
@@ -9,7 +10,7 @@ import { Link } from "react-router-dom";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
 import { preparePuzzle, moveMatchesUci, uciToMove } from "./openingTrainer/puzzleUtils";
-import { createPatternQueue, localTrainingDate, PATTERN_THEMES, patternProgress, savePatternProgress, updatePatternProgress } from "../training/patternProgress";
+import { createPatternQueue, PATTERN_THEMES, patternProgress, savePatternProgress, updatePatternProgress } from "../training/patternProgress";
 import { PATTERN_LEVEL_THEMES } from "../data/patternPuzzleIndex";
 import { LiveEvaluationBar } from "./EvaluationBar";
 import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
@@ -353,7 +354,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     ending.current = true;
     const last = patternProgress(uid, LEVELS[0]);
     const results = Object.values(actions.current);
-    const date = localTrainingDate();
+    const date = trainingDate(uid);
     const nextProgress = updatePatternProgress(last, { level: session.level, levels: LEVELS, results: actions.current, date });
     const saved = !results.length || savePatternProgress(uid, nextProgress);
     setProgress(nextProgress);

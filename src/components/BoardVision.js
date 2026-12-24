@@ -1,8 +1,8 @@
 import { reportTrainingActivity } from "../utils/trainingActivity";
-import { submitVisionProgression } from "../training/progressionClient";
+import { submitVisionProgression, startRushProgression, finishRushProgression } from "../training/progressionClient";
 import { recordRecommendationActivity, readRecommendations } from "../training/recommendations";
 import { readDailyVision, recordDailyVisionPosition, VISION_DAILY_TARGET } from "../training/dailyObjectives";
-import { ymdLocal } from "../utils/streak";
+import { trainingDate } from "../training/trainingClock";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Chessboard from "chessboardjsx";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
@@ -99,7 +99,7 @@ function VisionBoard({ entry, correct, wrong, revealed, onSelect, locked, settin
 export default function BoardVision({ uid, recommendedMode, daily = false, dailyTraining, recommendation }) {
   const [mode, setMode] = useState(recommendation === "threats" ? "threats" : recommendedMode || "hanging");
   const [timed, setTimed] = useState(recommendation === "rush");
-  const [shortPractice, setShortPractice] = useState(() => recommendation === "threats" || Boolean(uid && readDailyVision(uid, ymdLocal(), dailyTraining?.[ymdLocal()]).count < VISION_DAILY_TARGET));
+  const [shortPractice, setShortPractice] = useState(() => recommendation === "threats" || Boolean(uid && readDailyVision(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]).count < VISION_DAILY_TARGET));
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
   const [progress, setProgress] = useState(() => readVisionProgress(uid));
   const [session, setSession] = useState(null);
@@ -120,7 +120,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
   const summaryHeading = useRef(null);
   const progressKey = mode + (timed ? ".rush" : ".practice");
   const previous = progress[progressKey] || {};
-  const dailyProgress = readDailyVision(uid, ymdLocal(), dailyTraining?.[ymdLocal()]);
+  const dailyProgress = readDailyVision(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]);
 
   useEffect(() => {
     mounted.current = true;
@@ -147,7 +147,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     try {
       const pack = (await import("../data/patternPuzzles")).default;
       if (!mounted.current) return;
-      const today = readDailyVision(uid, ymdLocal(), dailyTraining?.[ymdLocal()]);
+      const today = readDailyVision(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]);
       const length = daily ? VISION_DAILY_TARGET - today.count || VISION_DAILY_TARGET : timed ? RUSH_LENGTH : shortPractice ? VISION_DAILY_TARGET : PRACTICE_LENGTH;
       const recent = (daily || shortPractice) && today.count < VISION_DAILY_TARGET ? Object.keys(today.positions) : previous.recent;
       const queue = createVisionQueue(pack, mode, length, Math.random, recent);
@@ -155,6 +155,8 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
       const startedAt = Date.now();
       const next = { queue, mode, timed, startedAt, deadline: timed ? startedAt + RUSH_SECONDS * 1000 : 0 };
       active.current = { ...next, index: 0, correct: [], wrong: [], score: newVisionScore(), locked: false, recent: [queue[0].id] };
+      const choice = recommendation === "rush" && timed ? readRecommendations(uid) : null;
+      if (choice?.selected === "rush" && choice.status === "selected") active.current.rushProgression = startRushProgression(uid);
       setScore(active.current.score);
       setCorrect([]);
       setWrong([]);
@@ -176,6 +178,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     const expired = current.timed && now >= current.deadline;
     const elapsed = Math.max(0, Math.round((Math.min(now, current.deadline || now) - current.startedAt) / 1000));
     const result = saveVisionProgress(uid, current.mode, current.timed, current.score, current.recent.slice().reverse(), undefined, !current.timed || expired || reason !== "Session finished");
+    if (current.rushProgression && result.saved && expired && current.score.solved > 0) void finishRushProgression(uid, current.rushProgression);
     if (current.timed && current.score.correct + current.score.wrong + current.score.missed > 0) recordRecommendationActivity(uid, "rush", { qualified: result.saved && expired && current.score.solved > 0 });
     if (!current.timed && current.mode === "threats" && current.score.correct + current.score.wrong + current.score.missed > 0) recordRecommendationActivity(uid, "threats", { qualified: result.saved && current.score.solved >= 5 });
     const objectiveEarned = Boolean(current.objectiveEarned);
@@ -202,7 +205,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     setSession(value => ({ ...value, index: current.index }));
   }
   function creditPosition(current) {
-    const result = recordDailyVisionPosition(uid, current.queue[current.index].id, dailyTraining?.[ymdLocal()]);
+    const result = recordDailyVisionPosition(uid, current.queue[current.index].id, dailyTraining?.[trainingDate(uid)]);
     if (uid) reportTrainingActivity("board_vision", uid);
     current.objectiveEarned = current.objectiveEarned || result.earned;
   }
@@ -229,6 +232,8 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
       const choice = recommendation === "threats" && !current.timed ? readRecommendations(uid) : null;
       if (choice?.selected === "threats" && choice.status === "selected") {
         void submitVisionProgression(uid, current.queue[current.index].id, current.mode, current.correct, "threats");
+      } else if (current.rushProgression) {
+        void submitVisionProgression(uid, current.queue[current.index].id, current.mode, current.correct, undefined, current.rushProgression);
       } else {
         void submitVisionProgression(uid, current.queue[current.index].id, current.mode, current.correct);
       }

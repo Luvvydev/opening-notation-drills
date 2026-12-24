@@ -1,4 +1,5 @@
-import { markLineCompletedTodayDetailed, ymdLocal } from "../utils/streak";
+import { markLineCompletedTodayDetailed } from "../utils/streak";
+import { trainingDate } from "./trainingClock";
 
 export const DAILY_OBJECTIVES_UPDATED = "daily-training:updated";
 export const VISION_DAILY_TARGET = 5;
@@ -16,7 +17,7 @@ export function mergeDailyObjectives(...sources) {
   return result;
 }
 
-export function readDailyObjectives(uid, date = ymdLocal(), storage = window.localStorage) {
+export function readDailyObjectives(uid, date = trainingDate(uid), storage = window.localStorage) {
   if (!uid) return {};
   try {
     const saved = JSON.parse(storage.getItem(storageKey(uid)));
@@ -28,7 +29,7 @@ export function readDailyObjectives(uid, date = ymdLocal(), storage = window.loc
 
 export function recordDailyObjective(uid, key, storage = window.localStorage) {
   if (!uid || !keys.includes(key)) return false;
-  const date = ymdLocal();
+  const date = trainingDate(uid);
   const previous = readDailyObjectives(uid, date, storage);
   if (previous[key]) return false;
   const completed = { ...previous, [key]: true };
@@ -51,7 +52,7 @@ function mergePositionFlags(...sources) {
   return result;
 }
 
-export function readDailyVision(uid, date = ymdLocal(), remote = {}, storage = window.localStorage) {
+export function readDailyVision(uid, date = trainingDate(uid), remote = {}, storage = window.localStorage) {
   if (!uid) return { positions: {}, count: 0 };
   let local = {};
   try {
@@ -64,7 +65,7 @@ export function readDailyVision(uid, date = ymdLocal(), remote = {}, storage = w
 }
 
 export function recordDailyVisionPosition(uid, id, remote = {}, storage = window.localStorage) {
-  const date = ymdLocal();
+  const date = trainingDate(uid);
   const previous = readDailyVision(uid, date, remote, storage);
   if (!uid || !/^[a-zA-Z0-9_-]+$/.test(id || "") || previous.count >= VISION_DAILY_TARGET || Object.prototype.hasOwnProperty.call(previous.positions, id)) {
     return { ...previous, earned: false };
@@ -83,7 +84,7 @@ export function recordDailyVisionPosition(uid, id, remote = {}, storage = window
 // A separate daily practice counter: saved attempts count, regardless of accuracy.
 const mistakeStorageKey = uid => "chessdrills.dailyMistakes.v1." + uid;
 
-export function readDailyMistakes(uid, date = ymdLocal(), remote = {}, storage = window.localStorage) {
+export function readDailyMistakes(uid, date = trainingDate(uid), remote = {}, storage = window.localStorage) {
   if (!uid) return { positions: {}, count: 0 };
   let local = {};
   try {
@@ -95,7 +96,7 @@ export function readDailyMistakes(uid, date = ymdLocal(), remote = {}, storage =
 }
 
 export function recordDailyMistakePosition(uid, id, remote = {}, storage = window.localStorage) {
-  const date = ymdLocal();
+  const date = trainingDate(uid);
   const previous = readDailyMistakes(uid, date, remote, storage);
   if (!uid || !/^[a-zA-Z0-9_-]+$/.test(id || "") || previous.count >= MISTAKES_DAILY_TARGET || Object.prototype.hasOwnProperty.call(previous.positions, id)) return previous;
   const positions = { ...previous.positions, [id]: true };

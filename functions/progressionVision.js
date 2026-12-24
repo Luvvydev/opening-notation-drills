@@ -6,7 +6,8 @@ function createProgressionVisionHandler({ service, HttpsError, now = Date.now, p
     if (!uid) throw new HttpsError("unauthenticated", "sign_in_required");
     if (!data || typeof data !== "object" || Array.isArray(data) ||
         ![3, 4].includes(Object.keys(data).length) ||
-        (Object.keys(data).length === 4 && !Object.hasOwn(data, "recommendation")) ||
+        (Object.keys(data).length === 4 && !Object.hasOwn(data, "recommendation") && !Object.hasOwn(data, "rushId")) ||
+        (Object.hasOwn(data, "rushId") && (typeof data.rushId !== "string" || !/^[a-f0-9]{32}$/.test(data.rushId))) ||
         (Object.hasOwn(data, "recommendation") && ![null, "threats"].includes(data.recommendation)) ||
         !["id", "mode", "squares"].every(key => Object.hasOwn(data, key)) ||
         typeof data.id !== "string" || !/^[A-Za-z0-9]{1,32}$/.test(data.id) ||
@@ -25,7 +26,7 @@ function createProgressionVisionHandler({ service, HttpsError, now = Date.now, p
     }
     return service.awardVerifiedActivity(uid, {
       kind: "position", canonicalId: position.canonical, occurredAtMs: now(),
-      training: { category: "vision", mode: data.mode, recommendation: data.recommendation || null }
+      training: { category: "vision", mode: data.mode, recommendation: data.recommendation || null, ...(data.rushId ? { rushId: data.rushId } : {}) }
     });
   };
 }

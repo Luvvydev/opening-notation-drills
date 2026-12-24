@@ -13,7 +13,7 @@ import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMo
 import WorkspaceIcon from "./WorkspaceIcon";
 import DailyObjectives from "./DailyObjectives";
 import { recordDailyObjective, recordDailyMistakePosition } from "../training/dailyObjectives";
-import { ymdLocal } from "../utils/streak";
+import { trainingDate } from "../training/trainingClock";
 import { recommendedVisionMode } from "../training/boardVision";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
@@ -90,7 +90,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
     try {
       const result = await trainingRequest({ action: "attempt", itemId: item.id, ...nextAttempt });
       // Credit the saved review before checking the component is still mounted.
-      recordDailyMistakePosition(uid, item.id, dailyTraining?.[ymdLocal()]);
+      recordDailyMistakePosition(uid, item.id, dailyTraining?.[trainingDate(uid)]);
       reportTrainingActivity("saved_mistakes", uid);
       if (!mounted.current) return;
       setRecorded(result.duplicate ? "duplicate" : "saved");

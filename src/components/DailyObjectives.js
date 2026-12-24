@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { ymdLocal } from "../utils/streak";
+import { trainingDate, TRAINING_CLOCK_UPDATED } from "../training/trainingClock";
 import { DAILY_OBJECTIVES_UPDATED, dailyObjectives, mergeDailyObjectives, readDailyObjectives, readDailyVision, VISION_DAILY_TARGET } from "../training/dailyObjectives";
 import WorkspaceIcon from "./WorkspaceIcon";
 import { hasTrainingAccounts } from "../training/trainingAccounts";
@@ -11,28 +11,31 @@ import RecommendedActivities from "./RecommendedActivities";
 export default function DailyObjectives({ compact = false, weakness, checkDue }) {
   const { user, userDoc, membershipActive, authLoading, userDocLoading } = useAuth();
   const uid = user?.uid;
-  const [date, setDate] = useState(ymdLocal);
+  const [date, setDate] = useState(() => trainingDate(uid));
   const [, refresh] = useState(0);
   const [expandedObjectives, setExpandedObjectives] = useState(null);
 
   useEffect(() => {
     const update = () => {
-      setDate(ymdLocal());
+      setDate(trainingDate(uid));
       refresh(value => value + 1);
     };
+    update();
     const timer = window.setInterval(update, 60000);
+    window.addEventListener(TRAINING_CLOCK_UPDATED, update);
     window.addEventListener(DAILY_OBJECTIVES_UPDATED, update);
     window.addEventListener("storage", update);
     window.addEventListener("focus", update);
     window.addEventListener("account:synced", update);
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener(TRAINING_CLOCK_UPDATED, update);
       window.removeEventListener(DAILY_OBJECTIVES_UPDATED, update);
       window.removeEventListener("storage", update);
       window.removeEventListener("focus", update);
       window.removeEventListener("account:synced", update);
     };
-  }, []);
+  }, [uid]);
 
   if (!uid || authLoading || userDocLoading) return null;
   const completed = mergeDailyObjectives(readDailyObjectives(uid, date), userDoc?.dailyTraining?.[date]);

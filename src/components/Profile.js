@@ -19,7 +19,8 @@ import { getActivityDays } from "../utils/activityDays";
 import { publicProfileUrl } from "../utils/publicProfileUrl";
 import { OPENING_CATALOG } from "../openings/openingCatalog";
 import { loadProgress, loadLearnProgress, getOpeningCompletionSummary } from "./openingTrainer/otStorage";
-import { getStreakState, ymdLocal } from "../utils/streak";
+import { getStreakState } from "../utils/streak";
+import { trainingDate, TRAINING_CLOCK_UPDATED } from "../training/trainingClock";
 import { recordRecommendationActivity } from "../training/recommendations";
 import { DAILY_OBJECTIVES_UPDATED, mergeDailyObjectives, readDailyObjectives, readDailyMistakes, personalizedTrainingStatus } from "../training/dailyObjectives";
 import { readWeaknessAccounts, readWeaknessTrend } from "../review/weaknessInsights";
@@ -308,7 +309,8 @@ export default function Profile() {
   const [username, setUsername] = useState("");
   const [userData, setUserData] = useState(null);
   const [activityTick, setActivityTick] = useState(0);
-  const [dailyDate, setDailyDate] = useState(ymdLocal);
+  const trainingUid = user?.uid;
+  const [dailyDate, setDailyDate] = useState(() => trainingDate(trainingUid));
   const [weaknessAccount, setWeaknessAccount] = useState("auto");
   const [weaknessGroup, setWeaknessGroup] = useState("auto");
   const [showBoardPreview, setShowBoardPreview] = useState(true);
@@ -403,7 +405,9 @@ export default function Profile() {
 
   useEffect(() => {
     const refresh = () => setActivityTick((x) => x + 1);
-    const refreshDay = () => setDailyDate(ymdLocal());
+    const refreshDay = () => setDailyDate(trainingDate(trainingUid));
+    refreshDay();
+    window.addEventListener(TRAINING_CLOCK_UPDATED, refreshDay);
     const interval = window.setInterval(refreshDay, 60000);
     window.addEventListener("focus", refreshDay);
     window.addEventListener(DAILY_OBJECTIVES_UPDATED, refresh);
@@ -417,6 +421,7 @@ export default function Profile() {
     window.addEventListener("streak:updated", refresh);
     return () => {
       window.clearInterval(interval);
+      window.removeEventListener(TRAINING_CLOCK_UPDATED, refreshDay);
       window.removeEventListener("focus", refreshDay);
       window.removeEventListener(DAILY_OBJECTIVES_UPDATED, refresh);
       window.removeEventListener("weakness:updated", refresh);
@@ -428,7 +433,7 @@ export default function Profile() {
       window.removeEventListener("learnprogress:updated", refresh);
       window.removeEventListener("streak:updated", refresh);
     };
-  }, []);
+  }, [trainingUid]);
 
   useEffect(() => {
     // Load theme from localStorage on first mount

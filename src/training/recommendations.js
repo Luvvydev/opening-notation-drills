@@ -1,4 +1,4 @@
-import { ymdLocal } from "../utils/streak";
+import { trainingDate } from "./trainingClock";
 import { hasTrainingAccounts } from "./trainingAccounts";
 import { publicProfileUrl } from "../utils/publicProfileUrl";
 
@@ -19,7 +19,7 @@ const valid = id => Object.prototype.hasOwnProperty.call(ACTIVITIES, id);
 const memory = new Map();
 const empty = date => ({ date, selected: null, status: "", count: 0, shown: false, offered: {}, used: {}, done: {} });
 
-export function readRecommendations(uid, date = ymdLocal(), storage = window.localStorage) {
+export function readRecommendations(uid, date = trainingDate(uid), storage = window.localStorage) {
   if (!uid) return empty(date);
   let state;
   try { state = JSON.parse(storage.getItem(keyFor(uid)) || "null"); }
@@ -49,7 +49,7 @@ function save(uid, state, event, id, storage) {
 // Account-wide discovery is separate from daily completion and XP.
 export const DISCOVERY_IDS = Object.freeze(["avatar", "accounts", "public_profile"]);
 
-export function mergeRecommendationDiscoveries(uid, discoveries, date = ymdLocal(), storage = window.localStorage) {
+export function mergeRecommendationDiscoveries(uid, discoveries, date = trainingDate(uid), storage = window.localStorage) {
   if (!uid || !discoveries) return;
   const state = readRecommendations(uid, date, storage);
   let changed = false;
@@ -62,7 +62,7 @@ export function mergeRecommendationDiscoveries(uid, discoveries, date = ymdLocal
   if (changed) save(uid, state, "sync", null, storage);
 }
 
-export function recommendationChoices({ uid, date = ymdLocal(), membershipActive, userDoc, weakness, due, patternUsed, state = readRecommendations(uid, date) }) {
+export function recommendationChoices({ uid, date = trainingDate(uid), membershipActive, userDoc, weakness, due, patternUsed, state = readRecommendations(uid, date) }) {
   if (["complete", "dismissed"].includes(state.status)) return [];
   const avatar = Boolean(userDoc?.avatar?.dataUrl || userDoc?.avatarUrl);
   const accounts = hasTrainingAccounts(userDoc?.trainingAccounts);
@@ -101,7 +101,7 @@ export function recommendationChoices({ uid, date = ymdLocal(), membershipActive
   return chosen.slice(0, 3);
 }
 
-export function markRecommendationImpression(uid, ids, date = ymdLocal(), storage = window.localStorage) {
+export function markRecommendationImpression(uid, ids, date = trainingDate(uid), storage = window.localStorage) {
   if (!uid || !ids.length) return;
   const state = readRecommendations(uid, date, storage);
   if (state.shown || state.status === "dismissed" || state.status === "complete") return;
@@ -110,7 +110,7 @@ export function markRecommendationImpression(uid, ids, date = ymdLocal(), storag
   save(uid, state, "impression", null, storage);
 }
 
-export function selectRecommendation(uid, id, date = ymdLocal(), storage = window.localStorage) {
+export function selectRecommendation(uid, id, date = trainingDate(uid), storage = window.localStorage) {
   if (!uid || !valid(id)) return false;
   const state = readRecommendations(uid, date, storage);
   if (state.status === "complete" || state.status === "dismissed") return false;
@@ -122,7 +122,7 @@ export function selectRecommendation(uid, id, date = ymdLocal(), storage = windo
   return true;
 }
 
-export function dismissRecommendations(uid, date = ymdLocal(), storage = window.localStorage) {
+export function dismissRecommendations(uid, date = trainingDate(uid), storage = window.localStorage) {
   if (!uid) return;
   const state = readRecommendations(uid, date, storage);
   if (["complete", "dismissed"].includes(state.status)) return;
@@ -131,7 +131,7 @@ export function dismissRecommendations(uid, date = ymdLocal(), storage = window.
 }
 
 // Client-side engagement only. Never forward these events as verified XP.
-export function recordRecommendationActivity(uid, id, { qualified = true, count = 1, date = ymdLocal(), storage = window.localStorage } = {}) {
+export function recordRecommendationActivity(uid, id, { qualified = true, count = 1, date = trainingDate(uid), storage = window.localStorage } = {}) {
   if (!uid || !valid(id)) return false;
   const state = readRecommendations(uid, date, storage);
   const previouslyUsed = state.used[id] === date;

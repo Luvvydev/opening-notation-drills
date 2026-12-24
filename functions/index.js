@@ -622,3 +622,11 @@ const { createProgressionPracticeHandler } = require("./progressionPractice");
 exports.progressionPractice = functions.region(REGION).https.onCall(createProgressionPracticeHandler({
   service: progression, HttpsError: functions.https.HttpsError
 }));
+
+const { createProgressionClockHandler, createProgressionRushHandler } = require("./progressionClock");
+exports.progressionClock = functions.region(REGION).https.onCall(createProgressionClockHandler({
+  service: progression, HttpsError: functions.https.HttpsError
+}));
+exports.progressionRush = functions.region(REGION).https.onCall(createProgressionRushHandler({
+  service: progression, HttpsError: functions.https.HttpsError
+}));
