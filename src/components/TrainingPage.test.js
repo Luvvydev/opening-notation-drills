@@ -2,7 +2,7 @@ import React from "react";
 import { act, fireEvent, render, waitForElement, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { loadDueTraining, loadTrainingHistory, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
+import { hasDueTraining, loadDueTraining, loadTrainingHistory, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
 import { createReviewWorkerHandle, disposeReviewWorkerHandle, sendCommandsToWorker } from "../review/stockfishWorker";
 import TrainingPage from "./TrainingPage";
 import { readDailyObjectives, readDailyMistakes, recordDailyObjective } from "../training/dailyObjectives";
@@ -10,7 +10,7 @@ jest.mock("../auth/AuthProvider", () => ({ useAuth: jest.fn() }));
 jest.mock("../utils/trackEvent", () => ({ trackEvent: jest.fn() }));
 jest.mock("../training/workspace", () => {
   const actual = jest.requireActual("../training/workspace");
-  return { ...actual, loadDueTraining: jest.fn(), loadTrainingHistory: jest.fn(), trainingRequest: jest.fn() };
+  return { ...actual, hasDueTraining: jest.fn(), loadDueTraining: jest.fn(), loadTrainingHistory: jest.fn(), trainingRequest: jest.fn() };
 });
 jest.mock("../firebase", () => ({ functions: {} }));
 jest.mock("../review/stockfishWorker", () => ({
@@ -31,6 +31,7 @@ beforeEach(() => {
   trainingRequest.mockReset();
   createReviewWorkerHandle.mockResolvedValue({ worker: { postMessage: jest.fn() } });
   sendCommandsToWorker.mockReset().mockResolvedValue(["info depth 12 score cp 120 pv e2e4", "bestmove e2e4"]);
+  hasDueTraining.mockReset().mockResolvedValue(true);
   loadDueTraining.mockReset();
   loadTrainingHistory.mockReset();
   useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: {}, membershipActive: true });
@@ -428,7 +429,7 @@ test.each([null, { uid: "free" }])("the training hub separates free practice and
   expect(loadDueTraining).not.toHaveBeenCalled();
 });
 
-test("Premium members can access both training tracks after daily objective completion", () => {
+test("Premium members can access both training tracks after daily objective completion", async () => {
   ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("member", key));
   useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: { trainingAccounts: { chesscom: "Player" } }, membershipActive: true });
   const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
@@ -439,4 +440,7 @@ test("Premium members can access both training tracks after daily objective comp
   expect(screen.getByRole("progressbar", { name: "Daily objectives" }).getAttribute("aria-valuenow")).toBe("3");
   expect(screen.getByRole("progressbar", { name: "Daily objectives" }).getAttribute("aria-valuemax")).toBe("3");
   expect(premium.queryByText("Requires Premium")).toBeNull();
+  await waitForElement(() => screen.getByRole("region", { name: "Recommended for you" }));
+  expect(screen.getByRole("link", { name: /Practice a missed tactic/ }).getAttribute("href")).toBe("/training?mode=mistakes&recommend=mistakes");
+  expect(hasDueTraining).toHaveBeenCalledWith("member");
 });

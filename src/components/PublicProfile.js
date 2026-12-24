@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { recordRecommendationActivity } from "../training/recommendations";
 import { publicProfileUrl } from "../utils/publicProfileUrl";
 import SEO from "./SEO";
 import TopNav from "./TopNav";
@@ -390,6 +391,13 @@ export default function PublicProfile() {
     loadLiveStats();
     return () => { alive = false; };
   }, [profile, canReadMemberStats]);
+
+  const recommendationUid = user?.uid;
+  useEffect(() => {
+    if (!loading && !profileLoadFailed && recommendationUid && profile?.uid === recommendationUid && !profile.isSyntheticLeaderboardProfile) {
+      recordRecommendationActivity(recommendationUid, "public_profile");
+    }
+  }, [recommendationUid, profile, loading, profileLoadFailed]);
 
   const membershipStatus = getMembershipStatus(profile);
   const memberStats = canReadMemberStats && liveStats?.uid === profile?.uid ? liveStats?.data : null;

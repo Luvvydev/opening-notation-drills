@@ -212,7 +212,7 @@ export function trackEvent(name, params = {}, user = null, options = {}) {
   }
   const visitorId = getVisitorId();
   const sessionId = getSessionId();
-  const path = getWindowPath();
+  const path = eventName.startsWith("recommendation_") ? "/training" : getWindowPath();
   const clientCreatedAt = nowMs();
 
   const analyticsParams = {

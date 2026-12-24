@@ -1,4 +1,5 @@
 import { reportTrainingActivity } from "../utils/trainingActivity";
+import { recordRecommendationActivity } from "../training/recommendations";
 import { recordDailyObjective, PATTERN_DAILY_TARGET } from "../training/dailyObjectives";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Chessboard from "chessboardjsx";
@@ -264,11 +265,11 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
   </article>;
 }
 
-export default function PatternTraining({ uid, membershipLink }) {
+export default function PatternTraining({ uid, membershipLink, shortRecommendation = false }) {
   const canPractice = Boolean(uid);
   const [progress, setProgress] = useState(() => canPractice ? patternProgress(uid, LEVELS[0]) : { level: LEVELS[0], days: 0 });
   const [level, setLevel] = useState(LEVELS.includes(progress.level) ? progress.level : LEVELS[0]);
-  const [minutes, setMinutes] = useState(20);
+  const [minutes, setMinutes] = useState(shortRecommendation ? 5 : 20);
   const [theme, setTheme] = useState("mixed");
   const [session, setSession] = useState(null);
   const [summary, setSummary] = useState(null);
@@ -347,6 +348,7 @@ export default function PatternTraining({ uid, membershipLink }) {
     setProgress(nextProgress);
     if (results.length && LEVELS.includes(nextProgress.level)) setLevel(nextProgress.level);
     const correct = results.filter(Boolean).length;
+    if (results.length) recordRecommendationActivity(uid, "patterns", { qualified: saved && minutes <= 5 && correct >= 3 });
     const objectiveEarned = saved && correct >= PATTERN_DAILY_TARGET && recordDailyObjective(uid, "tactics");
     setSummary({ correct, total: results.length, level: session.level, saved, objectiveEarned });
     setSession(null);
@@ -397,7 +399,7 @@ export default function PatternTraining({ uid, membershipLink }) {
               }}>{LEVELS.map((value) => <option key={value} value={value}>{value} to {value + 99}</option>)}</select>
             </label>
             <label>Session length
-              <select value={minutes} disabled={!canPractice || loadingPuzzles} onChange={(event) => setMinutes(Number(event.target.value))}>
+              <select value={minutes} disabled={!canPractice || loadingPuzzles || shortRecommendation} onChange={(event) => setMinutes(Number(event.target.value))}>
                 <option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={20}>20 minutes</option>
               </select>
             </label>

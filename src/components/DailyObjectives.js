@@ -6,12 +6,14 @@ import { DAILY_OBJECTIVES_UPDATED, dailyObjectives, mergeDailyObjectives, readDa
 import WorkspaceIcon from "./WorkspaceIcon";
 import { hasTrainingAccounts } from "../training/trainingAccounts";
 import "./DailyObjectives.css";
+import RecommendedActivities from "./RecommendedActivities";
 
-export default function DailyObjectives({ compact = false }) {
+export default function DailyObjectives({ compact = false, weakness, checkDue }) {
   const { user, userDoc, membershipActive, authLoading, userDocLoading } = useAuth();
   const uid = user?.uid;
   const [date, setDate] = useState(ymdLocal);
   const [, refresh] = useState(0);
+  const [expandedObjectives, setExpandedObjectives] = useState(null);
 
   useEffect(() => {
     const update = () => {
@@ -70,19 +72,7 @@ export default function DailyObjectives({ compact = false }) {
     </Link>;
   }
 
-  return <section className="daily-objectives" aria-label="Daily objectives">
-    <div className="daily-objectives-header">
-      <div>
-        <h2>Daily objectives</h2>
-        <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
-        <p className="daily-objectives-description">{next
-          ? (membershipActive ? "Includes Premium training. Resets daily." : "Free daily practice. Resets daily.")
-          : "Resets tomorrow"}</p>
-      </div>
-      {next ? <Link className="daily-objectives-continue" to={next.to}>{count ? "Continue" : "Start"} <WorkspaceIcon name="arrow" /></Link> : <span className="daily-objectives-complete" role="status">✓ Complete</span>}
-    </div>
-    {progress}
-    <ul className="daily-objectives-list">
+  const taskList = <ul className="daily-objectives-list">
       {objectives.map(item => <li key={item.key} data-objective={item.key}>
         <Link className={item.done ? "is-done" : ""} to={item.to}>
           <span className="daily-objectives-check" aria-label={item.done ? "Completed" : "Not completed"}>{item.done ? "✓" : <WorkspaceIcon name={item.icon} />}</span>
@@ -90,6 +80,48 @@ export default function DailyObjectives({ compact = false }) {
           <WorkspaceIcon name="arrow" />
         </Link>
       </li>)}
-    </ul>
+    </ul>;
+
+  if (!next) {
+    const completionKey = uid + ":" + date;
+    const expanded = expandedObjectives === completionKey;
+    return <section className="daily-objectives daily-objectives-finished" aria-label="Daily objectives">
+      <div className="daily-objectives-finished-row">
+        <div className="daily-objectives-finished-summary">
+          <span className="daily-objectives-finished-icon" aria-hidden="true">✓</span>
+          <div className="daily-objectives-finished-copy">
+            <div role="status">
+              <h2>Daily objectives complete</h2>
+              <div className="daily-objectives-finished-meta">
+                <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
+                <span aria-hidden="true">·</span>
+                <span>Resets tomorrow</span>
+              </div>
+            </div>
+            <button type="button" className="daily-objectives-view" aria-expanded={expanded} aria-controls="daily-objectives-checklist" onClick={() => setExpandedObjectives(expanded ? null : completionKey)}>
+              {expanded ? "Hide objectives" : "View objectives"} <span className="recommendations-chevron" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <RecommendedActivities key={completionKey} uid={uid} date={date} userDoc={userDoc} membershipActive={membershipActive} weakness={weakness} checkDue={checkDue} />
+      </div>
+      {!expanded && <div className="daily-objectives-visually-hidden">{progress}</div>}
+      <div id="daily-objectives-checklist" hidden={!expanded}>
+        {expanded && <>{progress}{taskList}</>}
+      </div>
+    </section>;
+  }
+
+  return <section className="daily-objectives" aria-label="Daily objectives">
+    <div className="daily-objectives-header">
+      <div>
+        <h2>Daily objectives</h2>
+        <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
+        <p className="daily-objectives-description">{membershipActive ? "Includes Premium training. Resets daily." : "Free daily practice. Resets daily."}</p>
+      </div>
+      <Link className="daily-objectives-continue" to={next.to}>{count ? "Continue" : "Start"} <WorkspaceIcon name="arrow" /></Link>
+    </div>
+    {progress}
+    {taskList}
   </section>;
 }

@@ -5,7 +5,8 @@ import Chessboard from "chessboardjsx";
 import * as ChessModule from "chess.js";
 import { useAuth } from "../auth/AuthProvider";
 import { hasTrainingAccounts } from "../training/trainingAccounts";
-import { dailyWeaknessPriorities, loadDueTraining, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
+import { recordRecommendationActivity } from "../training/recommendations";
+import { dailyWeaknessPriorities, loadDueTraining, hasDueTraining, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
 import { trackEvent } from "../utils/trackEvent";
 import { LiveEvaluationBar } from "./EvaluationBar";
 import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
@@ -266,7 +267,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
   </article>;
 }
 
-function DailyPractice({ uid, dailyTraining, trainingAccounts }) {
+function DailyPractice({ uid, dailyTraining, trainingAccounts, shortRecommendation = false }) {
   const [queue, setQueue] = useState(null);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -282,10 +283,10 @@ function DailyPractice({ uid, dailyTraining, trainingAccounts }) {
   useEffect(() => {
     let cancelled = false;
     setError(false);
-    loadDueTraining(uid, Date.now(), dailyWeaknessPriorities(null, uid, trainingAccountsRef.current)).then((items) => { if (!cancelled) setQueue(items); })
+    loadDueTraining(uid, Date.now(), dailyWeaknessPriorities(null, uid, trainingAccountsRef.current)).then((items) => { if (!cancelled) setQueue(shortRecommendation ? items.slice(0, 1) : items); })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
-  }, [uid, reload]);
+  }, [uid, reload, shortRecommendation]);
 
   useEffect(() => {
     // Do not replace an active session; new priorities apply to the next session.
@@ -367,6 +368,7 @@ function DailyPractice({ uid, dailyTraining, trainingAccounts }) {
         savedResult={results[queue[index].id]} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
         onSaved={(id, correct, counted, unassisted) => {
            setResults((value) => ({ ...value, [id]: { correct, counted } }));
+           if (counted) recordRecommendationActivity(uid, "mistakes", { qualified: correct && unassisted });
            if (correct && counted && unassisted && recordDailyObjective(uid, "tactics")) setObjectiveEarned(true);
          }} />
     </div> : sessionComplete ? <section className="training-start training-finish">
@@ -417,13 +419,14 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
     window.addEventListener("weakness:cloud-updated", update);
     return () => window.removeEventListener("weakness:cloud-updated", update);
   }, []);
-  const focus = !preview && uid ? dailyWeaknessPriorities(null, uid, trainingAccounts)[0] : null;
+  const recommendationFocus = uid ? dailyWeaknessPriorities(null, uid, trainingAccounts)[0] : null;
+  const focus = !preview ? recommendationFocus : null;
   const needsAccounts = !preview && Boolean(uid) && !hasTrainingAccounts(trainingAccounts);
   const media = (process.env.PUBLIC_URL || "") + "/media/";
   const [visionSettings] = useState(() => loadSettings(DEFAULT_THEME));
   return <>
     <h1 className="training-hub-title">Training</h1>
-    {signedIn || uid ? <DailyObjectives /> : <section className="daily-objectives" aria-labelledby="guest-objectives-title">
+    {signedIn || uid ? <DailyObjectives weakness={recommendationFocus} checkDue={hasDueTraining} /> : <section className="daily-objectives" aria-labelledby="guest-objectives-title">
       <div className="daily-objectives-header">
         <div>
           <h2 id="guest-objectives-title">Daily objectives</h2>
@@ -521,6 +524,7 @@ export default function TrainingPage() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const mode = params.get("mode");
+  const recommendation = params.get("recommend");
   const dailyVision = Boolean(user?.uid && params.get("daily") === "1");
   const waiting = authLoading || (user && userDocLoading);
   const canPractice = Boolean(user && membershipActive);
@@ -536,16 +540,16 @@ export default function TrainingPage() {
           <Link to="/my-games">Game Review</Link>}
       </nav>}
       {mode === "patterns" ? <Suspense fallback={<p role="status">Loading pattern puzzles…</p>}>
-        <PatternTraining key={canPractice ? user.uid : "preview"} uid={canPractice ? user.uid : undefined}
+        <PatternTraining key={(canPractice ? user.uid : "preview") + ":" + (recommendation === "patterns")} uid={canPractice ? user.uid : undefined} shortRecommendation={recommendation === "patterns"}
           membershipLink={{ ...TRAINING_MEMBERSHIP_LINK, state: { from: "/training?mode=patterns" } }} />
       </Suspense> : mode === "vision" ? <Suspense fallback={<p role="status">Loading Board Vision…</p>}>
-        <BoardVision key={`${user?.uid || "guest"}:${dailyVision}`} uid={user?.uid} daily={dailyVision} dailyTraining={userDoc?.dailyTraining} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid, userDoc?.trainingAccounts)) : null} />
-      </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid} uid={user.uid} dailyTraining={userDoc?.dailyTraining} trainingAccounts={userDoc?.trainingAccounts} /> : <TrainingHub uid={user.uid} trainingAccounts={userDoc?.trainingAccounts} />}
+        <BoardVision key={`${user?.uid || "guest"}:${dailyVision}:${recommendation || ""}`} uid={user?.uid} daily={dailyVision} recommendation={recommendation} dailyTraining={userDoc?.dailyTraining} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid, userDoc?.trainingAccounts)) : null} />
+      </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid + ":" + (recommendation === "mistakes")} uid={user.uid} shortRecommendation={recommendation === "mistakes"} dailyTraining={userDoc?.dailyTraining} trainingAccounts={userDoc?.trainingAccounts} /> : <TrainingHub uid={user.uid} trainingAccounts={userDoc?.trainingAccounts} />}
 
     </div>;
   }
   return <div className="training-page training-page-hub">
-    <TrainingHub preview signedIn={Boolean(user)} />
+    <TrainingHub preview signedIn={Boolean(user)} uid={user?.uid} trainingAccounts={userDoc?.trainingAccounts} />
 
   </div>;
 }

@@ -1,5 +1,7 @@
 // One event per signed-in account, browser, UTC day and activity type.
 // Keep the account identifier on the device; do not send it as an event parameter.
+import { RECOMMENDATIONS_UPDATED, recordRecommendationActivity } from "../training/recommendations";
+
 const ACTIVITY_EVENT = "chessdrills:training-activity";
 const MODES = new Set([
   "openings", "game_review", "review_puzzles", "saved_mistakes",
@@ -7,10 +9,10 @@ const MODES = new Set([
 ]);
 const memoryDays = new Map();
 
-export function reportTrainingActivity(mode, uid) {
+export function reportTrainingActivity(mode, uid, exercise) {
   if (!MODES.has(mode) || typeof window === "undefined") return;
   try {
-    window.dispatchEvent(new CustomEvent(ACTIVITY_EVENT, { detail: { mode, uid } }));
+    window.dispatchEvent(new CustomEvent(ACTIVITY_EVENT, { detail: { mode, uid, exercise } }));
   } catch (_) {}
 }
 
@@ -41,16 +43,24 @@ export function installRegisteredActivityTracking(user, send) {
     if (document.visibilityState !== "hidden") trackDaily(user, null, send);
   };
   const training = event => {
-    const { mode, uid } = event.detail || {};
+    const { mode, uid, exercise } = event.detail || {};
     if (!MODES.has(mode) || (uid && uid !== user.uid)) return;
     trackDaily(user, null, send);
     trackDaily(user, mode, send);
+    if (mode === "notation" || mode === "visualization") recordRecommendationActivity(user.uid, mode, { qualified: mode === "notation" || exercise === "coordinates" });
+  };
+  const recommendation = event => {
+    const detail = event.detail;
+    if (!detail || detail.uid !== user.uid || !["impression", "select", "complete", "dismiss"].includes(detail.event)) return;
+    send("recommendation_" + detail.event, detail.id ? { activity: detail.id } : {}, user, { persist: false });
   };
   active();
+  window.addEventListener(RECOMMENDATIONS_UPDATED, recommendation);
   window.addEventListener("focus", active);
   document.addEventListener("visibilitychange", active);
   window.addEventListener(ACTIVITY_EVENT, training);
   return () => {
+    window.removeEventListener(RECOMMENDATIONS_UPDATED, recommendation);
     window.removeEventListener("focus", active);
     document.removeEventListener("visibilitychange", active);
     window.removeEventListener(ACTIVITY_EVENT, training);

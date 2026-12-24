@@ -58,6 +58,12 @@ export async function trainingRequest(data) {
   return result.data;
 }
 
+export async function hasDueTraining(uid, now = Date.now()) {
+  const items = collection(db, "users", uid, "trainingItems");
+  const snapshot = await getDocsFromServer(query(items, where("dueAtMs", "<=", now), limit(1)));
+  return !snapshot.empty;
+}
+
 export async function loadDueTraining(uid, now = Date.now(), priorities = []) {
   const items = collection(db, "users", uid, "trainingItems");
   const due = where("dueAtMs", "<=", now);

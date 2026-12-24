@@ -58,7 +58,7 @@ export default function VisualizationDrill({ mode, orientation, showNotation, ca
   const answer = correct => {
     if (feedback !== null) return;
     setFeedback(correct);
-    if (correct) reportTrainingActivity("visualization");
+    if (correct) reportTrainingActivity("visualization", undefined, mode);
     setScore(previous => ({ correct: previous.correct + Number(correct), total: previous.total + 1 }));
   };
 

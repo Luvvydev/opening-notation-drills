@@ -1,4 +1,5 @@
 import { reportTrainingActivity } from "../utils/trainingActivity";
+import { recordRecommendationActivity } from "../training/recommendations";
 import { readDailyVision, recordDailyVisionPosition, VISION_DAILY_TARGET } from "../training/dailyObjectives";
 import { ymdLocal } from "../utils/streak";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -94,10 +95,10 @@ function VisionBoard({ entry, correct, wrong, revealed, onSelect, locked, settin
   </div>;
 }
 
-export default function BoardVision({ uid, recommendedMode, daily = false, dailyTraining }) {
-  const [mode, setMode] = useState(recommendedMode || "hanging");
-  const [timed, setTimed] = useState(false);
-  const [shortPractice, setShortPractice] = useState(() => Boolean(uid && readDailyVision(uid, ymdLocal(), dailyTraining?.[ymdLocal()]).count < VISION_DAILY_TARGET));
+export default function BoardVision({ uid, recommendedMode, daily = false, dailyTraining, recommendation }) {
+  const [mode, setMode] = useState(recommendation === "threats" ? "threats" : recommendedMode || "hanging");
+  const [timed, setTimed] = useState(recommendation === "rush");
+  const [shortPractice, setShortPractice] = useState(() => recommendation === "threats" || Boolean(uid && readDailyVision(uid, ymdLocal(), dailyTraining?.[ymdLocal()]).count < VISION_DAILY_TARGET));
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
   const [progress, setProgress] = useState(() => readVisionProgress(uid));
   const [session, setSession] = useState(null);
@@ -174,6 +175,8 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     const expired = current.timed && now >= current.deadline;
     const elapsed = Math.max(0, Math.round((Math.min(now, current.deadline || now) - current.startedAt) / 1000));
     const result = saveVisionProgress(uid, current.mode, current.timed, current.score, current.recent.slice().reverse(), undefined, !current.timed || expired || reason !== "Session finished");
+    if (current.timed && current.score.correct + current.score.wrong + current.score.missed > 0) recordRecommendationActivity(uid, "rush", { qualified: result.saved && expired && current.score.solved > 0 });
+    if (!current.timed && current.mode === "threats" && current.score.correct + current.score.wrong + current.score.missed > 0) recordRecommendationActivity(uid, "threats", { qualified: result.saved && current.score.solved >= 5 });
     const objectiveEarned = Boolean(current.objectiveEarned);
     setProgress(readVisionProgress(uid));
     setSummary({ ...current.score, ...result, objectiveEarned, timed: current.timed, elapsed, reason: expired ? "Time is up" : reason });

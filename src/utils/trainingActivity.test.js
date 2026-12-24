@@ -1,3 +1,4 @@
+import { readRecommendations, selectRecommendation, markRecommendationImpression } from "../training/recommendations";
 import { accountAgeBucket, installRegisteredActivityTracking, reportTrainingActivity } from "./trainingActivity";
 
 beforeEach(() => {
@@ -53,4 +54,25 @@ test("a new UTC day permits another training event without creating new storage 
   expect(send.mock.calls.filter(args => args[0] === "registered_user_active")).toHaveLength(2);
   expect(send.mock.calls.filter(args => args[0] === "registered_training_active")).toHaveLength(2);
   expect(localStorage.length).toBe(keys);
+});
+
+test("recommendation analytics require real correct activity on the signed-in account", () => {
+  const uid = "recommendation-analytics-user";
+  const send = jest.fn();
+  const stop = installRegisteredActivityTracking({ uid }, send);
+  markRecommendationImpression(uid, ["notation"]);
+  selectRecommendation(uid, "notation");
+  reportTrainingActivity("notation", "another-account");
+  reportTrainingActivity("notation", uid);
+  reportTrainingActivity("notation", uid);
+  expect(readRecommendations(uid).status).toBe("selected");
+  reportTrainingActivity("notation", uid);
+  expect(readRecommendations(uid).status).toBe("complete");
+  reportTrainingActivity("notation", uid);
+  stop();
+  expect(send.mock.calls.filter(([name]) => name.startsWith("recommendation_")).map(([name, params]) => [name, params])).toEqual([
+    ["recommendation_impression", {}],
+    ["recommendation_select", { activity: "notation" }],
+    ["recommendation_complete", { activity: "notation" }]
+  ]);
 });

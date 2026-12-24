@@ -25,7 +25,7 @@ class Practice extends Component {
     const settings = this.loadSettings();
     
     this.state = {
-      mode: 'notation',
+      mode: new URLSearchParams(props.location?.search || '').get('exercise') === 'coordinates' ? 'coordinates' : 'notation',
       orientation: 'white',
       showNotation: false,
       disableSettings: false,

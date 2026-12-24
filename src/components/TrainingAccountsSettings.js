@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { doc, setDoc } from "firebase/firestore";
 import { db, serverTimestamp } from "../firebase";
+import { recordRecommendationActivity } from "../training/recommendations";
 import { normalizeTrainingAccounts } from "../training/trainingAccounts";
 
 export default function TrainingAccountsSettings({ uid, accounts, suggestions = [], loading, openRequested }) {
@@ -31,6 +32,7 @@ export default function TrainingAccountsSettings({ uid, accounts, suggestions = 
     setError("");
     try {
       await setDoc(doc(db, "users", uid), { trainingAccounts, updatedAt: serverTimestamp() }, { merge: true });
+      if (Object.values(trainingAccounts).some(Boolean)) recordRecommendationActivity(uid, "accounts");
       setChesscom(trainingAccounts.chesscom);
       setLichess(trainingAccounts.lichess);
       if (details.current) details.current.open = false;

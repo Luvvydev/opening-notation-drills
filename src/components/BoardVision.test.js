@@ -3,6 +3,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import * as ChessModule from "chess.js";
 import BoardVision, { visionInstruction } from "./BoardVision";
 import { readDailyVision, recordDailyVisionPosition, readDailyObjectives } from "../training/dailyObjectives";
+import { selectRecommendation, readRecommendations } from "../training/recommendations";
 import { visionTargets } from "../training/boardVision";
 
 let mockBoard;
@@ -174,4 +175,20 @@ test("normal practice defaults to five positions for an unfinished signed-in dai
   fireEvent.click(view.getByRole("button", { name: "Show targets" }));
   view.unmount();
   expect(readDailyVision("member").count).toBe(1);
+});
+
+test("Rush recommendation preselects one minute and credits an actual completed session", async () => {
+  let now = Date.now();
+  jest.spyOn(Date, "now").mockImplementation(() => now);
+  selectRecommendation("member", "rush");
+  const view = render(<BoardVision uid="member" recommendation="rush" />);
+  expect(view.getByRole("radio", { name: "60 second rush" }).checked).toBe(true);
+  await start(view);
+  fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
+  fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
+  expect(readRecommendations("member").status).toBe("selected");
+  act(() => { jest.advanceTimersByTime(220); });
+  now += 60000;
+  act(() => { jest.advanceTimersByTime(100); });
+  expect(readRecommendations("member").status).toBe("complete");
 });

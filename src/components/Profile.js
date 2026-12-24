@@ -20,6 +20,7 @@ import { publicProfileUrl } from "../utils/publicProfileUrl";
 import { OPENING_CATALOG } from "../openings/openingCatalog";
 import { loadProgress, loadLearnProgress, getOpeningCompletionSummary } from "./openingTrainer/otStorage";
 import { getStreakState, ymdLocal } from "../utils/streak";
+import { recordRecommendationActivity } from "../training/recommendations";
 import { DAILY_OBJECTIVES_UPDATED, mergeDailyObjectives, readDailyObjectives, readDailyMistakes, personalizedTrainingStatus } from "../training/dailyObjectives";
 import { readWeaknessAccounts, readWeaknessTrend } from "../review/weaknessInsights";
 
@@ -700,6 +701,7 @@ async function onAvatarFileChange(e) {
         await runTransaction(db, async (tx) => {
           tx.set(ref, { avatar: { dataUrl, updatedAt: serverTimestamp() }, updatedAt: serverTimestamp() }, { merge: true });
         });
+        recordRecommendationActivity(user.uid, "avatar");
       } catch (_) {}
     }
   } catch (_) {
