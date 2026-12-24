@@ -36,9 +36,15 @@ function advanceTrainingDay(previous, day, training, user, now) {
   const state = readDay(previous, day);
   const hadDaily = state.dailyAwarded;
   const membership = hasTrainingAccess(user, now);
-  if (training.category === "pattern" && !membership) return null;
+  if (["pattern", "mistake"].includes(training.category) && !membership) return null;
+  const savedRecommendation = training.category === "mistake" && hadDaily &&
+    !state.recommendationAwarded && training.recommendation === "mistakes";
+  // Client-created review positions cannot be an unlimited source of XP.
+  // Credit one clean due mistake for tactics and one extra for optional practice.
+  if (training.category === "mistake" && state.tactics && !savedRecommendation) return null;
   if (training.category === "vision") state.vision = Math.min(5, state.vision + 1);
   else if (training.category === "opening") state.opening = true;
+  else if (training.category === "mistake") state.tactics = true;
   else if (training.category === "pattern" && typeof training.sessionId === "string" && SESSION_RE.test(training.sessionId)) {
     // Unique verified solves count across sessions; the receipt still deduplicates each board.
     state.patternSession = training.sessionId;
@@ -62,7 +68,7 @@ function advanceTrainingDay(previous, day, training, user, now) {
       state.patternBonus = Math.min(3, state.patternBonus + 1);
     }
   }
-  const recommendation = hadDaily && !state.recommendationAwarded && (state.threatBonus >= 5 || state.patternBonus >= 3);
+  const recommendation = hadDaily && !state.recommendationAwarded && (state.threatBonus >= 5 || state.patternBonus >= 3 || savedRecommendation);
   if (recommendation) state.recommendationAwarded = true;
   return { state, daily, recommendation };
 }

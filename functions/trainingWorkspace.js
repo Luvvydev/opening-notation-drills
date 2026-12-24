@@ -74,7 +74,8 @@ function createTrainingHandler({ db, timestamp, HttpsError, now = Date.now }) {
       catch (_) { throw new HttpsError("invalid-argument", "invalid_review"); }
     } else if (typeof data.itemId !== "string" || !/^[a-f0-9]{64}$/.test(data.itemId) ||
         typeof data.correct !== "boolean" || (data.assisted !== undefined && typeof data.assisted !== "boolean") || typeof data.attemptId !== "string" ||
-        !/^[a-zA-Z0-9_]{8,100}$/.test(data.attemptId)) {
+        !/^[a-zA-Z0-9_]{8,100}$/.test(data.attemptId) ||
+        (data.move !== undefined && (typeof data.move !== "string" || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(data.move)))) {
       throw new HttpsError("invalid-argument", "invalid_attempt");
     }
     return db.runTransaction(async (tx) => {
@@ -85,12 +86,16 @@ function createTrainingHandler({ db, timestamp, HttpsError, now = Date.now }) {
         const snap = await tx.get(ref);
         if (!snap.exists) throw new HttpsError("not-found", "training_item_missing");
         const item = snap.data();
+        if (data.move !== undefined && data.correct !== (data.move === item.bestMove)) {
+          throw new HttpsError("invalid-argument", "attempt_move_mismatch");
+        }
         if (item.lastAttemptId === data.attemptId) return { ok: true, duplicate: true };
         // One credited attempt per position per 30 seconds, also limits retry abuse.
         if (item.lastAttemptAtMs && now() - item.lastAttemptAtMs < 30000) return { ok: true, duplicate: true };
         const successes = (Number(item.successes) || 0) + (data.correct ? 1 : 0);
         tx.update(ref, { attempts: (Number(item.attempts) || 0) + 1, successes,
           lastCorrect: data.correct, lastAttemptId: data.attemptId, lastAttemptAtMs: now(),
+          lastAttemptMove: data.move || null, lastAttemptWasDue: Number.isFinite(item.dueAtMs) && item.dueAtMs <= now(),
           ...nextTrainingSchedule(item, data.correct, data.assisted === true, now()),
           updatedAt: timestamp() });
         return { ok: true };

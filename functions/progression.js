@@ -151,6 +151,22 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
       const previous = current.exists ? current.data() : {};
       const timeZone = previous.timeZone === undefined ? "UTC" : normalizeTimeZone(previous.timeZone);
       const reward = rewardIdentity(activity, nowMs, launchAtMs, timeZone);
+      // User-saved answers are not independent engine evidence. Check the
+      // account-owned, due, clean recorded attempt inside the reward transaction.
+      if (activity.training?.category === "mistake") {
+        const { itemId, attemptId, move } = activity.training;
+        if (typeof itemId !== "string" || !/^[a-f0-9]{64}$/.test(itemId) ||
+            activity.canonicalId !== "saved:" + itemId) throw new Error("invalid_saved_mistake");
+        const attempt = await tx.get(userRef.collection("trainingItems").doc(itemId));
+        const item = attempt.exists ? attempt.data() : null;
+        const at = item?.lastAttemptAtMs;
+        if (!item || item.lastAttemptId !== attemptId || item.lastAttemptMove !== move ||
+            item.bestMove !== move || item.lastCorrect !== true || item.lastAssisted !== false ||
+            item.lastAttemptWasDue !== true || !Number.isSafeInteger(at) ||
+            at < launchAtMs || at > nowMs || nowMs - at > 600000 || dayFor(at, timeZone) !== reward.day) {
+          return { enabled: true, awarded: false, ineligible: true, ...levelProgress(previousXp) };
+        }
+      }
       const receipt = userRef.collection("progressionReceipts").doc(reward.id);
       const existing = await tx.get(receipt);
       // A board shared by Vision and Pattern Recognition earns base XP once,

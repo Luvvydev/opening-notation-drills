@@ -30,7 +30,7 @@ test("trusted opening transcript and pattern answers, not arbitrary FEN or rewar
   assert.equal(calls.length, 2);
 });
 
-test("client-generated reviews and saved mistakes cannot claim position or daily XP", async () => {
+test("unsupported review and forged saved mistake requests cannot claim XP", async () => {
   const calls = [];
   const handler = createProgressionPracticeHandler({ HttpsError,
     service: { awardVerifiedActivity: async (...args) => calls.push(args) } });
@@ -38,4 +38,19 @@ test("client-generated reviews and saved mistakes cannot claim position or daily
     await assert.rejects(handler({ category, id: "fake", moves: ["e2e4"] }, ctx), { code: "invalid-argument" });
   }
   assert.equal(calls.length, 0);
+});
+
+test("saved mistake accepts only account-scoped recorded move evidence", async () => {
+  const calls = [];
+  const handler = createProgressionPracticeHandler({ HttpsError, now: () => 12345,
+    service: { awardVerifiedActivity: async (...args) => calls.push(args) } });
+  const id = "a".repeat(64);
+  const valid = { category: "saved_mistake", id, moves: ["e2e4"], attemptId: "attempt_123456", recommendation: null };
+  for (const invalid of [{ ...valid, xp: 500 }, { ...valid, uid: "other" },
+    { ...valid, attemptId: "x" }, { ...valid, recommendation: "avatar" }, { ...valid, moves: ["e2e4", "e7e5"] }]) {
+    await assert.rejects(handler(invalid, ctx), { code: "invalid-argument" });
+  }
+  await handler(valid, ctx);
+  assert.deepEqual(calls[0], ["player", { kind: "position", canonicalId: "saved:" + id, occurredAtMs: 12345,
+    training: { category: "mistake", itemId: id, attemptId: "attempt_123456", move: "e2e4", recommendation: null } }]);
 });

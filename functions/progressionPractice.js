@@ -32,6 +32,13 @@ function createProgressionPracticeHandler({ service, HttpsError, now = Date.now,
       if (!entry || !entry[1].some(solution => match(solution, data.moves))) invalid();
       canonicalId = entry[0];
       training = { category: "pattern", sessionId: data.sessionId, recommendation: data.recommendation };
+    } else if (data.category === "saved_mistake") {
+      if (!exactKeys(data, ["category", "id", "moves", "attemptId", "recommendation"]) ||
+          !/^[a-f0-9]{64}$/.test(data.id) || data.moves.length !== 1 ||
+          typeof data.attemptId !== "string" || !/^[a-zA-Z0-9_]{8,100}$/.test(data.attemptId) ||
+          ![null, "mistakes"].includes(data.recommendation)) invalid();
+      canonicalId = "saved:" + data.id;
+      training = { category: "mistake", itemId: data.id, attemptId: data.attemptId, move: data.moves[0], recommendation: data.recommendation };
     } else invalid();
     return service.awardVerifiedActivity(uid, { kind: "position", canonicalId, occurredAtMs: now(), training });
   };

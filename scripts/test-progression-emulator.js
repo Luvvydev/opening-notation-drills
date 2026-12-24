@@ -226,3 +226,41 @@ test("independent service instances agree on the pinned account day and deduplic
     assert.equal(state.trainingDay.vision, 1);
   } finally { await app.delete(); }
 });
+
+test("saved mistake attempt evidence and XP are account-owned, current, and deduplicated", async () => {
+  process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
+  const fromFunctions = require("node:module").createRequire(require("node:path").resolve(__dirname, "../functions/package.json"));
+  const admin = fromFunctions("firebase-admin");
+  const { FieldValue } = fromFunctions("firebase-admin/firestore");
+  const { createProgressionService } = require("../functions/progression");
+  const { createTrainingHandler, normalizeReview } = require("../functions/trainingWorkspace");
+  const { createProgressionPracticeHandler } = require("../functions/progressionPractice");
+  class HttpsError extends Error { constructor(code, message) { super(message); this.code = code; } }
+  const app = admin.initializeApp({ projectId: project }, "mistake-emulator-" + Date.now());
+  try {
+    const db = app.firestore();
+    const { localId: uid } = await account("saved_mistake_xp");
+    const context = { auth: { uid } };
+    let now = Date.UTC(2026, 11, 24, 12);
+    await db.collection("users").doc(uid).set({ membershipTier: "member", membershipActive: true });
+    const service = createProgressionService({ db, timestamp: () => FieldValue.serverTimestamp(), now: () => now, launchAtMs: now });
+    const training = createTrainingHandler({ db, timestamp: () => FieldValue.serverTimestamp(), HttpsError, now: () => now });
+    const practice = createProgressionPracticeHandler({ service, HttpsError, now: () => now });
+    for (const [category, canonicalId] of [["opening", "line"], ...Array.from({ length: 5 }, (_, i) => ["vision", "v" + i])]) {
+      now += 1500;
+      await service.awardVerifiedActivity(uid, { kind: "position", canonicalId, occurredAtMs: now, training: { category } });
+    }
+    const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const review = { gameKey: "e2e4 e7e5", orientation: "white", startFen: fen, items: [{ fen, bestMove: "e2e4" }] };
+    await training({ action: "save_review", review }, context);
+    const id = normalizeReview(review).items[0].id;
+    const attemptId = "attempt_123456";
+    const payload = { category: "saved_mistake", id, moves: ["e2e4"], attemptId, recommendation: null };
+    assert.equal((await practice(payload, context)).ineligible, true);
+    await training({ action: "attempt", itemId: id, correct: true, assisted: false, move: "e2e4", attemptId }, context);
+    const rewards = await Promise.all([practice(payload, context), practice(payload, context)]);
+    assert.equal(rewards.filter(r => r.dailyAwarded).length, 1);
+    assert.equal(rewards.filter(r => r.duplicate).length, 1);
+    assert.deepEqual((await db.collection("publicProgression").doc(uid).get()).data(), { schemaVersion: 1, xp: 85, level: 2 });
+  } finally { await app.delete(); }
+});

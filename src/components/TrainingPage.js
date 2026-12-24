@@ -14,6 +14,7 @@ import WorkspaceIcon from "./WorkspaceIcon";
 import DailyObjectives from "./DailyObjectives";
 import { recordDailyObjective, recordDailyMistakePosition } from "../training/dailyObjectives";
 import { trainingDate } from "../training/trainingClock";
+import { submitPracticeProgression } from "../training/progressionClient";
 import { recommendedVisionMode } from "../training/boardVision";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
@@ -95,6 +96,10 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
       // Persist qualifying completion even if the player left while saving.
       const earned = !result.duplicate && nextAttempt.correct && !nextAttempt.assisted && recordDailyObjective(uid, "tactics");
       const recommended = !result.duplicate && recordRecommendationActivity(uid, "mistakes", { qualified: nextAttempt.correct && !nextAttempt.assisted });
+      if (!result.duplicate && nextAttempt.correct && !nextAttempt.assisted && nextAttempt.move) {
+        void submitPracticeProgression(uid, { category: "saved_mistake", id: item.id,
+          moves: [nextAttempt.move], attemptId: nextAttempt.attemptId, recommendation: recommended ? "mistakes" : null });
+      }
       if (recommended && mounted.current) onRecommendationEarned();
       if (!mounted.current) return;
       setRecorded(result.duplicate ? "duplicate" : "saved");
@@ -123,7 +128,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
     setMessage(isCorrect ? "Correct" : "Incorrect");
     setSelected(null); setResolved(true); setFen(board.fen());
     if (!attempt && !recorded) {
-      const nextAttempt = { correct: isCorrect, assisted: usedHint.current,
+      const nextAttempt = { correct: isCorrect, assisted: usedHint.current, move: uci,
         attemptId: "attempt_" + Date.now() + "_" + Math.random().toString(36).slice(2, 10) };
       setAttempt(nextAttempt); save(nextAttempt);
     }

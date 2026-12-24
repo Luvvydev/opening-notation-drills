@@ -82,3 +82,16 @@ test("saving reviews and recording saved mistake attempts cannot grant progressi
   assert.equal(docs.get("users/test/trainingItems/" + itemId).successes, 1);
   assert.ok([...docs.keys()].every(key => !key.includes("progression") && !key.includes("publicProgression")));
 });
+
+test("new attempt transcripts must match the stored answer; old clients still work", async () => {
+  const { call, docs } = fixture();
+  await call({ action: "save_review", review }, context);
+  const itemId = normalizeReview(review).items[0].id;
+  const attempt = { action: "attempt", itemId, correct: true, assisted: false, attemptId: "attempt_123456" };
+  await assert.rejects(call({ ...attempt, move: "e2e3" }, context), { code: "invalid-argument" });
+  await call({ ...attempt, move: "e2e4" }, context);
+  const saved = docs.get("users/test/trainingItems/" + itemId);
+  assert.equal(saved.lastAttemptMove, "e2e4");
+  assert.equal(saved.lastAttemptWasDue, true);
+  assert.equal(saved.lastAssisted, false);
+});

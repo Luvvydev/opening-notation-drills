@@ -321,3 +321,51 @@ test("active trial and paid training get identical position XP; expired and futu
     assert.equal((await f.service.status(uid)).xp, 0);
   }
 });
+
+test("a clean due saved mistake counts toward Premium daily XP with bounded optional rewards", async () => {
+  const f = fixture();
+  let at = launch;
+  const solve = async (category, id, details) => {
+    at += 1500; f.setTime(at);
+    return f.service.awardVerifiedActivity("bob", verified(category, id, at, details));
+  };
+  for (let i = 0; i < 5; i++) await solve("vision", "v" + i);
+  await solve("opening", "line");
+  const attempt = { bestMove: "e2e4", lastAttemptMove: "e2e4", lastAttemptId: "attempt_123456",
+    lastCorrect: true, lastAssisted: false, lastAttemptWasDue: true, lastAttemptAtMs: at };
+  const claim = (id, recommendation = null, changes = {}) => solve("mistake", "saved:" + id, {
+    itemId: id, attemptId: attempt.lastAttemptId, move: "e2e4", recommendation, ...changes
+  });
+  const id = "a".repeat(64), second = "b".repeat(64), third = "c".repeat(64);
+  const path = id => "users/bob/trainingItems/" + id;
+  assert.equal((await claim(id)).ineligible, true);
+  for (const invalid of [{ lastAssisted: true }, { lastCorrect: false }, { lastAttemptWasDue: false },
+    { lastAttemptMove: null }, { lastAttemptAtMs: launch - 1 }, { lastAttemptAtMs: at + 10000000 }]) {
+    f.docs.set(path(id), { ...attempt, ...invalid });
+    assert.equal((await claim(id)).ineligible, true);
+  }
+  f.docs.set(path(id), attempt);
+  assert.equal((await claim(id, null, { move: "e2e3" })).ineligible, true);
+  assert.equal((await claim(id, null, { attemptId: "attempt_forged" })).ineligible, true);
+  const result = await claim(id);
+  assert.equal(result.awardedXp, 55);
+  assert.equal(result.dailyAwarded, true);
+  assert.equal(result.level, 2);
+  assert.equal((await claim(id, "mistakes")).duplicate, true);
+  f.docs.set(path(second), attempt);
+  assert.equal((await claim(second)).ineligible, true);
+  const bonus = await claim(second, "mistakes");
+  assert.equal(bonus.awardedXp, 30);
+  assert.equal(bonus.recommendationAwarded, true);
+  f.docs.set(path(third), attempt);
+  assert.equal((await claim(third, "mistakes")).ineligible, true);
+  assert.equal((await f.service.status("bob")).xp, 115);
+  f.docs.set("users/alice/trainingItems/" + id, attempt);
+  assert.equal((await f.service.awardVerifiedActivity("alice", verified("mistake", "saved:" + id, at, {
+    itemId: id, attemptId: attempt.lastAttemptId, move: "e2e4"
+  }))).ineligible, true);
+  f.setTime(at + 86400000);
+  assert.equal((await f.service.awardVerifiedActivity("bob", verified("mistake", "saved:" + second, at + 86400000, {
+    itemId: second, attemptId: attempt.lastAttemptId, move: "e2e4"
+  }))).ineligible, true);
+});

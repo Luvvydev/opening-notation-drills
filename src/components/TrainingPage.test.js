@@ -5,6 +5,8 @@ import { useAuth } from "../auth/AuthProvider";
 import { hasDueTraining, loadDueTraining, loadTrainingHistory, TRAINING_POSITIONS_ADDED, trainingRequest } from "../training/workspace";
 import { createReviewWorkerHandle, disposeReviewWorkerHandle, sendCommandsToWorker } from "../review/stockfishWorker";
 import TrainingPage from "./TrainingPage";
+import { submitPracticeProgression } from "../training/progressionClient";
+jest.mock("../training/progressionClient", () => ({ submitPracticeProgression: jest.fn(), submitVisionProgression: jest.fn(), startRushProgression: jest.fn(), finishRushProgression: jest.fn() }));
 import { readRecommendations, selectRecommendation } from "../training/recommendations";
 import { readDailyObjectives, readDailyMistakes, recordDailyObjective } from "../training/dailyObjectives";
 jest.mock("../auth/AuthProvider", () => ({ useAuth: jest.fn() }));
@@ -71,7 +73,11 @@ test("a correct saved move records an attempt and updates progress", async () =>
   await waitForElement(() => screen.getByRole("heading", { name: "White to move" }));
   await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
   expect(screen.getByText("Correct")).toBeTruthy();
-  expect(trainingRequest.mock.calls.find(([data]) => data.action === "attempt")[0].correct).toBe(true);
+  const saved = trainingRequest.mock.calls.find(([data]) => data.action === "attempt")[0];
+  expect(saved).toMatchObject({ correct: true, move: "e2e4" });
+  expect(submitPracticeProgression).toHaveBeenCalledWith("member", {
+    category: "saved_mistake", id: item.id, moves: ["e2e4"], attemptId: saved.attemptId, recommendation: null
+  });
   expect(screen.getByRole("progressbar", { name: "Session progress" }).getAttribute("aria-valuenow")).toBe("1");
   expect(readDailyObjectives("member").tactics).toBe(true);
   expect(readDailyMistakes("member").count).toBe(1);
@@ -81,6 +87,7 @@ test("revealing a move records a failed attempt", async () => {
   await waitForElement(() => screen.getByRole("heading", { name: "White to move" }));
   await act(async () => { fireEvent.click(screen.getByText("Show answer")); });
   expect(trainingRequest.mock.calls.find(([data]) => data.action === "attempt")[0].correct).toBe(false);
+  expect(submitPracticeProgression).not.toHaveBeenCalled();
   expect(readDailyObjectives("member").tactics).toBeUndefined();
   expect(readDailyMistakes("member").count).toBe(1);
 });
@@ -457,6 +464,7 @@ test("a hinted solve explains why the recommendation is incomplete rather than c
   expect(readRecommendations("member").status).toBe("selected");
   expect(readDailyObjectives("member").tactics).not.toBe(true);
   expect(screen.getByText("Hint used · Practice only")).toBeTruthy();
+  expect(submitPracticeProgression).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Finish session" })).toBeNull();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 900)); });
   expect(screen.getByRole("heading", { name: "White to move" })).toBeTruthy();
