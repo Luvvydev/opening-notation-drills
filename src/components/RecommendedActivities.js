@@ -6,7 +6,7 @@ import { RECOMMENDATIONS_UPDATED, readRecommendations, recommendationChoices,
 import { patternProgress } from "../training/patternProgress";
 import { hasTrainingAccounts } from "../training/trainingAccounts";
 
-export default function RecommendedActivities({ uid, date, userDoc, membershipActive, weakness, checkDue }) {
+export default function RecommendedActivities({ uid, date, userDoc, membershipActive, weakness, checkDue, inlineCompletion = false }) {
   const [, refresh] = useState(0);
   const [due, setDue] = useState(null);
   const [showAlternatives, setShowAlternatives] = useState(false);
@@ -47,7 +47,7 @@ export default function RecommendedActivities({ uid, date, userDoc, membershipAc
     if (due !== null && ids && !state.shown) markRecommendationImpression(uid, ids.split(","), date);
   }, [uid, date, due, ids, state.shown]);
   if (state.status === "dismissed") return null;
-  if (state.status === "complete") return <div className="recommendations-complete" aria-live="polite">✓ Recommendation complete</div>;
+  if (state.status === "complete") return inlineCompletion ? null : <div className="recommendations-complete" aria-live="polite">✓ Recommendation complete</div>;
   if (due === null || !choices.length) return null;
   const featured = choices.find(item => item.id === state.selected) || choices[0];
   const alternatives = choices.filter(item => item.id !== featured.id);

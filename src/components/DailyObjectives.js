@@ -7,6 +7,7 @@ import WorkspaceIcon from "./WorkspaceIcon";
 import { hasTrainingAccounts } from "../training/trainingAccounts";
 import "./DailyObjectives.css";
 import RecommendedActivities from "./RecommendedActivities";
+import { RECOMMENDATIONS_UPDATED, readRecommendations } from "../training/recommendations";
 
 export default function DailyObjectives({ compact = false, weakness, checkDue }) {
   const { user, userDoc, membershipActive, authLoading, userDocLoading } = useAuth();
@@ -24,6 +25,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
     const timer = window.setInterval(update, 60000);
     window.addEventListener(TRAINING_CLOCK_UPDATED, update);
     window.addEventListener(DAILY_OBJECTIVES_UPDATED, update);
+    window.addEventListener(RECOMMENDATIONS_UPDATED, update);
     window.addEventListener("storage", update);
     window.addEventListener("focus", update);
     window.addEventListener("account:synced", update);
@@ -31,6 +33,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
       window.clearInterval(timer);
       window.removeEventListener(TRAINING_CLOCK_UPDATED, update);
       window.removeEventListener(DAILY_OBJECTIVES_UPDATED, update);
+      window.removeEventListener(RECOMMENDATIONS_UPDATED, update);
       window.removeEventListener("storage", update);
       window.removeEventListener("focus", update);
       window.removeEventListener("account:synced", update);
@@ -46,7 +49,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
   const objectives = dailyObjectives(membershipActive, completed, visionCount, patternCount);
   const count = objectives.filter(item => item.done).length;
   const next = objectives.find(item => !item.done);
-  const progress = <div className="daily-objectives-progress" role="progressbar" aria-label="Daily objectives" aria-valuemin={0} aria-valuemax={objectives.length} aria-valuenow={count}>
+  const progress = <div className={`daily-objectives-progress${next ? "" : " is-complete"}`} role="progressbar" aria-label="Daily objectives" aria-valuemin={0} aria-valuemax={objectives.length} aria-valuenow={count}>
     <span style={{ width: (count / objectives.length * 100) + "%" }} />
   </div>;
 
@@ -81,7 +84,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
       {objectives.map(item => <li key={item.key} data-objective={item.key}>
         <Link className={item.done ? "is-done" : ""} to={item.to}>
           <span className="daily-objectives-check" aria-label={item.done ? "Completed" : "Not completed"}>{item.done ? "✓" : <WorkspaceIcon name={item.icon} />}</span>
-          <span className="daily-objectives-task"><strong>{item.label}</strong><small>{item.detail}</small></span>
+          <span className="daily-objectives-task"><strong>{item.label}</strong><small>{item.done ? "Completed" : item.detail}</small></span>
           <WorkspaceIcon name="arrow" />
         </Link>
       </li>)}
@@ -89,6 +92,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
 
   if (!next) {
     const completionKey = uid + ":" + date;
+    const recommendationComplete = readRecommendations(uid, date).status === "complete";
     const expanded = expandedObjectives === completionKey;
     return <section className="daily-objectives daily-objectives-finished" aria-label="Daily objectives">
       <div className="daily-objectives-finished-row">
@@ -96,10 +100,11 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
           <span className="daily-objectives-finished-icon" aria-hidden="true">✓</span>
           <div className="daily-objectives-finished-copy">
             <div role="status">
-              <h2>Daily objectives complete</h2>
+              <h2>{recommendationComplete ? "Daily training complete" : "Daily objectives complete"}</h2>
               <div className="daily-objectives-finished-meta">
                 <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
                 <span aria-hidden="true">·</span>
+                {recommendationComplete && <><span aria-hidden="true">·</span><span>Recommendation complete</span><span aria-hidden="true">·</span></>}
                 <span>Resets tomorrow</span>
               </div>
             </div>
@@ -108,7 +113,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
             </button>
           </div>
         </div>
-        <RecommendedActivities key={completionKey} uid={uid} date={date} userDoc={userDoc} membershipActive={membershipActive} weakness={weakness} checkDue={checkDue} />
+        <RecommendedActivities key={completionKey} uid={uid} date={date} userDoc={userDoc} membershipActive={membershipActive} weakness={weakness} checkDue={checkDue} inlineCompletion />
       </div>
       {!expanded && <div className="daily-objectives-visually-hidden">{progress}</div>}
       <div id="daily-objectives-checklist" hidden={!expanded}>

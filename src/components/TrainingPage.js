@@ -522,7 +522,7 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
       </section>
     </div>
     <details className="training-track-explainer">
-      <summary>The secret to improvement</summary>
+      <summary>How to improve with daily training</summary>
       <div>
         <p>{PATTERN_INTRO}</p>
         <p><strong>The secret to getting better faster? Go below your usual puzzle rating.</strong></p>

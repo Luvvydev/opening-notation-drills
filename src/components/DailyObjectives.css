@@ -140,3 +140,52 @@
   .daily-objectives-finished .recommendations-featured .recommendations-action { margin-left: 0; justify-self: start; }
   .daily-objectives-finished .recommendations-footer { padding-left: 42px; gap: 0 8px; }
 }
+
+/* Training completion presentation; keep compact homepage layout intact. */
+.daily-objectives-progress.is-complete > span { background: #8de1aa; }
+.daily-objectives .daily-objectives-list a.is-done { background: rgba(65, 130, 90, .09); border-color: #385448; }
+.daily-objectives .daily-objectives-list a.is-done .daily-objectives-task strong { color: #a3d2b5; }
+.daily-objectives-finished-row { flex-direction: column; align-items: stretch; gap: 12px; }
+.daily-objectives-finished .recommendations { flex: none; padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--cd-border); }
+@media (max-width: 640px) {
+  .daily-objectives-finished-meta { line-height: 1.5; }
+  .daily-objectives .daily-objectives-continue { min-height: 44px; }
+  .daily-objectives .daily-objectives-view { min-height: 44px; }
+}
+
+/* Full-width optional practice row, scoped to completed daily objectives. */
+.daily-objectives-finished .recommendations-header > div {
+  width: 100%; justify-content: space-between; gap: 6px 12px;
+}
+.daily-objectives .daily-objectives-finished-row .recommendations-featured a {
+  width: 100%; box-sizing: border-box; min-height: 68px;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  grid-template-areas: "icon copy time action";
+  gap: 8px 12px; padding: 10px 12px;
+  border: 1px solid var(--cd-border);
+}
+.daily-objectives .daily-objectives-finished-row .recommendations-featured a:hover {
+  background: var(--cd-surface-raised);
+}
+.daily-objectives-finished .recommendations-featured li[data-access] .recommendations-copy strong {
+  color: var(--cd-text);
+}
+.daily-objectives-finished .recommendations-footer {
+  justify-content: space-between; padding-left: 0; gap: 4px 12px;
+}
+.daily-objectives-finished .recommendations-footer button:last-child { margin-left: auto; }
+@media (max-width: 640px) {
+  .daily-objectives-finished .recommendations-header > div {
+    flex-direction: column; align-items: flex-start; gap: 3px;
+  }
+  .daily-objectives .daily-objectives-finished-row .recommendations-featured a {
+    grid-template-columns: 34px minmax(0, 1fr);
+    grid-template-areas: "icon copy" "icon time" "action action";
+    gap: 6px 10px;
+  }
+  .daily-objectives-finished .recommendations-featured .recommendations-action {
+    margin: 4px 0 0; justify-self: stretch; min-height: 44px;
+    box-sizing: border-box;
+  }
+  .daily-objectives-finished .recommendations-footer button { min-height: 44px; }
+}

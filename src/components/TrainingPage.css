@@ -601,3 +601,16 @@
 .training-page .training-hub-group .training-track { --track-accent: var(--hub-accent); border-color: var(--hub-border); }
 .training-page .training-hub-group .training-track .training-action { background: var(--hub-accent); border-color: var(--hub-accent); color: #17191e; }
 .training-page .training-hub-group .training-track .training-action:hover { background: var(--hub-hover); border-color: var(--hub-hover); color: #17191e; }
+
+/* Training hub refinements: preserve the compact mobile card layout. */
+.training-page .training-opening-link { padding: 5px 9px; border: 1px solid #304355; border-radius: var(--cd-control-radius); color: #91b9df; }
+@media (min-width: 1171px) {
+  .training-track-grid .training-track-preview { max-width: 212px; }
+}
+@media (min-width: 1171px) and (max-height: 850px) {
+  .training-track-grid .training-track-preview { max-width: 175px; }
+}
+@media (max-width: 640px) {
+  .training-page .training-opening-link { min-height: 44px; }
+  .training-group-heading { flex-wrap: wrap; }
+}

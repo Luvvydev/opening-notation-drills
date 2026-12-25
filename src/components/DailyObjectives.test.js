@@ -147,9 +147,9 @@ test("selection is not completion and one completed option closes the list", () 
   const resumed = render(show());
   expect(resumed.getByRole("link", { name: /60 Second Rush.*Continue/ }).closest(".recommendations-featured")).toBeTruthy();
   act(() => { recordRecommendationActivity("player", "rush", { qualified: false }); });
-  expect(resumed.queryByText("✓ Recommendation complete")).toBeNull();
+  expect(resumed.queryByText("Recommendation complete")).toBeNull();
   act(() => { recordRecommendationActivity("player", "rush"); });
-  expect(resumed.getByText("✓ Recommendation complete")).toBeTruthy();
+  expect(resumed.getByText("Recommendation complete")).toBeTruthy();
   expect(resumed.queryByRole("region", { name: "Recommended for you" })).toBeNull();
 });
 
