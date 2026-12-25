@@ -478,22 +478,16 @@ class Home extends Component {
             <p className="home-hero-description">Import a game from Chess.com or Lichess, or practice an opening on the board.</p>
             <div className="home-hero-actions"><button className="home-primary-button" type="button" onClick={() => this.goToReview()}>Review a game free <WorkspaceIcon name="arrow" /></button><Link className="home-text-link" to="/openings/library">Browse openings <WorkspaceIcon name="arrow" /></Link></div>
             <p className="home-account-note">Unlimited game reviews and free opening lessons. No account needed.</p>
+            {(this.props.user || resume) && <div className="home-hero-progress">
+              {this.props.user && <DailyObjectives compact />}
+              {resume && <Link className="home-resume-row" to={`/openings?opening=${encodeURIComponent(resume.key)}`}><WorkspaceIcon name="openings" /><div><span>CONTINUE TRAINING</span><strong>{resume.title}</strong><small>{this.state.perOpening[resume.key].completed}/{resume.lines.length} lines learned</small></div><span>Continue <WorkspaceIcon name="arrow" /></span></Link>}
+            </div>}
           </div>
           <video className="home-overview-video" aria-label="ChessDrills overview" controls playsInline preload="none" poster={`${process.env.PUBLIC_URL}/media/homepage-overview.webp`} width="1920" height="1080">
             <source src={`${process.env.PUBLIC_URL}/media/homepage-overview.mp4`} type="video/mp4" />
             Your browser does not support embedded video.
           </video>
         </section>
-        <div className="home-workspace-content">
-          {this.props.user && <DailyObjectives compact />}
-          {resume && <Link className="home-resume-row" to={`/openings?opening=${encodeURIComponent(resume.key)}`}><WorkspaceIcon name="openings" /><div><span>CONTINUE TRAINING</span><strong>{resume.title}</strong><small>{this.state.perOpening[resume.key].completed}/{resume.lines.length} lines learned</small></div><span>Continue <WorkspaceIcon name="arrow" /></span></Link>}
-          <section className="home-training-section" aria-labelledby="home-training-heading"><div className="home-section-heading"><h2 id="home-training-heading">Choose your training</h2><span>Review a game or practice an opening.</span></div>
-            <div className="home-training-grid">
-              <button className="home-training-card" type="button" onClick={() => this.goToReview()}><div className="home-training-copy"><WorkspaceIcon name="review" /><div><h3>Game Review</h3><p>Enter your username, select a game, then review it and turn mistakes into puzzles.</p></div><WorkspaceIcon name="arrow" /></div></button>
-              <Link className="home-training-card" to="/openings/library"><div className="home-training-copy"><WorkspaceIcon name="openings" /><div><h3>Opening Drills</h3><p>Learn the ideas. Practice your variations.</p></div><WorkspaceIcon name="arrow" /></div></Link>
-            </div>
-          </section>
-        </div>
       </>}
       <section className="home-workspace-content home-library-section" aria-labelledby="home-library-heading">
         <div className="home-section-heading home-library-heading"><div><h1 hidden={!library} id={library ? "home-library-heading" : undefined}>Opening library</h1>{!library && <h2 id="home-library-heading">All openings</h2>}{library && <p>{OPENINGS.length} openings. Learn, practice, and build your own lines.</p>}</div><span className="home-library-summary">{OPENINGS.length} openings</span></div>

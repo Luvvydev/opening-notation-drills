@@ -82,7 +82,9 @@ test('guest homepage shows the full opening library without a separate puzzle sh
   expect(video.autoplay).toBe(false);
   expect(video.querySelector('source').getAttribute('src')).toContain('/media/homepage-overview.mp4');
   expect(screen.queryByLabelText('Interactive London opening demo')).toBeNull();
-  expect(screen.getByText(/Enter your username, select a game/)).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Choose your training' })).toBeNull();
+  expect(screen.queryByText(/Enter your username, select a game/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Review a game free' })).toBeTruthy();
 });
 
 test('the homepage primary action opens Game Review and the opening library stays accessible', () => {

@@ -244,3 +244,26 @@
   .home-library-toolbar { flex-wrap: wrap; }
   .home-library-summary { margin-left: 0; }
 }
+
+/* Compact homepage progress cards; the standalone library is unchanged. */
+.home-workspace-hero { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; padding-top: 32px; padding-bottom: 32px; }
+.home-hero-copy { max-width: 860px; min-width: 0; }
+.home-overview-video { max-width: 760px; justify-self: end; object-fit: contain; background: #000; }
+.home-hero-progress { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-top: 24px; }
+.home-hero-progress > .daily-objectives-resume, .home-hero-progress > .home-resume-row { min-width: 0; margin: 0; padding: 12px; gap: 10px; min-height: 88px; box-sizing: border-box; }
+.home-hero-progress .home-resume-row > div { flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 4px; }
+.home-hero-progress .home-resume-row > svg { flex: 0 0 20px; }
+.home-hero-progress .home-resume-row > span { font-size: 0; gap: 0; flex-shrink: 0; }
+.home-hero-progress .daily-objectives-resume-setup { display: grid; grid-template-columns: 34px minmax(0, 1fr); }
+.home-hero-progress .daily-objectives-resume-main { grid-column: 2; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.home-hero-progress .daily-objectives-resume-copy { overflow-wrap: anywhere; }
+.home-workspace-hero + .home-library-section { padding-top: 12px; }
+@media (max-width: 900px) {
+  .home-workspace-hero { grid-template-columns: 1fr; gap: 24px; }
+  .home-overview-video { max-width: 100%; justify-self: stretch; }
+  .home-hero-copy { max-width: none; }
+}
+@media (max-width: 700px) {
+  .home-workspace-hero { grid-template-columns: 1fr; gap: 20px; }
+  .home-hero-progress { grid-template-columns: 1fr; margin-top: 18px; }
+}
