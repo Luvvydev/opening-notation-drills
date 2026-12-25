@@ -24,7 +24,7 @@ const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const PatternTraining = lazy(() => import("./PatternTraining"));
 const BoardVision = lazy(() => import("./BoardVision"));
 const VisionPreview = lazy(() => import("./BoardVision").then(module => ({ default: module.VisionPreview })));
-const PATTERN_INTRO = "One game might give you one shot at spotting a fork. Ten minutes of Pattern Recognition training can give you a dozen.";
+const PATTERN_INTRO = "A single game might give you one opportunity to spot a knight fork. Ten minutes of Pattern Recognition training can give you a dozen.";
 const TRAINING_MEMBERSHIP_LINK = { pathname: "/about", state: { from: "/training" } };
 
 function MoveArrow({ move, orientation, id, correct }) {
@@ -525,10 +525,13 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
       <summary>How to improve with daily training</summary>
       <div>
         <p>{PATTERN_INTRO}</p>
-        <p><strong>The secret to getting better faster? Go below your usual puzzle rating.</strong></p>
-        <p>Pattern recognition sessions are included with Premium.</p>
-        <p>A hard puzzle can take five minutes to solve. Easier puzzles let you practice the same idea on different boards. Those forks, checks, and mates are patterns you'll encounter in your games. Harder puzzles build calculation skills, while easier puzzles give you more repetitions to develop pattern recognition.</p>
-        <p>Do that every day and you'll start seeing the fork before your opponent plays it. Then you start noticing pins and hanging pieces you used to play right past. <strong>That's what getting better at chess actually looks like.</strong></p>
+        <p><strong>Practice below your usual puzzle rating.</strong></p>
+        <p>A difficult puzzle can take five minutes to solve. Easier puzzles let you practice the same tactical ideas across different positions.</p>
+        <p>Imagine practicing knight forks every day for a week. In your next game, your opponent places their king and queen within reach of a knight fork. Instead of playing a routine developing move, you recognize the opportunity and win their queen.</p>
+        <p>The same applies defensively. You recognize when your own pieces are vulnerable to a fork and prevent it before it happens.</p>
+        <p>Harder puzzles develop calculation skills. Easier puzzles build the recognition skills that help you find those opportunities in real games.</p>
+        <p><strong>Every tactic you learn to recognize faster is another opportunity to win material, prevent a blunder or save time on the clock.</strong></p>
+        <p><em>Pattern Recognition training is included with Premium.</em></p>
       </div>
     </details>
   </>;
