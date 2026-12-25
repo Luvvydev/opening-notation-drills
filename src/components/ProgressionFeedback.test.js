@@ -95,5 +95,7 @@ test("only confirmed meaningful XP appears in the toast, duplicate and ordinary 
   act(() => publishProgressionDisplay(user.uid, bonus, true));
   expect(view.getByText("+55 XP")).toBeTruthy();
   expect(playProgressionSound).toHaveBeenCalledTimes(1);
-  expect(trackEvent).toHaveBeenCalledTimes(1);
+  expect(trackEvent).toHaveBeenCalledTimes(2);
+  expect(trackEvent).toHaveBeenNthCalledWith(1, "progression_reward", { reward_kind: "practice", xp: 5, level: 2 }, user, { persist: false });
+  expect(trackEvent).toHaveBeenNthCalledWith(2, "progression_reward", { reward_kind: "daily", xp: 55, level: 2 }, user, { persist: false });
 });

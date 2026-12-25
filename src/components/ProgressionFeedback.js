@@ -58,8 +58,8 @@ export default function ProgressionFeedback() {
       const detail = e.detail;
       if (detail?.uid !== uid || !(detail.awardedXp > 0)) return;
       const kind = detail.levelUp ? "level" : detail.dailyAwarded ? "daily" : detail.recommendationAwarded ? "recommendation" : null;
+      trackEvent("progression_reward", { reward_kind: kind || "practice", xp: detail.awardedXp, level: detail.view.level }, current.current.user, { persist: false });
       if (!kind) return; // Ordinary XP is banked in the navigation without sound.
-      trackEvent("progression_reward", { reward_kind: kind, xp: detail.awardedXp, level: detail.view.level }, current.current.user, { persist: false });
       show({ ...examples[kind], ...(kind === "level" ? { title: "Level " + detail.view.level + " reached" } : {}), xp: detail.awardedXp });
     };
     const preview = e => {
