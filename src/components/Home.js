@@ -469,15 +469,17 @@ class Home extends Component {
     const shown = sorted;
     const latest = OPENINGS.map((opening) => ({ opening, time: Math.max(Number((this.state.progress.openings[opening.key] || {}).lastPlayedAt) || 0, Number((this.state.learnProgress.openings[opening.key] || {}).lastPlayedAt) || 0) })).filter((item) => item.time > 0).sort((a, b) => b.time - a.time)[0];
     const resume = latest && latest.opening;
+    const signedIn = !!this.props.user;
+    const premium = signedIn && this.props.membershipActive;
 
     return <div className="home-page home-workspace">
       <SEO title={library ? "Chess Opening Library | ChessDrills" : "Free Chess Game Review & Opening Trainer | ChessDrills"} description={library ? "Browse free interactive opening lessons for White and Black, including the London System, Sicilian Defense and Italian Game." : "Free unlimited Chess.com and Lichess game review, interactive opening lessons, Fair Play scanning, Board Vision and personalized Premium Daily Training."} canonical={library ? "https://chessdrills.net/openings/library" : "https://chessdrills.net/home"} image="https://chessdrills.net/logo512.png" />
       {!library && <>
         <section className="home-workspace-hero" aria-labelledby="home-heading">
-          <div className="home-hero-copy"><p className="home-eyebrow">YOUR GAMES. YOUR TRAINING.</p><h1 id="home-heading">Review your games.<br />Practice your openings.</h1>
+          <div className="home-hero-copy"><p className="home-eyebrow">YOUR GAMES. YOUR TRAINING.</p><h1 id="home-heading">Review your games.<br />{premium ? "Train your weaknesses." : "Practice your openings."}</h1>
             <p className="home-hero-description">Import a game from Chess.com or Lichess, or practice an opening on the board.</p>
-            <div className="home-hero-actions"><button className="home-primary-button" type="button" onClick={() => this.goToReview()}>Review a game free <WorkspaceIcon name="arrow" /></button><Link className="home-text-link" to="/openings/library">Browse openings <WorkspaceIcon name="arrow" /></Link></div>
-            <p className="home-account-note">Unlimited game reviews and free opening lessons. No account needed.</p>
+            <div className="home-hero-actions"><button className="home-primary-button" type="button" onClick={() => this.goToReview()}>{signedIn ? "Review a game" : "Review a game free"} <WorkspaceIcon name="arrow" /></button><Link className="home-text-link" to="/openings/library">Browse openings <WorkspaceIcon name="arrow" /></Link></div>
+            <p className="home-account-note">{premium ? "Personalized training based on your games." : signedIn ? "Unlimited game reviews and opening practice." : "Unlimited game reviews and free opening lessons. No account needed."}</p>
             {(this.props.user || resume) && <div className="home-hero-progress">
               {this.props.user && <DailyObjectives compact />}
               {resume && <Link className="home-resume-row" to={`/openings?opening=${encodeURIComponent(resume.key)}`}><WorkspaceIcon name="openings" /><div><span>CONTINUE TRAINING</span><strong>{resume.title}</strong><small>{this.state.perOpening[resume.key].completed}/{resume.lines.length} lines learned</small></div><span>Continue <WorkspaceIcon name="arrow" /></span></Link>}
@@ -504,8 +506,8 @@ class Home extends Component {
 }
 
 function HomeWithAuth(props) {
-  const { user } = useAuth();
-  return <Home {...props} user={user} />;
+  const { user, membershipActive } = useAuth();
+  return <Home {...props} user={user} membershipActive={membershipActive} />;
 }
 
 export default HomeWithAuth;

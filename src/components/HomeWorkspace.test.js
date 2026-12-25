@@ -149,3 +149,15 @@ test('lesson guidance hides the answer until Hint and waits before Black replies
   screen.unmount();
   jest.useRealTimers();
 });
+
+test.each([
+  [false, 'Practice your openings.', 'Unlimited game reviews and opening practice.'],
+  [true, 'Train your weaknesses.', 'Personalized training based on your games.']
+])('signed-in homepage uses member copy (premium: %s)', (membershipActive, headline, note) => {
+  useAuth.mockReturnValue({ user: { uid: 'home-member' }, membershipActive, userDocLoading: true });
+  const screen = render(<MemoryRouter initialEntries={['/home']}><Route path="/home" component={Home} /></MemoryRouter>);
+  expect(screen.container.querySelector('#home-heading').textContent).toBe('Review your games.' + headline);
+  expect(screen.getByRole('button', { name: 'Review a game' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Review a game free' })).toBeNull();
+  expect(screen.getByText(note)).toBeTruthy();
+});
