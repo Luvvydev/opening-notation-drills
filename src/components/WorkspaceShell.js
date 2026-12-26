@@ -2,6 +2,7 @@ import React, { createContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import TopNav from './TopNav';
+import { lichessPilotEnabled, ONLINE_PATH } from '../online/lichessPilot';
 import WorkspaceIcon from './WorkspaceIcon';
 import logo from '../assets/chessdrillslogo.png';
 import './WorkspaceShell.css';
@@ -35,8 +36,13 @@ export default function WorkspaceShell({ children }) {
   const reviewing = ['/my-games', '/review'].includes(pathname);
   const trainingMode = pathname === '/training' ? new URLSearchParams(location.search).get('mode') : null;
   const training = trainingMode === 'patterns' || trainingMode === 'vision' || (trainingMode === 'mistakes' && Boolean(user && membershipActive));
-  const boardWorkspace = reviewing || training || pathname === '/practice' || pathname === '/openings' || pathname === '/demo';
+  const pilot = lichessPilotEnabled();
+  const onlinePlaying = pilot && pathname === ONLINE_PATH;
+  const computerPlaying = pilot && reviewing && new URLSearchParams(location.search).get('mode') === 'play';
+  const boardWorkspace = onlinePlaying || reviewing || training || pathname === '/practice' || pathname === '/openings' || pathname === '/demo';
   const activeMode = reviewMode;
+  const items = pilot ? navigation.map(item => item.mode === 'play'
+    ? { ...item, label: 'Play Chess', to: ONLINE_PATH, mode: undefined } : item) : navigation;
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1023px)');
@@ -86,7 +92,8 @@ export default function WorkspaceShell({ children }) {
     };
   }, [open, mobile]);
 
-  const selected = (item) => item.mode
+  const selected = (item) => pilot && item.to === ONLINE_PATH ? onlinePlaying || computerPlaying
+    : computerPlaying ? false : item.mode
     ? reviewing && activeMode === item.mode
     : item.to === '/openings/library' ? pathname.startsWith('/openings') || pathname === '/demo'
       : pathname === item.to;
@@ -108,7 +115,7 @@ export default function WorkspaceShell({ children }) {
             {mobile && <button type="button" className="workspace-icon-button" aria-label="Close menu" onClick={() => setOpen(false)}><WorkspaceIcon name="close" /></button>}
           </div>
           <nav aria-label="Training">
-            {navigation.map((item) => <Link key={item.label} to={item.to} className={`workspace-nav-link ${selected(item) ? 'is-active' : ''} ${item.secondary ? 'starts-group' : ''}`} aria-current={selected(item) ? 'page' : undefined} title={item.label} onClick={() => setOpen(false)}>
+            {items.map((item) => <Link key={item.label} to={item.to} className={`workspace-nav-link ${selected(item) ? 'is-active' : ''} ${item.secondary ? 'starts-group' : ''}`} aria-current={selected(item) ? 'page' : undefined} title={item.label} onClick={() => setOpen(false)}>
               <WorkspaceIcon name={item.icon} /><span>{item.label}</span>
             </Link>)}
             <a className="workspace-nav-link" href="/guides/" title="Guides"><WorkspaceIcon name="guide" /><span>Guides</span></a>

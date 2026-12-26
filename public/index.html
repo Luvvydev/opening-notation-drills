@@ -2,13 +2,17 @@
 <html lang="en">
   <head>
     <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18021865313"></script>
     <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-
-      gtag('config', 'AW-18021865313');
+      if (!["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) {
+        var googleTagScript = document.createElement("script");
+        googleTagScript.async = true;
+        googleTagScript.src = "https://www.googletagmanager.com/gtag/js?id=AW-18021865313";
+        document.head.appendChild(googleTagScript);
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function(){window.dataLayer.push(arguments);};
+        window.gtag('js', new Date());
+        window.gtag('config', 'AW-18021865313');
+      }
     </script>
     <meta charset="utf-8" />
     <script src="%PUBLIC_URL%/discovery-attribution.js"></script>

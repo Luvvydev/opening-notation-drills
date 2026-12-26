@@ -40,6 +40,9 @@ import { getConversionPosition, markWeaknessPractice, saveWeaknessHistory, weakn
 import { HintPieceMotion, hintArrowMotionStyle } from './HintMotion';
 import { startPieceMotion } from './pieceMotion';
 import { FAIR_PLAY_PROFILE_GAME_LIMIT, createFairPlayBatchAnalyzer, getFairPlayHistory, getFairPlayProfileScreening, getFairPlayReviewHighlights, getFairPlayReviewQueue, readFairPlayClocks, readFairPlayProfileGames, runFairPlayIndicator, saveFairPlayDepthCheck, saveFairPlayEvidence, saveFairPlayProfileGames, verifyFairPlayReviewMoves } from '../review/fairPlayIndicator';
+import useReviewBoardWidth from './useReviewBoardWidth';
+import { readCompletedPilotReview } from '../online/pilotReview';
+import { lichessPilotEnabled, ONLINE_PATH } from '../online/lichessPilot';
 import EvaluationBar, { LiveEvaluationBar } from './EvaluationBar';
 import { clamp, getPositionLabel, getPositionWinPercentage, getResultProperty, parseEvaluationResults, uciToMoveObject } from '../review/positionEvaluation';
 import { createReviewWorkerHandle, disposeReviewWorkerHandle, releaseIdleReviewPool, LEGACY_ENGINE_PATH, sendCommandsToWorker, WASM_ENGINE_PATH } from '../review/stockfishWorker';
@@ -2505,6 +2508,7 @@ function GameReview({ active = true }) {
   const guidedWeakness = weaknessGuide ? weaknessCategories.find(item => item.key === new URLSearchParams(location.search).get('category')) : null;
   const { user, userDoc, membershipActive, userDocLoading } = useAuth();
   const trainingAccounts = userDoc?.trainingAccounts;
+  const ownOnlineAvatar = userDoc?.avatar?.dataUrl || user?.photoURL;
   const trainingIdentityRef = useRef(null);
   trainingIdentityRef.current = { uid: user?.uid, accounts: trainingAccounts, loading: userDocLoading };
   const [accessMessage, setAccessMessage] = useState('');
@@ -2544,6 +2548,7 @@ function GameReview({ active = true }) {
   const reviewTrackedRef = useRef(false);
   const puzzleTrackedRef = useRef(false);
   const [currentPly, setCurrentPly] = useState(0);
+  const onlineReviewStartPendingRef = useRef(false);
   // A variation never modifies the imported game or its classified moves.
   const [reviewVariation, setReviewVariation] = useState(null);
   const [variationSelectedSquare, setVariationSelectedSquare] = useState(null);
@@ -2769,6 +2774,7 @@ function GameReview({ active = true }) {
 
   useEffect(() => {
     setOptionsOpen(false);
+    if (sidebarMode === 'moves') onlineReviewStartPendingRef.current = false;
   }, [sidebarMode]);
   const stagePlayerSummary = isMultiGameTraining && currentPuzzle
     ? {
@@ -2861,7 +2867,7 @@ function GameReview({ active = true }) {
     });
   }, [gameData, playerSummary, shouldMeasureFairPlay]);
   const fairPlayResult = fairPlay && fairPlay.game === gameData ? fairPlay.result : null;
-  const isMobileSummary = shouldShowLoadView || shouldShowOverviewView;
+  const isMobileSummary = shouldShowLoadView || (shouldShowOverviewView && !gameData?.onlinePilot);
 
   useEffect(() => {
     if (!active || !window.matchMedia('(max-width: 1100px)').matches) return undefined;
@@ -3572,6 +3578,7 @@ function GameReview({ active = true }) {
     setOfferDismissed(false);
     setPositionEval(null);
     setGameProgress(0);
+    onlineReviewStartPendingRef.current = false;
     setCurrentPly(0);
     exitReviewVariation();
     setSidebarMode('overview');
@@ -3654,6 +3661,40 @@ function GameReview({ active = true }) {
       queueAutoReview();
     }
   }, [user, active, hasLoadedGame, resetReviewStateFromParsed, queueAutoReview]);
+
+  const completedPilotKeyRef = useRef(null);
+  useEffect(() => {
+    if (!active || !user?.uid || !lichessPilotEnabled()) return;
+    const id = new URLSearchParams(location.search).get('onlineGame');
+    if (!id) { completedPilotKeyRef.current = null; return; }
+    const key = user.uid + ':' + id;
+    if (completedPilotKeyRef.current === key) return;
+    completedPilotKeyRef.current = key;
+    const completed = readCompletedPilotReview(user.uid, id);
+    const parsed = completed && parsePgn(completed.pgn, completed.color);
+    if (!parsed?.ok || parsed.moves.length !== completed.ply || parsed.headers.Site !== "https://lichess.org/" + id || parsed.result === "*") {
+      setSidebarMode('load');
+      setPackBuilderOpen(false);
+      setRemoteError('The completed online game is unavailable. Import it from Lichess.');
+      setStatusMessage('The completed online game is unavailable.');
+      return;
+    }
+    parsed.searchedPlayerSide = completed.color;
+    parsed.trainingAccount = { source: 'lichess', username: completed.username.toLowerCase(), side: completed.color };
+    parsed.fairPlayImport = { sourceType: 'lichess', id, rated: completed.rated };
+    parsed.onlinePilot = true;
+    unstable_batchedUpdates(() => {
+      setSource('lichess');
+      setSelectedRemoteGameId(id);
+      setRemoteUsername(completed.username);
+      setPackBuilderOpen(false);
+      setOptionsOpen(false);
+      resetReviewStateFromParsed(parsed, completed.pgn, completed.color);
+      onlineReviewStartPendingRef.current = true;
+      setCurrentPly(parsed.moves.length);
+      queueAutoReview();
+    });
+  }, [active, user, location.search, resetReviewStateFromParsed, queueAutoReview]);
 
   const handleLoadPgn = useCallback(async () => {
     const parsed = parsePgn(pgnText, orientation);
@@ -4857,61 +4898,8 @@ function GameReview({ active = true }) {
     return () => window.clearTimeout(timerId);
   }, [active]);
 
-  useEffect(() => {
-    const node = boardFrameRef.current;
-    if (!node || !active) return undefined;
 
-    let frame = null;
-    const update = () => {
-      if (frame) {
-        window.cancelAnimationFrame(frame);
-      }
-      frame = window.requestAnimationFrame(() => {
-        const viewportWidth = typeof window !== 'undefined' ? Number(window.innerWidth) || 0 : 0;
-        const frameWidth = node.clientWidth || 0;
-        const mobileCap = Math.max(160, viewportWidth - 20);
-        const viewportHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-        const workspaceTop = workspaceRef.current ? Math.max(0, workspaceRef.current.getBoundingClientRect().top) : 80;
-        // Reserve space for instructions, progress and touch controls before sizing the board.
-        const practiceCap = Math.max(160, Math.floor(viewportHeight - workspaceTop - (isCompactPractice ? 148 : 230)));
-        // Let the board use the viewport, reserving only the header and progress rail.
-        const desktopCap = Math.max(320, (window.innerHeight || 850) - 145);
-
-        const playEvalSpace = showPlayEvaluation ? (viewportWidth <= 720 ? 20 : 28) : 0;
-        let nextWidth;
-        if (viewportWidth && viewportWidth <= 1100) {
-          const mobileWidth = (frameWidth || mobileCap) - playEvalSpace;
-          nextWidth = Math.max(160, Math.min(mobileCap, mobileWidth, isCompactPractice || sidebarMode === 'moves' ? practiceCap : 620));
-        } else {
-          const reviewPanelWidth = viewportWidth >= 1700 ? 490 : viewportWidth >= 1500 ? 460 : 380;
-          const workspaceWidth = node.closest('.workspace-main')?.clientWidth || viewportWidth;
-          const sharedCap = Math.min(desktopCap - 30, viewportWidth - 520, workspaceWidth - reviewPanelWidth - 82);
-          const desktopWidth = frameWidth ? Math.min(sharedCap, frameWidth - Math.max(30, playEvalSpace)) : sharedCap;
-          nextWidth = Math.max(260, Math.min(desktopCap - 30, desktopWidth));
-        }
-
-        setBoardWidth(nextWidth);
-      });
-    };
-
-    update();
-    let observer = null;
-    if (window.ResizeObserver) {
-      observer = new window.ResizeObserver(update);
-      observer.observe(node);
-    }
-    window.addEventListener('resize', update);
-    if (window.visualViewport) window.visualViewport.addEventListener('resize', update);
-
-    return () => {
-      window.removeEventListener('resize', update);
-      if (window.visualViewport) window.visualViewport.removeEventListener('resize', update);
-      if (observer) observer.disconnect();
-      if (frame) {
-        window.cancelAnimationFrame(frame);
-      }
-    };
-  }, [active, hasLoadedGame, isCompactPractice, showPlayEvaluation, sidebarMode]);
+  useReviewBoardWidth({ boardFrameRef, workspaceRef, active, hasLoadedGame, isCompactPractice, showPlayEvaluation, sidebarMode, setBoardWidth });
 
   useEffect(() => {
     if (!active) return undefined;
@@ -4988,7 +4976,8 @@ function GameReview({ active = true }) {
     const site = String(headers.Site || '').toLowerCase();
     const shouldUseChessCom = source === 'chesscom' || site.indexOf('chess.com') !== -1;
 
-    setPlayerVisuals({ white: null, black: null });
+    const onlineAvatar = gameData.onlinePilot && gameData.searchedPlayerSide && ownOnlineAvatar;
+    setPlayerVisuals(onlineAvatar ? { white: null, black: null, [gameData.searchedPlayerSide]: onlineAvatar } : { white: null, black: null });
 
     if (!shouldUseChessCom) {
       return undefined;
@@ -5013,9 +5002,19 @@ function GameReview({ active = true }) {
     return () => {
       cancelled = true;
     };
-  }, [gameData, source, selectedRemoteGameId]);
+  }, [gameData, source, selectedRemoteGameId, ownOnlineAvatar]);
 
   const moveCount = gameData && gameData.moves ? gameData.moves.length : 0;
+  const openMoveReview = () => {
+    // Online handoff deliberately opens Overview at the final position.
+    // Start the first explicit review at move 1, but preserve later navigation
+    // and intentional jumps from the Overview classification list.
+    if (onlineReviewStartPendingRef.current && gameData?.onlinePilot && currentPly === moveCount && !reviewVariation) {
+      setCurrentPly(Math.min(1, moveCount));
+    }
+    onlineReviewStartPendingRef.current = false;
+    setSidebarMode('moves');
+  };
   /* eslint-enable react-hooks/rules-of-hooks */
   const reviewBoardFen = isReviewVariation && variationFen ? variationFen : isPlayMode && playStarted ? playFen : isPuzzleMode && currentPuzzle
     ? (isThreatTraining ? (threatBoardAnswer ? threatBoardAnswer.fen : threatReplay ? threatReplay.fens[threatReplayPly] : currentPuzzle.beforeFen) : explanationActive && explanationPosition ? explanationPosition.fen : puzzleFen)
@@ -5178,7 +5177,8 @@ function GameReview({ active = true }) {
               </div>
               <div className="gr-workspace-heading-actions">
                 {isCompactPractice ? <span className="gr-session-count" aria-label={`Puzzle ${puzzleIndex + 1} of ${activePuzzleQueue.length}`}>{puzzleIndex + 1} / {activePuzzleQueue.length}</span> : null}
-                {(hasLoadedGame || isMultiGameTraining) && sidebarMode !== 'load' && sidebarMode !== 'play' && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title="Import another game" aria-label="Import another game" onClick={() => { setSidebarMode('load'); setOptionsOpen(false); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
+                {(hasLoadedGame || isMultiGameTraining) && sidebarMode !== 'load' && sidebarMode !== 'play' && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title={(isPuzzleMode || sidebarMode === 'moves') && canOpenSingleGameViews ? 'Back to overview' : 'Import another game'} aria-label={(isPuzzleMode || sidebarMode === 'moves') && canOpenSingleGameViews ? 'Back to overview' : 'Import another game'} onClick={() => { setSidebarMode((isPuzzleMode || sidebarMode === 'moves') && canOpenSingleGameViews ? 'overview' : 'load'); setOptionsOpen(false); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
+                {isPlayMode && !isConversionMode && user?.uid && lichessPilotEnabled() && <Link className="gr-button gr-options-toggle gr-import-shortcut" title="Back to Play Chess" aria-label="Back to Play Chess" to={ONLINE_PATH}><FontAwesomeIcon icon={faArrowLeft} /></Link>}
                 {isConversionMode && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title="Back to mistake training" aria-label="Back to mistake training" onClick={() => { closeEngineBoard(); setSidebarMode('puzzles'); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
                 <button type="button" className="gr-button gr-options-toggle" onClick={() => setOptionsOpen((value) => !value)} aria-expanded={optionsOpen} aria-controls="gr-workspace-options">Options</button>
               </div>
@@ -5224,7 +5224,7 @@ function GameReview({ active = true }) {
                   <button
                     type="button"
                     className={`${canOpenSingleGameViews && sidebarMode === 'moves' ? 'gr-panel-gear is-active' : 'gr-panel-gear'} gr-tooltip-anchor`}
-                    onClick={() => canOpenSingleGameViews && setSidebarMode('moves')}
+                    onClick={() => canOpenSingleGameViews && openMoveReview()}
                     aria-label="Open Game Review"
                     data-tooltip="Game Review"
                     disabled={!canOpenSingleGameViews}
@@ -5587,7 +5587,7 @@ function GameReview({ active = true }) {
                       {!isThreatTraining && <div className="gr-puzzle-copy">{trainingSource === 'pack' ? 'This batch did not produce a strong queue of personalized training spots. Adjust the filters or build a new pack.' : 'This game did not produce a strong queue of better-move positions. Open the move review or load another game.'}</div>}
                       <div className="gr-inline-actions">
                         {!isMultiGameTraining ? (
-                          <button type="button" className="gr-button gr-button-primary" onClick={() => setSidebarMode('moves')}>
+                          <button type="button" className="gr-button gr-button-primary" onClick={openMoveReview}>
                             <FontAwesomeIcon icon={faListOl} />
                             <span>Open moves</span>
                           </button>
@@ -5841,7 +5841,7 @@ function GameReview({ active = true }) {
                       <button
                         type="button"
                         className={`gr-button ${mistakePuzzleCount > 0 ? '' : 'gr-button-primary '}gr-open-review-btn gr-open-review-btn-top`}
-                        onClick={() => setSidebarMode('moves')}
+                        onClick={openMoveReview}
                         disabled={!hasLoadedGame}
                       >
                         <FontAwesomeIcon icon={faListOl} />

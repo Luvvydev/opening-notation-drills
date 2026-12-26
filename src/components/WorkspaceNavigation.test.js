@@ -89,3 +89,20 @@ test.each([
   expect(screen.getByText('Daily practice').closest('.workspace-shell').classList.contains('is-board-workspace')).toBe(boardWorkspace);
   expect(screen.getByRole('link', { name: 'Training' }).getAttribute('aria-current')).toBe('page');
 });
+
+test.each(['/online-play', '/my-games?mode=play'])('pilot Play Chess uses the board workspace and keeps navigation selected at %s', url => {
+  const oldEnv = process.env.NODE_ENV;
+  const oldFlag = process.env.REACT_APP_LICHESS_PILOT;
+  process.env.NODE_ENV = 'development';
+  process.env.REACT_APP_LICHESS_PILOT = 'true';
+  try {
+    const screen = render(<MemoryRouter initialEntries={[url]}><WorkspaceShell><p>Play content</p></WorkspaceShell></MemoryRouter>);
+    expect(screen.getByText('Play content').closest('.workspace-shell').classList.contains('is-board-workspace')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Play Chess' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Game Review' }).getAttribute('aria-current')).toBeNull();
+  } finally {
+    process.env.NODE_ENV = oldEnv;
+    if (oldFlag === undefined) delete process.env.REACT_APP_LICHESS_PILOT;
+    else process.env.REACT_APP_LICHESS_PILOT = oldFlag;
+  }
+});

@@ -635,3 +635,81 @@ test("Profile training shortcut loads its designated account instead of a previo
     window.fetch = originalFetch;
   }
 });
+
+test('online handoff loads the exact finished game on Overview and retains the player orientation', async () => {
+  const oldEnv = process.env.NODE_ENV;
+  const oldFlag = process.env.REACT_APP_LICHESS_PILOT;
+  process.env.NODE_ENV = 'development';
+  process.env.REACT_APP_LICHESS_PILOT = 'true';
+  useAuth.mockReturnValue({ user: { uid: 'pilot-member' }, userDoc: { trainingAccounts: { lichess: 'Own' } }, authLoading: false });
+  const { completedPilotReview, saveCompletedPilotReview } = require('../online/pilotReview');
+  const game = { id: 'abcd1234', speed: 'rapid', initialFen: 'startpos', white: { id: 'other', name: 'Other', rating: 1030 },
+    black: { id: 'own', name: 'Own', rating: 1020 }, clock: { initial: 300000, increment: 5000 },
+    state: { moves: 'e2e4 e7e5 g1f3', status: 'resign', winner: 'black' } };
+  saveCompletedPilotReview(completedPilotReview('pilot-member', { id: 'own', username: 'Own' }, { game, phase: 'finished', color: 'black' }));
+  let view;
+  try {
+    view = render(<MemoryRouter initialEntries={['/my-games?onlineGame=abcd1234']}><ReviewWorkspace /></MemoryRouter>);
+    await view.findByText('Accuracy');
+    expect(view.getByRole('heading', { name: 'Overview' })).toBeTruthy();
+    await wait(() => {
+      expect(view.container.querySelector('.gr-board-player-bottom .gr-board-player-name').textContent).toBe('Own');
+      expect(view.container.querySelector('[data-testid="wN-f3"]')).toBeTruthy();
+      expect(view.container.querySelector('[data-testid="wP-e4"]')).toBeTruthy();
+      expect(view.container.querySelector('[data-testid="bP-e5"]')).toBeTruthy();
+    });
+    // First explicit move review should rewind, even if the engine is still analyzing.
+    fireEvent.click(view.getByRole('button', { name: /Review game|Open moves/i }));
+    expect(view.getByRole('heading', { name: 'Move Review' })).toBeTruthy();
+    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('1/3');
+    await wait(() => expect(view.container.querySelector('[data-testid="wN-g1"]')).toBeTruthy());
+    expect(view.container.querySelector('[data-testid="bP-e7"]')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Review the next move' }));
+    await wait(() => expect(view.container.querySelector('[data-testid="bP-e5"]')).toBeTruthy());
+    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('2/3');
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    await wait(() => expect(view.container.querySelector('[data-testid="wN-f3"]')).toBeTruthy());
+    fireEvent.click(view.getByRole('button', { name: 'Back to overview' }));
+    await view.findByText(/^Review game$/i);
+    expect(view.getByRole('heading', { name: 'Overview' })).toBeTruthy();
+    expect(view.getByText('Accuracy')).toBeTruthy();
+    expect(view.container.querySelector('.gr-board-player-bottom .gr-board-player-name').textContent).toBe('Own');
+    // Returning to a later Overview should preserve the user's move selection.
+    fireEvent.click(view.getByRole('button', { name: /^Review game$/i }));
+    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('3/3');
+    fireEvent.click(view.getByRole('button', { name: 'Options' }));
+    fireEvent.click(view.getByRole('button', { name: /Create practice puzzles from your mistakes|Practice \d+ mistakes from this game/ }));
+    expect(view.getByRole('heading', { name: 'Practice Mistakes' })).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Back to overview' }));
+    expect(view.getByRole('heading', { name: 'Overview' })).toBeTruthy();
+    expect(view.getByText('Accuracy')).toBeTruthy();
+    expect(view.container.querySelector('.gr-board-player-bottom .gr-board-player-name').textContent).toBe('Own');
+  } finally {
+    if (view) view.unmount();
+    sessionStorage.clear();
+    process.env.NODE_ENV = oldEnv;
+    if (oldFlag === undefined) delete process.env.REACT_APP_LICHESS_PILOT;
+    else process.env.REACT_APP_LICHESS_PILOT = oldFlag;
+  }
+});
+
+test('computer setup has a small pilot-only back link to the Play Chess lobby', async () => {
+  const oldEnv = process.env.NODE_ENV;
+  const oldFlag = process.env.REACT_APP_LICHESS_PILOT;
+  process.env.NODE_ENV = 'development';
+  process.env.REACT_APP_LICHESS_PILOT = 'true';
+  useAuth.mockReturnValue({ user: { uid: 'pilot-member' }, authLoading: false });
+  const view = render(<MemoryRouter initialEntries={['/my-games?mode=play']}><ReviewWorkspace /></MemoryRouter>);
+  try {
+    await view.findByRole('heading', { name: 'Play vs Computer' });
+    const back = view.getByRole('link', { name: 'Back to Play Chess' });
+    expect(back.getAttribute('href')).toBe('/online-play');
+    fireEvent.click(back);
+    await wait(() => expect(view.queryByRole('heading', { name: 'Play vs Computer' })).toBeNull());
+  } finally {
+    view.unmount();
+    process.env.NODE_ENV = oldEnv;
+    if (oldFlag === undefined) delete process.env.REACT_APP_LICHESS_PILOT;
+    else process.env.REACT_APP_LICHESS_PILOT = oldFlag;
+  }
+});

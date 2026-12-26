@@ -597,3 +597,9 @@
 .profile-reward-sounds { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 14px; font-size: 13px; color: #dce1e7; cursor: pointer; }
 .profile-reward-sounds input { accent-color: #e8c55d; width: 15px; height: 15px; margin: 0; }
 .profile-reward-sounds small { color: #a9adb5; font-size: 11px; }
+
+/* Local online-play connection uses the existing account form. */
+.profile-lichess-connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.profile-lichess-connection small { color: var(--cd-muted, #b2b6bf); }
+.profile-lichess-connection button { border: 1px solid var(--cd-border, #3b404a); border-radius: 6px; background: transparent; color: var(--cd-text, #edf0f4); font: inherit; padding: 6px 10px; cursor: pointer; }
+.profile-lichess-connection button:disabled { opacity: .45; cursor: not-allowed; }

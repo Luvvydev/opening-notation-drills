@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Redirect, Route } from 'react-router-dom';
+import { BrowserRouter, Redirect, Route, useLocation } from 'react-router-dom';
 import './App.css';
 import PublicHome from './auth/PublicHome';
 import { RouteSEO } from './components/SEO';
@@ -13,6 +13,7 @@ import WorkspaceShell from './components/WorkspaceShell';
 
 import { schedulePagePreloads } from './utils/preloadPages';
 import { publicProfileUrl } from './utils/publicProfileUrl';
+import { lichessPilotEnabled, ONLINE_PATH, clearForeignPilotState, readPilotActivity } from './online/lichessPilot';
 import { installProgressionClock, installProgressionDisplay } from './training/progressionClient';
 import { installRecommendationDiscoverySync } from './training/recommendationSync';
 import { installWeaknessCloudSync } from './review/weaknessCloudSync';
@@ -32,6 +33,7 @@ const DiscordCallback = lazy(() => import('./components/DiscordCallback'));
 const InstallAppPage = lazy(() => import('./components/InstallAppPage'));
 const PaymentReturn = lazy(() => import('./components/PaymentReturn'));
 const TrainingPage = lazy(() => import('./components/TrainingPage'));
+const LichessPilot = lazy(() => import('./components/LichessPilot'));
 const PublicProfile = lazy(() => import('./components/PublicProfile'));
 
 // Only warm main navigation routes; puzzle data and engine startup remain on demand.
@@ -88,6 +90,20 @@ function AnalyticsInstaller() {
   return null;
 }
 
+function PilotAccessGuard({ children }) {
+  const { user, authLoading } = useAuth();
+  const location = useLocation();
+  const enabled = lichessPilotEnabled();
+  const uid = user?.uid;
+  useEffect(() => {
+    if (enabled && !authLoading) clearForeignPilotState(uid);
+  }, [enabled, authLoading, uid]);
+  // On a full reload during a pilot game, do not mount training or engine pages.
+  if (enabled && authLoading) return null;
+  if (enabled && readPilotActivity(uid) && location.pathname !== ONLINE_PATH) return <Redirect to={ONLINE_PATH} />;
+  return children;
+}
+
 class StartupErrorBoundary extends React.Component {
   state = { failed: false };
 
@@ -128,6 +144,7 @@ class App extends React.Component {
             <StreakModal />
             <ProgressionFeedback />
 
+            <PilotAccessGuard>
             <WorkspaceShell>
             <Suspense fallback={<p className="workspace-review-loading" role="status">Loading page…</p>}>
               <Route exact path='/' component={PublicHome} />
@@ -173,9 +190,11 @@ class App extends React.Component {
 
               {/* Private profile must be exact so it doesn't swallow /profile/u/:username */}
               <ProtectedRoute exact path='/profile' component={Profile} />
+              {lichessPilotEnabled() && <ProtectedRoute exact path={ONLINE_PATH} component={LichessPilot} />}
             </Suspense>
             <ReviewWorkspace />
             </WorkspaceShell>
+            </PilotAccessGuard>
           </AuthProvider>
         </BrowserRouter>
       </div>

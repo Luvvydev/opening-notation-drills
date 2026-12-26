@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { doc, setDoc } from "firebase/firestore";
-import { db, serverTimestamp } from "../firebase";
+import { auth, db, serverTimestamp } from "../firebase";
 import { recordRecommendationActivity } from "../training/recommendations";
 import { normalizeTrainingAccounts } from "../training/trainingAccounts";
+import { lichessPilotEnabled, createPilotAuthorization, readPilotSession, consumeProfileUsername,
+  revokePilotSession, clearPilotSession } from "../online/lichessPilot";
 
 export default function TrainingAccountsSettings({ uid, accounts, suggestions = [], loading, openRequested }) {
   const saved = normalizeTrainingAccounts(accounts);
@@ -11,6 +13,9 @@ export default function TrainingAccountsSettings({ uid, accounts, suggestions = 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const details = useRef(null);
+  const pilot = lichessPilotEnabled();
+  const [connection, setConnection] = useState(() => pilot ? readPilotSession(uid) : null);
+  const [connecting, setConnecting] = useState(false);
   const dirty = chesscom.trim() !== saved.chesscom || lichess.trim() !== saved.lichess;
   useEffect(() => setChesscom(saved.chesscom), [saved.chesscom]);
   useEffect(() => setLichess(saved.lichess), [saved.lichess]);
@@ -19,6 +24,39 @@ export default function TrainingAccountsSettings({ uid, accounts, suggestions = 
     details.current.open = true;
     if (typeof details.current.scrollIntoView === "function") details.current.scrollIntoView({ block: "nearest" });
   }, [openRequested]);
+
+  useEffect(() => {
+    if (!pilot || loading) return;
+    const current = readPilotSession(uid);
+    setConnection(current);
+    try {
+      const verified = consumeProfileUsername(uid);
+      if (verified) setLichess(verified);
+    } catch (_) {}
+  }, [pilot, uid, loading, saved.lichess]);
+
+  const connect = async () => {
+    if (!uid || loading || connecting || busy) return;
+    setConnecting(true);
+    setError("");
+    try {
+      const url = await createPilotAuthorization(uid, lichess.trim(), true);
+      if (auth.currentUser?.uid === uid) window.location.assign(url);
+    } catch (err) { setError(err.message); setConnecting(false); }
+  };
+
+  const disconnect = async () => {
+    if (!connection || connecting || busy) return;
+    setConnecting(true);
+    setError("");
+    try {
+      await revokePilotSession(uid, connection.token);
+      setConnection(null);
+    } catch (err) {
+      if (err.status === 401) { clearPilotSession(uid); setConnection(null); }
+      else setError(err.message);
+    } finally { setConnecting(false); }
+  };
 
   const save = async event => {
     event.preventDefault();
@@ -55,6 +93,14 @@ export default function TrainingAccountsSettings({ uid, accounts, suggestions = 
         <div>
           <div className="profile-chess-account-label"><label htmlFor="training-lichess">Lichess</label>{lichess && <button type="button" aria-label="Remove Lichess account" disabled={loading || busy} onClick={() => setLichess("")}>Remove</button>}</div>
           <input id="training-lichess" aria-label="My Lichess username" list="training-lichess-names" value={lichess} onChange={e => setLichess(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={40} placeholder="Username" disabled={loading || busy} />
+          {pilot && <div className="profile-lichess-connection">
+            {connection ? <>
+              <small>Connected as <strong>{connection.account.username}</strong></small>
+              {lichess.toLowerCase() !== connection.account.username.toLowerCase() &&
+                <button type="button" disabled={loading || busy || connecting} onClick={() => setLichess(connection.account.username)}>Use connected username</button>}
+              <button type="button" disabled={loading || busy || connecting} onClick={disconnect}>Disconnect</button>
+            </> : <button type="button" disabled={loading || busy || connecting} onClick={connect}>{connecting ? "Connecting…" : "Connect Lichess"}</button>}
+          </div>}
         </div>
       </div>
       {[["chesscom", "training-chesscom-names"], ["lichess", "training-lichess-names"]].map(([source, id]) =>
