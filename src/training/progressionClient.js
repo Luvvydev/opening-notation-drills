@@ -6,6 +6,7 @@ import { clearProgressionDisplay, publishProgressionDisplay } from "./progressio
 
 let cachedUid;
 let cachedStatus;
+let prefetchedStatus;
 let enabled = false;
 let pending = false;
 let lastRefresh = 0;
@@ -17,6 +18,7 @@ function resetClock(uid) {
   generation++;
   cachedUid = undefined;
   cachedStatus = undefined;
+  prefetchedStatus = undefined;
   enabled = false;
   pending = false;
   lastRefresh = 0;
@@ -24,21 +26,55 @@ function resetClock(uid) {
   clearProgressionDisplay(uid);
 }
 
-export function loadProgressionClock(uid, refresh = false) {
-  if (!uid || auth?.currentUser?.uid !== uid) return Promise.resolve(false);
+function selectAccount(uid) {
+  if (!uid || auth?.currentUser?.uid !== uid) return false;
   if (cachedUid !== uid) {
     resetClock(cachedUid);
     cachedUid = uid;
   }
+  return true;
+}
+
+// Read the server snapshot while account sync runs. Clock initialization and
+// discovery claims still wait for the existing account-sync boundary.
+export function installProgressionDisplay(uid) {
+  if (!selectAccount(uid)) return undefined;
+  if (!cachedStatus && !prefetchedStatus) {
+    const attemptGeneration = generation;
+    const request = Promise.resolve().then(() => httpsCallable(functions, "progressionStatus")({}))
+      .then(result => {
+        if (generation === attemptGeneration && cachedUid === uid && auth?.currentUser?.uid === uid) {
+          publishProgressionDisplay(uid, result.data);
+          return result;
+        }
+      }).catch(() => {
+        // If the background request failed before sync finished, allow the
+        // normal clock installer to retry instead of consuming that failure.
+        if (prefetchedStatus === request) prefetchedStatus = undefined;
+      });
+    prefetchedStatus = request;
+  }
+  return () => resetClock(uid);
+}
+
+export function loadProgressionClock(uid, refresh = false) {
+  if (!selectAccount(uid)) return Promise.resolve(false);
   // Disabled progression makes one status request per sign-in. Active clocks
   // resynchronize after a device wakes, reconnects, or returns to the tab.
   if (!cachedStatus || (refresh && enabled && !pending && Math.abs(Date.now() - lastRefresh) >= 60000)) {
     const attemptGeneration = generation;
     const isCurrent = () => generation === attemptGeneration && cachedUid === uid && auth?.currentUser?.uid === uid;
     pending = true;
-    cachedStatus = Promise.resolve().then(() => httpsCallable(functions, "progressionStatus")({}))
+    const prefetched = prefetchedStatus;
+    const request = prefetched || Promise.resolve().then(() => httpsCallable(functions, "progressionStatus")({}));
+    prefetchedStatus = undefined;
+    cachedStatus = request
       .then(async result => {
+        if (!isCurrent()) return false;
+        if (!result) throw new Error("progression_status_unavailable");
         let status = result.data;
+        // The XP snapshot can render before an uninitialized clock is pinned.
+        if (!prefetched && status?.enabled && !status.timeZone) publishProgressionDisplay(uid, status);
         if (status?.enabled && !status.timeZone && isCurrent()) {
           const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
           // Clock initialization returns time-zone fields, not the XP snapshot.

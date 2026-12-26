@@ -49,3 +49,15 @@ test("ordinary earned XP accumulates briefly in the navigation without shifting 
   expect(view.queryByText(/Local preview/)).toBeNull();
   act(() => clearProgressionDisplay(uid));
 });
+
+
+test("returning account displays cached XP immediately and disabled response removes it", () => {
+  const uid = "cached-display";
+  localStorage.setItem("chessdrills.progressionDisplay.v1", JSON.stringify({ uid, savedAt: Date.now(), view: sample }));
+  const view = render(<MemoryRouter><NavigationProgression uid={uid} /><ProfileProgression uid={uid} /></MemoryRouter>);
+  expect(view.getByRole("link", { name: /Level 8/ })).toBeTruthy();
+  expect(view.getByRole("progressbar")).toBeTruthy();
+  act(() => publishProgressionDisplay(uid, { enabled: false }));
+  expect(view.queryByRole("link", { name: /Level 8/ })).toBeNull();
+  expect(view.queryByRole("progressbar")).toBeNull();
+});

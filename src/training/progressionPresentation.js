@@ -1,7 +1,22 @@
 // Presentation only: never calculate, issue or persist rewards here.
+// The browser cache is only a last-known display, never reward evidence.
 export const PROGRESSION_DISPLAY_UPDATED = "chessdrills:progression-display";
 export const PROGRESSION_PREVIEW_FEEDBACK = "chessdrills:progression-preview-feedback";
 const snapshots = new Map();
+const DISPLAY_CACHE_KEY = "chessdrills.progressionDisplay.v1";
+const DISPLAY_CACHE_MAX_AGE = 60 * 60 * 1000;
+
+export function readCachedProgressionDisplay(uid) {
+  if (!uid) return null;
+  try {
+    const cached = JSON.parse(localStorage.getItem(DISPLAY_CACHE_KEY));
+    const age = Date.now() - cached?.savedAt;
+    if (cached?.uid !== uid || !Number.isSafeInteger(cached.savedAt) ||
+        age < 0 || age >= DISPLAY_CACHE_MAX_AGE || !validProgression(cached.view)) return null;
+    const { level, xp, levelXp, levelTargetXp } = cached.view;
+    return { level, xp, levelXp, levelTargetXp };
+  } catch (_) { return null; }
+}
 
 export function validProgression(status) {
   return Boolean(status && Number.isSafeInteger(status.level) && status.level >= 1 &&
@@ -15,7 +30,16 @@ export function readProgressionDisplay(uid) {
 }
 
 export function clearProgressionDisplay(uid) {
-  if (snapshots.delete(uid)) window.dispatchEvent(new CustomEvent(PROGRESSION_DISPLAY_UPDATED, { detail: { uid } }));
+  if (!uid) return;
+  let cleared = snapshots.delete(uid);
+  try {
+    const cached = JSON.parse(localStorage.getItem(DISPLAY_CACHE_KEY));
+    if (cached?.uid === uid) {
+      localStorage.removeItem(DISPLAY_CACHE_KEY);
+      cleared = true;
+    }
+  } catch (_) {}
+  if (cleared) window.dispatchEvent(new CustomEvent(PROGRESSION_DISPLAY_UPDATED, { detail: { uid } }));
 }
 
 export function publishProgressionDisplay(uid, status, claim = false) {
@@ -26,6 +50,7 @@ export function publishProgressionDisplay(uid, status, claim = false) {
   if (previous && status.xp < previous.xp) return; // delayed refresh cannot roll back a recent award
   const view = { level: status.level, xp: status.xp, levelXp: status.levelXp, levelTargetXp: status.levelTargetXp };
   snapshots.set(uid, view);
+  try { localStorage.setItem(DISPLAY_CACHE_KEY, JSON.stringify({ uid, savedAt: Date.now(), view })); } catch (_) {}
   const awardedXp = claim && status.awarded === true && Number.isSafeInteger(status.awardedXp) &&
     status.awardedXp > 0 && (!previous || view.xp > previous.xp) ? status.awardedXp : 0;
   window.dispatchEvent(new CustomEvent(PROGRESSION_DISPLAY_UPDATED, {

@@ -108,3 +108,62 @@ test("initializing the account clock preserves the server XP snapshot for displa
   expect(await loadProgressionClock("new-clock-display")).toBe(true);
   expect(readProgressionDisplay("new-clock-display")).toEqual({ level: 1, xp: 0, levelXp: 0, levelTargetXp: 75 });
 });
+
+
+test("progression status preloads during account sync without initializing the clock or claiming XP", async () => {
+  const { installProgressionDisplay, loadProgressionClock } = require("./progressionClient");
+  const { readProgressionDisplay } = require("./progressionPresentation");
+  const uid = "preload-user";
+  auth.currentUser = { uid };
+  const summary = { enabled: true, level: 1, xp: 0, levelXp: 0, levelTargetXp: 75 };
+  let resolveStatus;
+  const status = jest.fn(() => new Promise(resolve => { resolveStatus = resolve; }));
+  const clock = jest.fn().mockResolvedValue({ data: { enabled: true, timeZone: "UTC", serverNowMs: 1798100000000 } });
+  httpsCallable.mockImplementation((_, name) => ({ progressionStatus: status, progressionClock: clock }[name]));
+  const off = installProgressionDisplay(uid);
+  try {
+    await Promise.resolve();
+    expect(status).toHaveBeenCalledTimes(1);
+    resolveStatus({ data: summary });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(readProgressionDisplay(uid)).toMatchObject({ xp: 0, level: 1 });
+    expect(clock).not.toHaveBeenCalled();
+    expect(await loadProgressionClock(uid)).toBe(true);
+    expect(clock).toHaveBeenCalledTimes(1);
+    expect(status).toHaveBeenCalledTimes(1);
+  } finally { off(); }
+});
+
+test("late preloaded response cannot publish a previous account's XP", async () => {
+  const { installProgressionDisplay } = require("./progressionClient");
+  const { readProgressionDisplay, readCachedProgressionDisplay } = require("./progressionPresentation");
+  const uid = "preload-stale";
+  auth.currentUser = { uid };
+  let resolveStatus;
+  httpsCallable.mockImplementation(() => () => new Promise(resolve => { resolveStatus = resolve; }));
+  const off = installProgressionDisplay(uid);
+  await Promise.resolve();
+  off();
+  auth.currentUser = { uid: "preload-new" };
+  resolveStatus({ data: { enabled: true, level: 1, xp: 0, levelXp: 0, levelTargetXp: 75 } });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(readProgressionDisplay(uid)).toBeNull();
+  expect(readCachedProgressionDisplay(uid)).toBeNull();
+});
+
+
+test("a failed early status request can retry once account sync finishes", async () => {
+  const { installProgressionDisplay, loadProgressionClock } = require("./progressionClient");
+  const uid = "preload-retry";
+  auth.currentUser = { uid };
+  const status = jest.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+    data: { enabled: true, level: 1, xp: 0, levelXp: 0, levelTargetXp: 75, timeZone: "UTC", serverNowMs: 1798100000000 }
+  });
+  httpsCallable.mockImplementation(() => status);
+  const off = installProgressionDisplay(uid);
+  try {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(await loadProgressionClock(uid)).toBe(true);
+    expect(status).toHaveBeenCalledTimes(2);
+  } finally { off(); }
+});

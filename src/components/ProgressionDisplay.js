@@ -2,10 +2,10 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../firebase";
-import { PROGRESSION_DISPLAY_UPDATED, previewProgression, readProgressionDisplay } from "../training/progressionPresentation";
+import { PROGRESSION_DISPLAY_UPDATED, previewProgression, readCachedProgressionDisplay, readProgressionDisplay } from "../training/progressionPresentation";
 import "./ProgressionDisplay.css";
 
-export function useProgression(uid) {
+export function useProgression(uid, allowCached = true) {
   const [, refresh] = useState(0);
   useEffect(() => {
     const update = e => { if (e.detail?.uid === uid) refresh(n => n + 1); };
@@ -13,7 +13,7 @@ export function useProgression(uid) {
     refresh(n => n + 1);
     return () => window.removeEventListener(PROGRESSION_DISPLAY_UPDATED, update);
   }, [uid]);
-  return readProgressionDisplay(uid) || previewProgression(uid);
+  return readProgressionDisplay(uid) || previewProgression(uid) || (allowCached ? readCachedProgressionDisplay(uid) : null);
 }
 
 const number = n => n.toLocaleString();
@@ -71,7 +71,7 @@ export function ProfileProgression({ uid }) {
 
 // Public reads expose only the server-owned XP summary.
 export function usePublicProgression(uid, viewerUid, publicEnabled = true) {
-  const own = useProgression(uid === viewerUid ? uid : null);
+  const own = useProgression(uid === viewerUid ? uid : null, false);
   const [result, setResult] = useState(null);
   useEffect(() => {
     if (!publicEnabled || !uid || (own && !own.preview)) return undefined;
