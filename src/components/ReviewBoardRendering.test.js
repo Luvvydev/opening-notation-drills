@@ -713,3 +713,59 @@ test('computer setup has a small pilot-only back link to the Play Chess lobby', 
     else process.env.REACT_APP_LICHESS_PILOT = oldFlag;
   }
 });
+
+test('computer resignation opens the result popup and reviews the completed transcript', async () => {
+  const view = render(<MemoryRouter initialEntries={['/my-games?mode=play']}><ReviewWorkspace /></MemoryRouter>);
+  const clickSquare = square => fireEvent.click(view.container.querySelector('[data-squareid="' + square + '"]'));
+  try {
+    fireEvent.change(await view.findByLabelText('Choose your opening'), { target: { value: 'london' } });
+    fireEvent.change(view.getByLabelText('Training scenario'), { target: { value: 'queen' } });
+    fireEvent.click(view.getByText('Play my opening'));
+    await view.findByText('London vs Early Queen Attacks');
+    clickSquare('d2');
+    clickSquare('d4');
+    await view.findByText('1. d4 d5');
+    await wait(() => expect(view.getByRole('button', { name: 'Resign' }).disabled).toBe(false));
+    fireEvent.click(view.getByRole('button', { name: 'Resign' }));
+    expect(view.getByRole('dialog', { name: 'You lost' })).toBeTruthy();
+    expect(view.container.querySelector('[data-testid="wP-d4"]')).toBeTruthy();
+    await wait(() => expect(view.getByRole('button', { name: 'Game Review' }).disabled).toBe(false));
+    fireEvent.click(view.getByRole('button', { name: 'Game Review' }));
+    await view.findByRole('heading', { name: 'Overview' });
+    expect(view.container.querySelector('[data-testid="wP-d4"]')).toBeTruthy();
+    expect(view.container.querySelector('[data-testid="bP-d5"]')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: /Review game|Open moves/i }));
+    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('1/2');
+  } finally { view.unmount(); }
+}, 12000);
+
+test('finished-game popup analysis uses actual classified moves and never starts for an unfinished PGN', async () => {
+  const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
+  let started = 0;
+  class PreviewStockfish extends TestStockfish {
+    constructor() { super(); started += 1; }
+    postMessage(command) {
+      if (command.startsWith('position fen ')) { this.fen = command.slice(13); return; }
+      if (command.startsWith('go ')) {
+        const chess = new Chess(this.fen);
+        const move = chess.moves({ verbose: true })[0];
+        const uci = move.from + move.to + (move.promotion || '');
+        setTimeout(() => {
+          this.onmessage({ data: 'info depth 12 multipv 1 score cp 0 pv ' + uci });
+          this.onmessage({ data: 'bestmove ' + uci });
+        }, 1);
+      } else super.postMessage(command);
+    }
+  }
+  window.Worker = PreviewStockfish;
+  const { analyzeFinishedGame } = await import('./GameReview');
+  const controller = new AbortController();
+  const review = { pgn: '[Result "1-0"]\n\n1. a3 1-0', uid: 'preview', color: 'white', ply: 1 };
+  try {
+    expect(await analyzeFinishedGame({ ...review, pgn: '1. a3 *' }, controller.signal)).toBeNull();
+    expect(started).toBe(0);
+    const result = await analyzeFinishedGame(review, controller.signal);
+    expect(result.summary).toContain('You won.');
+    expect(result.counts.best + result.counts.critical + result.counts.excellent).toBe(1);
+  } finally { controller.abort(); }
+}, 12000);

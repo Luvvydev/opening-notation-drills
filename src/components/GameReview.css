@@ -5295,3 +5295,11 @@
 .gr-move-badge-tricky, .gr-count-icon-tricky { color: #c4a4f5; background: rgba(167,124,229,.18); }
 .gr-insight-bubble-tricky { border-color: rgba(167,124,229,.48); background: rgba(167,124,229,.08); }
 .gr-overview-count-tricky { --gr-class-color: #a77ce5; }
+
+.gr-fair-report-toggle { display: inline-flex; align-items: center; justify-content: flex-start; gap: 5px; background: transparent; border: 0; color: inherit; padding: 0; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.gr-fair-report-toggle span { color: #b8a5e9; font-size: 14px; }
+.gr-fair-report { grid-column: 1 / -1; display: grid; gap: 8px; border: 1px solid #ffffff18; border-radius: 8px; padding: 12px; font-size: 12px; color: #c0c5cf; }
+.gr-fair-report p { margin: 0; line-height: 1.4; }
+.gr-fair-report a { color: #d2c3ff; }
+.gr-fair-report textarea { width: 100%; box-sizing: border-box; background: #11141b; color: #d4d8e1; border: 1px solid #404552; border-radius: 5px; padding: 8px; font: inherit; resize: vertical; }
+.gr-fair-report-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between; }

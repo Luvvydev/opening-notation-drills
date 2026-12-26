@@ -33,6 +33,8 @@ import { OPENING_CATALOG } from '../openings/openingCatalog';
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from '../theme/boardThemes';
 import { TRAINING_SCENARIOS, getScenarioReply, getScenarioStartMoves, getRepertoireReply, getAggressiveRepertoireReply, supportsOpeningAttack } from '../data/aggressionTraining';
 import './GameReview.css';
+import FairPlayReport, { getReportEvidence } from './FairPlayReport';
+import { withCheckHighlight } from './liveGameFeedback';
 import { getReviewTeaching, getReviewSkills, reviewColors } from '../review/reviewTeaching';
 import { estimateGameRatings } from '../review/gameRating';
 import { buildThreatSession, findMateInOne } from '../review/threatTraining';
@@ -44,6 +46,7 @@ import useReviewBoardWidth from './useReviewBoardWidth';
 import { readCompletedPilotReview } from '../online/pilotReview';
 import { lichessPilotEnabled, ONLINE_PATH } from '../online/lichessPilot';
 import EvaluationBar, { LiveEvaluationBar } from './EvaluationBar';
+import GameResultPopup from './GameResultPopup';
 import { clamp, getPositionLabel, getPositionWinPercentage, getResultProperty, parseEvaluationResults, uciToMoveObject } from '../review/positionEvaluation';
 import { createReviewWorkerHandle, disposeReviewWorkerHandle, releaseIdleReviewPool, LEGACY_ENGINE_PATH, sendCommandsToWorker, WASM_ENGINE_PATH } from '../review/stockfishWorker';
 import { trackEvent, getExperimentVariant } from '../utils/trackEvent';
@@ -2018,7 +2021,89 @@ function getOverviewSummary(game, analysis) {
   if (values.every(v => v >= 35 && v <= 65)) add(45, 'Neither player managed to pull far ahead in this closely contested game.');
   if (game.result === '1/2-1/2' && values.some(v => v >= 75 || v <= 25)) add(42, 'The game ended in a draw despite a clear advantage at one point.');
   if (values.some(v => v >= 75) && values.some(v => v <= 25)) add(48, 'Both players held a clear advantage at different points in the game.');
-  return candidates.sort((a,b) => b.priority-a.priority)[0]?.text || 'The game is ready to review. Explore the moves to see where each player could improve.';
+  const insight = candidates.sort((a,b) => b.priority-a.priority)[0]?.text || 'Explore the moves to see where each player could improve.';
+  const winner = game.result === '1-0' ? 'white' : game.result === '0-1' ? 'black' : null;
+  if (game.result === '1/2-1/2') return 'The game ended in a draw. ' + insight;
+  if (!winner) return insight;
+  if (!game.searchedPlayerSide) return (winner === 'white' ? 'White' : 'Black') + ' won. ' + insight;
+  if (game.searchedPlayerSide === winner) return 'You won. ' + insight;
+  const strong = moves.filter(move => move.color === game.searchedPlayerSide[0] && ['brilliant', 'critical', 'best', 'excellent'].includes(move.classification)).length;
+  return 'You lost.' + (strong ? ' You still found ' + strong + ' strong ' + (strong === 1 ? 'move.' : 'moves.') : '') + ' ' + insight;
+}
+
+// The result popup uses the same classification and verification pipeline as
+// Game Review. Keep at most one completed result in memory for the handoff.
+let finishedPreview = null;
+export async function analyzeFinishedGame(review, signal) {
+  if (signal.aborted) return null;
+  const parsed = parsePgn(review.pgn, review.color);
+  if (!parsed.ok || !['1-0', '0-1', '1/2-1/2'].includes(parsed.result) ||
+      parsed.moves.length !== review.ply || !['white', 'black'].includes(review.color)) return null;
+  parsed.searchedPlayerSide = review.color;
+  const depth = DEFAULT_DEPTH, multiPv = DEFAULT_MULTI_PV;
+  const handles = [];
+  const dispose = () => handles.forEach(disposeReviewWorkerHandle);
+  const isCurrent = () => !signal.aborted;
+  signal.addEventListener('abort', dispose, { once: true });
+  try {
+    let first;
+    try { first = await createReviewWorkerHandle(WASM_ENGINE_PATH, multiPv, signal); }
+    catch (error) {
+      if (!isCurrent()) return null;
+      first = await createReviewWorkerHandle(LEGACY_ENGINE_PATH, multiPv, signal);
+    }
+    handles.push(first);
+    if (!isCurrent()) return null;
+    // Use the same hardware-based limit as normal review.
+    await Promise.all(Array.from({ length: getReviewWorkerCount() - 1 }, async () => {
+      try {
+        const handle = await createReviewWorkerHandle(first.enginePath, multiPv, signal);
+        if (isCurrent()) handles.push(handle);
+        else disposeReviewWorkerHandle(handle);
+      } catch (_) {}
+    }));
+    if (!isCurrent()) return null;
+    const positions = new Array(parsed.positions.length);
+    const evaluations = new Map();
+    const makeEvaluator = handle => async (fen, options) => {
+      if (!isCurrent()) throw new Error('Game analysis cancelled.');
+      const key = getEvaluationCacheKey(fen, options.depth, options.multiPv, options.searchMoves);
+      if (evaluations.has(key)) return evaluations.get(key);
+      const mate = getWhoIsCheckmated(fen);
+      const result = mate ? { lines: [{ pv: [], depth: 0, multiPv: 1, mate: mate === 'w' ? -1 : 1 }] } :
+        getIsStalemate(fen) ? { lines: [{ pv: [], depth: 0, multiPv: 1, cp: 0 }] } :
+        await evaluateOnReviewHandle(handle, fen, { ...options, isCurrent });
+      if (!isCurrent() || !result?.lines?.length) throw new Error('Game analysis incomplete.');
+      evaluations.set(key, result);
+      return result;
+    };
+    const evaluators = handles.map(makeEvaluator);
+    let cursor = 0;
+    await Promise.all(evaluators.map(async evaluate => {
+      while (isCurrent() && cursor < parsed.positions.length) {
+        const i = cursor++;
+        positions[i] = await evaluate(parsed.positions[i].fen, { depth, multiPv });
+      }
+    }));
+    if (!isCurrent()) return null;
+    const moves = await classifyEvaluatedGame(parsed.moves, positions, {
+      depth, multiPv, isCurrent, evaluateFen: evaluators[0], verificationEvaluators: evaluators,
+      trickyGame: parsed,
+    });
+    if (!moves || !isCurrent()) return null;
+    const analysis = { positions, depth, multiPv, accuracy: computeAccuracy(positions), acpl: computeAcpl(positions, moves) };
+    const game = { ...parsed, moves };
+    finishedPreview = { pgn: review.pgn, color: review.color, uid: review.uid, moves, analysis, enginePath: first.enginePath };
+    return { counts: getMoveClassificationCounts(moves)[review.color], summary: getOverviewSummary(game, analysis) };
+  } finally {
+    signal.removeEventListener('abort', dispose);
+    dispose();
+  }
+}
+function takeFinishedPreview(pgn, color, uid) {
+  const preview = finishedPreview;
+  finishedPreview = null;
+  return preview?.pgn === pgn && preview.color === color && preview.uid === uid ? preview : null;
 }
 
 function OverviewEvaluationGraph({ positions, moves }) {
@@ -2563,6 +2648,7 @@ function GameReview({ active = true }) {
   const [positionEval, setPositionEval] = useState(null);
   const [gameAnalysis, setGameAnalysis] = useState(null);
   const [fairPlay, setFairPlay] = useState(null);
+  const [fairPlayReportOpen, setFairPlayReportOpen] = useState(false);
   const [gameProgress, setGameProgress] = useState(0);
   const [statusMessage, setStatusMessage] = useState('Load a game to start review.');
   const [copied, setCopied] = useState(false);
@@ -2599,6 +2685,8 @@ function GameReview({ active = true }) {
     try { return window.localStorage.getItem(PLAY_EVALUATION_KEY) === 'true'; } catch (_) { return false; }
   });
   const [playResult, setPlayResult] = useState('');
+  const [playResultDismissed, setPlayResultDismissed] = useState(false);
+  const playedResultSound = useRef(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [sidebarMode, setSidebarMode] = useState('load');
@@ -2867,7 +2955,10 @@ function GameReview({ active = true }) {
     });
   }, [gameData, playerSummary, shouldMeasureFairPlay]);
   const fairPlayResult = fairPlay && fairPlay.game === gameData ? fairPlay.result : null;
-  const isMobileSummary = shouldShowLoadView || (shouldShowOverviewView && !gameData?.onlinePilot);
+  const fairPlayEvidence = getReportEvidence(gameData, fairPlayResult);
+  const reportingPgn = gameData?.pgn;
+  useEffect(() => { setFairPlayReportOpen(false); }, [reportingPgn]);
+  const isMobileSummary = shouldShowLoadView || (shouldShowOverviewView && !gameData?.onlinePilot && !gameData?.postGameReview);
 
   useEffect(() => {
     if (!active || !window.matchMedia('(max-width: 1100px)').matches) return undefined;
@@ -2919,12 +3010,13 @@ function GameReview({ active = true }) {
     });
   }, []);
 
-  const playSfx = useCallback((key) => {
+  const playSfx = useCallback((key, exclusive = false) => {
     if (!reviewSettings || !reviewSettings.playSounds) return;
     const audio = sfxRef.current && sfxRef.current[key];
     if (!audio) return;
 
     try {
+      if (exclusive) Object.values(sfxRef.current).forEach(other => { if (other !== audio) other.pause(); });
       audio.currentTime = 0;
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
@@ -3692,7 +3784,14 @@ function GameReview({ active = true }) {
       resetReviewStateFromParsed(parsed, completed.pgn, completed.color);
       onlineReviewStartPendingRef.current = true;
       setCurrentPly(parsed.moves.length);
-      queueAutoReview();
+      const preview = takeFinishedPreview(completed.pgn, completed.color, completed.uid);
+      if (preview) {
+        setGameData({ ...parsed, orientation: completed.color, moves: preview.moves });
+        setGameAnalysis(preview.analysis);
+        setGameProgress(100);
+        setEngineState('ready');
+        setStatusMessage('Full review finished.');
+      } else queueAutoReview();
     });
   }, [active, user, location.search, resetReviewStateFromParsed, queueAutoReview]);
 
@@ -4258,7 +4357,7 @@ function GameReview({ active = true }) {
     try {
       if (motion) await motion.finished;
       if (!isMountedRef.current || playGameRef.current !== game) return false;
-      playSfx(isCaptureLike(move) ? 'capture' : sound);
+      if (!game.game_over()) playSfx(game.in_check() ? 'check' : move.promotion ? 'promote' : isCaptureLike(move) ? 'capture' : sound, true);
       unstable_batchedUpdates(() => syncPlayState(status, move));
       return true;
     } finally {
@@ -4343,17 +4442,62 @@ function GameReview({ active = true }) {
     clearPlayDragState();
     setPlayThinking(false);
     setPlayResult('');
+    setPlayResultDismissed(false);
+    playedResultSound.current = null;
     setPlayStatus('Starting game...');
     setActivePlayScenario(selectedScenario);
     setActivePlayOpeningKey(selectedOpening ? selectedOpening.key : '');
     setPlayStarted(true);
     setSidebarMode('play');
+    playSfx('gameStart', true);
     syncPlayState(positionFen ? 'Your move. Convert the advantage.' : nextGame.turn() === 'b' && side === 'black' ? 'Your move.' : setupMoves.length ? 'Training position ready. Your move.' : (side === 'black' ? 'Engine to move first…' : 'Your move.'));
 
     if (computerMovesFirst) {
       await makeEngineMove(selectedScenario, side, selectedOpening ? selectedOpening.key : '');
     }
-  }, [clearPlayDragState, clearPlaySelection, handleStop, makeEngineMove, playOpeningKey, playScenario, syncPlayState]);
+  }, [clearPlayDragState, clearPlaySelection, handleStop, makeEngineMove, playOpeningKey, playScenario, syncPlayState, playSfx]);
+
+  const computerOutcome = playResult === 'Game drawn.' ? 'draw' : playResult === 'You resigned.' ? 'loss' :
+    playResult ? (playResult.startsWith(playOrientation === 'white' ? 'White wins' : 'Black wins') ? 'win' : 'loss') : null;
+  const computerPlayerName = userDoc?.username || user?.displayName || 'You';
+  const computerPlayerUid = user?.uid;
+  const computerReview = useMemo(() => {
+    if (!playStarted || playStartFen || !computerOutcome || !playMoveHistory.length) return null;
+    const game = new Chess();
+    for (const move of playMoveHistory) if (!game.move(move.san)) return null;
+    const ownName = String(computerPlayerName).replace(/["\\\r\n]/g, '').slice(0, 80);
+    const winner = computerOutcome === 'win' ? playOrientation : playOrientation === 'white' ? 'black' : 'white';
+    const result = computerOutcome === 'draw' ? '1/2-1/2' : winner === 'white' ? '1-0' : '0-1';
+    game.header('Event', 'ChessDrills computer game', 'White', playOrientation === 'white' ? ownName : 'Computer',
+      'Black', playOrientation === 'black' ? ownName : 'Computer', 'Result', result);
+    return { pgn: game.pgn(), color: playOrientation, ply: playMoveHistory.length, uid: computerPlayerUid };
+  }, [playStarted, playStartFen, computerOutcome, playMoveHistory, playOrientation, computerPlayerUid, computerPlayerName]);
+  useEffect(() => {
+    if (!active || !isPlayMode || !playStarted || !computerOutcome || playedResultSound.current === playGameRef.current) return;
+    playedResultSound.current = playGameRef.current;
+    playSfx(computerOutcome === 'draw' ? 'gameDraw' : 'gameEnd', true);
+  }, [active, isPlayMode, playStarted, computerOutcome, playSfx]);
+  const openComputerReview = () => {
+    if (!computerReview) return;
+    const parsed = parsePgn(computerReview.pgn, computerReview.color);
+    if (!parsed.ok) return;
+    parsed.searchedPlayerSide = computerReview.color;
+    parsed.postGameReview = true;
+    const preview = takeFinishedPreview(computerReview.pgn, computerReview.color, computerReview.uid);
+    closeEngineBoard();
+    setSource('pgn');
+    setSelectedRemoteGameId('');
+    resetReviewStateFromParsed(parsed, computerReview.pgn, computerReview.color);
+    onlineReviewStartPendingRef.current = true;
+    setCurrentPly(parsed.moves.length);
+    if (preview) {
+      setGameData({ ...parsed, moves: preview.moves });
+      setGameAnalysis(preview.analysis);
+      setGameProgress(100);
+      setEngineState('ready');
+      setStatusMessage('Full review finished.');
+    } else queueAutoReview();
+  };
 
   const startConversion = useCallback((position) => {
     if (!position || playThinking) return;
@@ -4795,6 +4939,11 @@ function GameReview({ active = true }) {
         moveSelf: new Audio(base + '/sounds/move-self.mp3'),
         moveOpponent: new Audio(base + '/sounds/move-opponent.mp3'),
         brilliant: new Audio(base + '/sounds/brilliant.wav'),
+        gameStart: new Audio(base + '/sounds/game-start.mp3'),
+        gameEnd: new Audio(base + '/sounds/game-end.mp3'),
+        gameDraw: new Audio(base + '/sounds/game-draw.mp3'),
+        check: new Audio(base + '/sounds/move-check.mp3'),
+        promote: new Audio(base + '/sounds/promote.mp3'),
       };
 
       Object.values(sounds).forEach((audio) => {
@@ -4974,9 +5123,9 @@ function GameReview({ active = true }) {
     const whiteName = headers.White || 'White';
     const blackName = headers.Black || 'Black';
     const site = String(headers.Site || '').toLowerCase();
-    const shouldUseChessCom = source === 'chesscom' || site.indexOf('chess.com') !== -1;
+    const shouldUseChessCom = !gameData.postGameReview && (source === 'chesscom' || site.indexOf('chess.com') !== -1);
 
-    const onlineAvatar = gameData.onlinePilot && gameData.searchedPlayerSide && ownOnlineAvatar;
+    const onlineAvatar = (gameData.onlinePilot || gameData.postGameReview) && gameData.searchedPlayerSide && ownOnlineAvatar;
     setPlayerVisuals(onlineAvatar ? { white: null, black: null, [gameData.searchedPlayerSide]: onlineAvatar } : { white: null, black: null });
 
     if (!shouldUseChessCom) {
@@ -5009,7 +5158,7 @@ function GameReview({ active = true }) {
     // Online handoff deliberately opens Overview at the final position.
     // Start the first explicit review at move 1, but preserve later navigation
     // and intentional jumps from the Overview classification list.
-    if (onlineReviewStartPendingRef.current && gameData?.onlinePilot && currentPly === moveCount && !reviewVariation) {
+    if (onlineReviewStartPendingRef.current && (gameData?.onlinePilot || gameData?.postGameReview) && currentPly === moveCount && !reviewVariation) {
       setCurrentPly(Math.min(1, moveCount));
     }
     onlineReviewStartPendingRef.current = false;
@@ -5026,6 +5175,7 @@ function GameReview({ active = true }) {
   const showBoardPlayers = hasLoadedGame && !isPlayMode && !isPuzzleMode && (sidebarMode === 'overview' || sidebarMode === 'moves');
   const bottomBoardSide = effectiveBoardOrientation === 'black' ? 'black' : 'white';
   const topBoardSide = bottomBoardSide === 'white' ? 'black' : 'white';
+  const livePlayStyles = isPlayMode && playStarted ? withCheckHighlight(playSquareStyles, playGameRef.current) : playSquareStyles;
   const turnLabel = reviewBoardFen.split(' ')[1] === 'b' ? 'Black to move' : 'White to move';
   const animatedHintSquare = isPlayMode ? playHintSquare : animatedPuzzleHintSquare;
   const BoardMotion = isThreatTraining && isPuzzleMode && currentPuzzle ? ThreatPieceMotion : ReviewPieceMotion;
@@ -5053,6 +5203,13 @@ function GameReview({ active = true }) {
 
   return (
     <div className={`gr-page gr-page-refresh${isCompactPractice ? ' gr-practice-active' : ''}${sidebarMode === 'moves' ? ' gr-moves-active' : ''}${isMobileSummary ? ' gr-mobile-summary' : ''}`}>
+      {active && isPlayMode && !isConversionMode && playStarted && computerOutcome && !playResultDismissed && <GameResultPopup
+        title={computerOutcome === 'win' ? 'You won' : computerOutcome === 'loss' ? 'You lost' : 'Draw'}
+        outcome={computerOutcome} reason={playResult === 'You resigned.' ? 'Resignation' : computerOutcome === 'draw' ? 'Draw' : 'Checkmate'}
+        detail="Computer game" review={computerReview} analyze={analyzeFinishedGame}
+        players={[{ side: playOrientation, name: userDoc?.username || user?.displayName || 'You', avatar: ownOnlineAvatar, won: computerOutcome === 'win' },
+          { side: playOrientation === 'white' ? 'black' : 'white', name: 'Computer', won: computerOutcome === 'loss' }]}
+        onReview={computerReview ? openComputerReview : null} onNewGame={closeEngineBoard} onClose={() => setPlayResultDismissed(true)} />}
       <TopNav title="Game Review" hideHero />
       <div className={`gr-shell gr-shell-review${showBoardPlayers ? ' gr-shell-with-players' : ''}${shouldShowOverviewView ? ' gr-shell-overview' : ''}`} style={shellProgressStyle} ref={workspaceRef}>
         {!isPlayMode && isFullReviewProgressActive && (
@@ -5087,7 +5244,7 @@ function GameReview({ active = true }) {
                     onSquareClick={isPlayMode ? (playStarted ? handlePlaySquareClick : undefined) : isPuzzleMode && !explanationActive ? handlePuzzleSquareClick : handleReviewSquareClick}
                     onSquareRightClick={isPlayMode ? clearPlaySelection : isPuzzleMode ? clearPuzzleSelection : () => setVariationSelectedSquare(null)}
                     showNotation
-                    squareStyles={isPlayMode ? (playHintSquare ? { ...playSquareStyles, [playHintSquare]: { ...playSquareStyles[playHintSquare], boxShadow: 'inset 0 0 0 4px #f4ca42' } } : playSquareStyles) : isPuzzleMode ? (explanationActive && explanationPosition && explanationPosition.move
+                    squareStyles={isPlayMode ? (playHintSquare ? { ...livePlayStyles, [playHintSquare]: { ...livePlayStyles[playHintSquare], boxShadow: 'inset 0 0 0 4px #f4ca42' } } : livePlayStyles) : isPuzzleMode ? (explanationActive && explanationPosition && explanationPosition.move
                       ? { [explanationPosition.move.slice(0, 2)]: { backgroundColor: 'rgba(255,208,96,0.2)' }, [explanationPosition.move.slice(2, 4)]: { backgroundColor: 'rgba(255,208,96,0.32)' } }
                       : isThreatTraining && currentPuzzle && currentPuzzle.threat ? (threatReplayBusy ? {} : { ...puzzleSquareStyles, ...(showThreatMistakeOverlay && threatMistakeMove ? { [threatMistakeMove.to]: { backgroundColor: currentPuzzle.classification === 'blunder' ? 'rgba(255, 91, 86, 0.22)' : 'rgba(242, 172, 98, 0.2)' } } : {}), ...(puzzleShowSolution && !threatAnswer ? { [currentPuzzle.threat.target]: { boxShadow: 'inset 0 0 0 4px #e8b64d' } } : puzzleHintOpen ? { [currentPuzzle.threat.target]: { boxShadow: 'inset 0 0 0 4px #f4ca42' } } : {}) }) : puzzleSquareStyles) : isReviewVariation || variationSelectedSquare ? { ...(isReviewVariation ? {} : boardSquareStyles), ...(variationSelectedSquare ? { [variationSelectedSquare]: { backgroundColor: 'rgba(255, 208, 96, 0.35)' } } : {}), ...Object.fromEntries(variationLegalTargets.map((sq) => [sq, { backgroundColor: 'rgba(78, 178, 112, 0.3)' }])) } : boardSquareStyles}
                     pieceTheme={pieceThemeUrl}
@@ -5402,6 +5559,7 @@ function GameReview({ active = true }) {
                       <div className="gr-play-session">
                         <strong>{activePlayOpeningKey ? `${OPENING_CATALOG.find((item) => item.key === activePlayOpeningKey)?.title || 'Your opening'} vs ${TRAINING_SCENARIOS.find((item) => item.id === activePlayScenario)?.title || 'Normal Game'}` : TRAINING_SCENARIOS.find((item) => item.id === activePlayScenario)?.title || 'Normal Game'}</strong>
                         <p aria-live="polite">{playResult || playStatus}</p>
+                        {playResultDismissed && computerReview && <button type="button" className="gr-button gr-button-primary" onClick={openComputerReview}>Game Review</button>}
                         <div className="gr-play-session-actions">
                           <button type="button" className="gr-button" disabled={playThinking} onClick={() => { setPlayOpeningKey(activePlayOpeningKey); setPlayScenario(activePlayScenario); startPlayGame(playOrientation, activePlayOpeningKey, activePlayScenario); }}>Restart</button>
                           <button type="button" className="gr-button" disabled={playThinking || Boolean(playResult)} onClick={() => { setPlayResult('You resigned.'); setPlayStatus('You resigned.'); }}>Resign</button>
@@ -5760,9 +5918,10 @@ function GameReview({ active = true }) {
                       <span className="gr-overview-label">Accuracy</span>
                       <div className="gr-overview-white gr-overview-stat"><span className="gr-score-accuracy">{hasFullReview ? gameAnalysis.accuracy.white.toFixed(1) : "--"}</span></div>
                       <div className="gr-overview-black gr-overview-stat"><span className="gr-score-accuracy">{hasFullReview ? gameAnalysis.accuracy.black.toFixed(1) : "--"}</span></div>
-                      <span className="gr-overview-label">Fair Play</span>
+                      <span className="gr-overview-label">{fairPlayEvidence ? <button type="button" className="gr-fair-report-toggle" aria-expanded={fairPlayReportOpen} onClick={() => setFairPlayReportOpen(open => !open)}>Fair Play <span aria-hidden="true">{fairPlayReportOpen ? '⌃' : '⌄'}</span></button> : 'Fair Play'}</span>
                       <div className="gr-overview-white">{hasFullReview && <FairPlayIndicator player={stagePlayerSummary.white.name} result={fairPlayResult?.white} />}</div>
                       <div className="gr-overview-black">{hasFullReview && <FairPlayIndicator player={stagePlayerSummary.black.name} result={fairPlayResult?.black} />}</div>
+                      {fairPlayReportOpen && fairPlayEvidence && <FairPlayReport key={gameData.pgn} evidence={fairPlayEvidence} />}
                     </div>
 
                     <div className="gr-count-table" aria-label="Move classification summary">

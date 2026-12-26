@@ -54,3 +54,4 @@
 .lp-result-card span { font-variant-numeric: tabular-nums; color: #d6c8ff; font-weight: 600; }
 @media (max-width: 1100px) { .lichess-pilot .lp-panel-content { overflow: visible; } .lp-move-list { max-height: 180px; } .lp-play-options button, .lp-play-options a { min-height: 64px; } }
 @media (prefers-reduced-motion: reduce) { .lp-spinner { animation: none; } }
+.lp-clock.is-low, .lp-clock.is-low.is-turn { background: #762c35; color: #fff1f2; }

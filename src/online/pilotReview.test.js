@@ -53,3 +53,9 @@ test("handoff is account, game and local-pilot scoped, and blocked during active
     sessionStorage.clear();
   }
 });
+
+test("timeout without a winner is a draw and can enter the completed review", () => {
+  const result = completedPilotReview("uid", account, { ...view, game: { ...game, state: { ...game.state, status: "outoftime", winner: undefined } } });
+  expect(result.pgn).toContain('[Result "1/2-1/2"]');
+  expect(completedPilotReview("uid", account, { ...view, game: { ...game, state: { ...game.state, status: "noStart", winner: undefined } } })).toBeNull();
+});

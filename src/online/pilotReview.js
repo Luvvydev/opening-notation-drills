@@ -1,5 +1,5 @@
 import { validGameId, readPilotActivity, lichessPilotEnabled, COMPLETED_REVIEW } from "./lichessPilot";
-import { gameIsLive, replayPosition, playerColor } from "./lichessPosition";
+import { gameIsLive, replayPosition, playerColor, terminalGameResult } from "./lichessPosition";
 
 const KEY = COMPLETED_REVIEW;
 const safeTag = value => String(value ?? "").replace(/["\\\r\n]/g, "").slice(0, 120);
@@ -18,8 +18,7 @@ export function completedPilotReview(uid, account, view) {
   if (!uid || phase !== "finished" || !validGameId(game?.id) || !game.state || gameIsLive(game.state) ||
       playerColor(game, account?.id) !== color || game.state.status === "aborted" ||
       (game.initialFen && game.initialFen !== "startpos")) return null;
-  const result = game.state.winner === "white" ? "1-0" : game.state.winner === "black" ? "0-1" :
-    ["draw", "stalemate"].includes(game.state.status) ? "1/2-1/2" : null;
+  const result = terminalGameResult(game.state);
   if (!result) return null;
   const pos = replayPosition(game.initialFen, game.state.moves);
   if (!pos.ply) return null;

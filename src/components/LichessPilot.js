@@ -6,15 +6,19 @@ import { useAuth } from "../auth/AuthProvider";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES, getPublicBoardAppearance } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
 import { ONLINE_PATH, PRESETS, createPilotAuthorization, completePilotAuthorization,
-  readPilotSession, readPilotActivity, getPilotCooldownMs, readPilotCallback } from "../online/lichessPilot";
+  readPilotSession, readPilotActivity, getPilotCooldownMs, readPilotCallback, lichessRequest } from "../online/lichessPilot";
 import { PilotController } from "../online/PilotController";
-import { displayedClock, legalMoveChoices, premoveChoices, replayPosition } from "../online/lichessPosition";
+import { displayedClock, legalMoveChoices, premoveChoices, replayPosition, terminalGameResult } from "../online/lichessPosition";
 import { completedPilotReview, saveCompletedPilotReview } from "../online/pilotReview";
 import "./GameReview.css";
 import { startPieceMotion } from "./pieceMotion";
 import useReviewBoardWidth from "./useReviewBoardWidth";
 import "./EvaluationBar.css";
 import "./LichessPilot.css";
+import GameResultPopup from "./GameResultPopup";
+import { createGameAudio, isLowTime, moveSoundFile, withCheckHighlight } from "./liveGameFeedback";
+
+const analyzeResult = (review, signal) => import("./GameReview").then(module => module.analyzeFinishedGame(review, signal));
 
 const PLAY_COMPUTER = "/my-games?mode=play";
 const START_POSITION = replayPosition("startpos", "");
@@ -35,9 +39,10 @@ function readPreference() {
   return { preset: "10+0", rated: false };
 }
 
-function PlayerClock({ state, side, turn, receivedAt, connected, initial }) {
+function PlayerClock({ state, side, turn, receivedAt, connected, initial, own, gameId, playAudio }) {
   const [now, setNow] = useState(Date.now);
-  const running = connected && turn === side;
+  const running = connected && state?.status === "started" && turn === side;
+  const warned = useRef(null);
   useEffect(() => {
     setNow(Date.now());
     if (!running) return undefined;
@@ -45,10 +50,16 @@ function PlayerClock({ state, side, turn, receivedAt, connected, initial }) {
     return () => clearInterval(timer);
   }, [running, receivedAt]);
   const clock = state ? displayedClock(state, side, turn, receivedAt, now, connected) : initial;
-  return <span className={"gr-board-player-clock lp-clock" + (running ? " is-turn" : "")}>{formatClock(clock)}</span>;
+  const low = Boolean(state && isLowTime(clock));
+  useEffect(() => {
+    if (!own || !running || !low || !gameId || warned.current === gameId || clock <= 0) return;
+    warned.current = gameId;
+    playAudio("tenseconds");
+  }, [own, running, low, gameId, clock, playAudio]);
+  return <span className={"gr-board-player-clock lp-clock" + (running ? " is-turn" : "") + (low ? " is-low" : "")}>{formatClock(clock)}</span>;
 }
 
-function PlayerRow({ player, own, avatar, placement, side, game, position, view, initial }) {
+function PlayerRow({ player, own, avatar, placement, side, game, position, view, initial, playAudio }) {
   const name = getName(player);
   const initials = name.split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join("");
   const turn = position.chess.turn() === "w" ? "white" : "black";
@@ -58,11 +69,11 @@ function PlayerRow({ player, own, avatar, placement, side, game, position, view,
     <span className="gr-board-player-name" title={name}>{name}</span>
     {Number.isFinite(player?.rating) && <span className="gr-board-player-elo">({player.rating}{player.provisional ? "?" : ""})</span>}
     <PlayerClock state={game?.state} side={side} turn={turn} connected={view.connected}
-      receivedAt={view.receivedAt || 0} initial={initial} />
+      receivedAt={view.receivedAt || 0} initial={initial} own={own} gameId={view.gameId} playAudio={playAudio} />
   </div>;
 }
 
-function OnlineBoard({ controller, view, settings, width, initial, account, avatar }) {
+function OnlineBoard({ controller, view, settings, width, initial, account, avatar, playAudio }) {
   const [selected, setSelected] = useState(null);
   const [promotion, setPromotion] = useState(null);
   const { game, color = "white", connected, gameId, premove, optimistic } = view;
@@ -93,13 +104,15 @@ function OnlineBoard({ controller, view, settings, width, initial, account, avat
         if (motion) motion.finished.then(() => { motion.cancel(); if (activeMotion.current === motion) activeMotion.current = null; });
       });
     }
-    if (settings.playSounds) {
-      try {
-        const key = lastMove.captured ? "capture" : lastMove.color === side[0] ? "move-self" : "move-opponent";
-        new Audio((process.env.PUBLIC_URL || "") + "/sounds/" + key + ".mp3").play().catch(() => {});
-      } catch (_) {}
+    if (view.phase === "playing" && !position.chess.in_checkmate()) {
+      playAudio(moveSoundFile(lastMove, side[0], position.chess));
     }
-  }, [gameId, ply, fen, lastMove, side, settings.playSounds]);
+  }, [gameId, ply, fen, lastMove, side, view.phase, position, playAudio]);
+  const lastPremove = useRef(null);
+  useEffect(() => {
+    if (premove && premove !== lastPremove.current) playAudio("premove");
+    lastPremove.current = premove;
+  }, [premove, playAudio]);
   useEffect(() => () => activeMotion.current?.cancel(), []);
   useEffect(() => { setSelected(null); setPromotion(null); skipMotion.current = null; }, [gameId, interactive]);
   useEffect(() => {
@@ -154,7 +167,7 @@ function OnlineBoard({ controller, view, settings, width, initial, account, avat
   }
   const top = side === "white" ? "black" : "white";
   const players = game || { [side]: account, [top]: { name: "Opponent" } };
-  const rowProps = { game, position: view.position || START_POSITION, view, initial, avatar };
+  const rowProps = { game, position: view.position || START_POSITION, view, initial, avatar, playAudio };
   return <div className="gr-board-stack lp-board-stack" style={{ width }}>
     <PlayerRow {...rowProps} player={players[top]} side={top} placement="top" />
     <PlayerRow {...rowProps} player={players[side]} side={side} own placement="bottom" />
@@ -163,7 +176,7 @@ function OnlineBoard({ controller, view, settings, width, initial, account, avat
         transitionDuration={0} draggable={interactive && !promotion}
         allowDrag={({ piece }) => interactive && !promotion && piece?.[0] === side[0]}
         onDrop={({ sourceSquare, targetSquare }) => move(sourceSquare, targetSquare, true)}
-        onSquareClick={click} onSquareRightClick={clear} squareStyles={styles}
+        onSquareClick={click} onSquareRightClick={clear} squareStyles={withCheckHighlight(styles, position.chess)}
         pieceTheme={PIECE_THEMES[appearance.pieceTheme] || undefined} {...BOARD_THEMES[appearance.boardTheme || DEFAULT_THEME]} />
       {promotion && interactive && <div className="lp-promotion" role="group" aria-label="Promote pawn">
         {promotion.choices.map(uci => <button key={uci} type="button" onClick={() => { setPromotion(null); submit(uci, promotion.dragged); }}>
@@ -177,9 +190,11 @@ function OnlineBoard({ controller, view, settings, width, initial, account, avat
 
 function resultLabel(game, color) {
   if (game.state.winner) return game.state.winner === color ? "You won" : "You lost";
-  return ["draw", "stalemate"].includes(game.state.status) ? "Draw" : "Game ended";
+  return terminalGameResult(game.state) === "1/2-1/2" ? "Draw" : "Game ended";
 }
-function resultReason(game) {
+function resultReason(game, color) {
+  if (game.state.status === "resign" && game.state.winner) return game.state.winner === color ? "Opponent resigned" : "You resigned";
+  if (["timeout", "outoftime"].includes(game.state.status) && game.state.winner) return game.state.winner === color ? "Opponent ran out of time" : "You ran out of time";
   return ({ mate: "Checkmate", resign: "Resignation", timeout: "Time expired", outoftime: "Time expired",
     stalemate: "Stalemate", draw: "Draw", aborted: "Game aborted" })[game.state.status] || "Game complete";
 }
@@ -195,20 +210,20 @@ function MoveHistory({ position }) {
   </div>;
 }
 
-function GamePanel({ controller, view, onReview, onNewGame, canReview }) {
+function GamePanel({ controller, view, onReview, onNewGame, canReview, resultOpen }) {
   const { game, phase, color, position, connected, pending, gameId, premove } = view;
   if (!game) return null;
   const opponentDraw = color === "white" ? game.state.bdraw : game.state.wdraw;
   return <div className="lp-game-panel">
     <div className="lp-game-heading"><strong>{game.rated ? "Rated" : "Casual"} · {game.clock ? Math.round(game.clock.initial / 60000) + "+" + Math.round(game.clock.increment / 1000) : game.perf?.name}</strong>
-      <small role="status">{phase === "finished" ? resultReason(game) : !connected ? "Reconnecting…" : pending ? "Confirming move…" : position.chess.turn() === color[0] ? "Your turn" : "Opponent's turn"}</small></div>
-    {phase === "finished" && <div className="lp-result-card" role="status">
+      <small role="status">{phase === "finished" ? resultReason(game, color) : !connected ? "Reconnecting…" : pending ? "Confirming move…" : position.chess.turn() === color[0] ? "Your turn" : "Opponent's turn"}</small></div>
+    {phase === "finished" && !resultOpen && <div className="lp-result-card" role="status">
       <strong>{resultLabel(game, color)}</strong>
-      <span>{game.state.winner === "white" ? "1–0" : game.state.winner === "black" ? "0–1" : ["draw", "stalemate"].includes(game.state.status) ? "½–½" : ""}</span>
+      <span>{game.state.winner === "white" ? "1–0" : game.state.winner === "black" ? "0–1" : terminalGameResult(game.state) === "1/2-1/2" ? "½–½" : ""}</span>
     </div>}
     <MoveHistory position={position} />
     {premove && <button className="lp-premove" onClick={() => controller.cancelPremove()}>Premove {premove.slice(0, 2)} to {premove.slice(2, 4)} · Cancel</button>}
-    {phase === "finished" ? <div className="lp-actions">
+    {phase === "finished" ? !resultOpen && <div className="lp-actions">
       {canReview && <button className="lp-primary" onClick={onReview}>Game Review</button>}
       <button onClick={onNewGame}>New Game</button>
       <a className="lp-link" href={"https://lichess.org/" + gameId} target="_blank" rel="noopener noreferrer">View on Lichess</a>
@@ -245,6 +260,58 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
   const workspace = useRef(null);
   const settings = useMemo(() => loadSettings(DEFAULT_THEME), []);
   const cooldown = useCooldown();
+  const audio = useRef(null);
+  if (!audio.current) audio.current = createGameAudio();
+  const playAudio = React.useCallback(file => audio.current.play(file, loadSettings(DEFAULT_THEME).playSounds), []);
+  useEffect(() => {
+    const prepare = () => audio.current.prepare(loadSettings(DEFAULT_THEME).playSounds);
+    window.addEventListener("pointerdown", prepare, { passive: true });
+    window.addEventListener("keydown", prepare);
+    return () => {
+      window.removeEventListener("pointerdown", prepare);
+      window.removeEventListener("keydown", prepare);
+      audio.current.stop();
+    };
+  }, []);
+  const seenGame = useRef(session ? readPilotActivity(session.uid)?.gameId || null : null);
+  const seenResult = useRef(null);
+  const lastAuthoritative = useRef(null);
+  const originalTitle = useRef(null);
+  useEffect(() => {
+    const clear = () => {
+      if (originalTitle.current !== null) document.title = originalTitle.current;
+      originalTitle.current = null;
+    };
+    const visible = () => { if (!document.hidden) clear(); };
+    document.addEventListener("visibilitychange", visible);
+    return () => { document.removeEventListener("visibilitychange", visible); clear(); };
+  }, []);
+  useEffect(() => {
+    const notify = label => {
+      if (!document.hidden) return;
+      if (originalTitle.current === null) originalTitle.current = document.title;
+      document.title = label + " | ChessDrills";
+    };
+    if (view.phase === "playing" && view.gameId) {
+      const before = lastAuthoritative.current;
+      const ply = view.position?.ply || 0;
+      if (seenGame.current !== view.gameId) {
+        seenGame.current = view.gameId;
+        playAudio("game-start");
+        notify("Opponent found");
+      } else if (before?.id === view.gameId && ply > before.ply &&
+          view.position?.lastMove?.color !== view.color?.[0] && view.position?.chess.turn() === view.color?.[0]) {
+        notify("Your turn");
+      }
+      lastAuthoritative.current = { id: view.gameId, ply };
+    }
+    if (view.phase === "finished" && view.gameId && seenResult.current !== view.gameId) {
+      seenResult.current = view.gameId;
+      const result = resultLabel(view.game, view.color);
+      if (result !== "Game ended") playAudio(result === "Draw" ? "game-draw" : "game-end");
+      notify(result);
+    }
+  }, [view, playAudio]);
   useReviewBoardWidth({ boardFrameRef: frame, workspaceRef: workspace, setBoardWidth });
   const time = PRESETS.find(p => p.label === preset);
   useEffect(() => { try { localStorage.setItem(PREFERENCE, JSON.stringify(preference)); } catch (_) {} }, [preference]);
@@ -269,21 +336,33 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
   }, [history, session]);
   const controller = controllerRef.current;
   const completed = useMemo(() => session && view.phase === "finished" ? completedPilotReview(session.uid, session.account, view) : null, [session, view]);
-  const reviewTimer = useRef(null);
+  const [dismissedResult, setDismissedResult] = useState(null);
+  const resultOpen = view.phase === "finished" && !!view.game && dismissedResult !== view.gameId;
+  const [exportedRating, setExportedRating] = useState(null);
+  const gameId = view.gameId;
+  const directRating = view.game?.[view.color]?.ratingDiff;
+  const ratedGame = view.game?.rated;
+  useEffect(() => {
+    if (!resultOpen || !ratedGame || Number.isFinite(directRating) || !gameId || !completed) return undefined;
+    const ctrl = new AbortController();
+    // One terminal-game export: rating differences are not guaranteed in Board streams.
+    lichessRequest("/game/export/" + gameId + "?clocks=false&evals=false&opening=false", {
+      signal: ctrl.signal, accept: "application/json"
+    }).then(response => response.json()).then(game => {
+      if (!ctrl.signal.aborted && game.id === gameId && Number.isFinite(game.players?.[completed.color]?.ratingDiff)) {
+        setExportedRating({ id: gameId, value: game.players[completed.color].ratingDiff });
+      }
+    }).catch(() => {});
+    return () => ctrl.abort();
+  }, [resultOpen, ratedGame, directRating, gameId, completed]);
   const openReview = React.useCallback(() => {
-    clearTimeout(reviewTimer.current);
     if (!completed || auth.currentUser?.uid !== completed.uid || !saveCompletedPilotReview(completed)) {
       setMessage("Could not open this game automatically. Try again.");
       return;
     }
     history.push("/my-games?onlineGame=" + completed.id);
   }, [completed, history]);
-  useEffect(() => {
-    if (!completed) return undefined;
-    reviewTimer.current = setTimeout(openReview, 1800);
-    return () => clearTimeout(reviewTimer.current);
-  }, [completed, openReview]);
-  const newGame = () => { clearTimeout(reviewTimer.current); setMessage(""); setOnline(true); if (controller) controller.newGame(); };
+  const newGame = () => { setDismissedResult(null); setExportedRating(null); setMessage(""); setOnline(true); if (controller) controller.newGame(); };
   const accountName = session?.account.username || userDoc?.trainingAccounts?.lichess || userDoc?.username || userDoc?.displayName || user?.displayName || "You";
   const rating = (view.ratings || session?.account?.ratings)?.[time.time === 30 ? "classical" : "rapid"];
   const account = { name: accountName, rating };
@@ -298,7 +377,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
         <div className="gr-board-frame gr-board-with-players" ref={frame}>
           <div className="position-eval lp-rail-spacer" aria-hidden="true" />
           <OnlineBoard controller={controller} view={view} settings={settings} width={width} initial={time.time * 60000}
-            account={account} avatar={userDoc?.avatar?.dataUrl || user?.photoURL} />
+            account={account} avatar={userDoc?.avatar?.dataUrl || user?.photoURL} playAudio={playAudio} />
         </div>
       </div></section></div>
       <aside className="gr-sidebar"><section className="gr-panel gr-sidebar-shell lp-panel" style={{ "--gr-sidebar-target-height": width + "px" }}>
@@ -307,7 +386,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
         </div>
         <div className="lp-panel-content">
           {(error || message || view.error) && <p className="lp-notice" role="alert">{message || error || (cooldown ? "Matchmaking temporarily unavailable. Try again in " + cooldown + "s." : view.error)}</p>}
-          {showGame && <GamePanel controller={controller} view={view} onReview={openReview} onNewGame={newGame} canReview={canReview} />}
+          {showGame && <GamePanel controller={controller} view={view} onReview={openReview} onNewGame={newGame} canReview={canReview} resultOpen={resultOpen} />}
           {idle && !online && <div className="lp-play-options">
             <button onClick={() => setOnline(true)}><span className="lp-mode-icon" aria-hidden="true">♞</span><span><strong>Play Online</strong><small>Find a real opponent</small></span></button>
             {!readPilotActivity(user.uid) && <Link to={PLAY_COMPUTER}><span className="lp-mode-icon" aria-hidden="true">▣</span><span><strong>Play Computer</strong><small>Practice against the computer</small></span></Link>}
@@ -334,6 +413,15 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
         {(!idle || session) && <footer className="lp-footer">{!idle && <small>Powered by Lichess</small>}{idle && session && <Link className="lp-link lp-manage-connection" to="/profile#chess-accounts">Manage connection</Link>}</footer>}
       </section></aside>
     </div>
+    {resultOpen && <GameResultPopup key={gameId}
+      title={resultLabel(view.game, view.color)}
+      outcome={view.game.state.winner ? (view.game.state.winner === view.color ? "win" : "loss") : resultLabel(view.game, view.color) === "Draw" ? "draw" : "neutral"}
+      reason={resultReason(view.game, view.color)}
+      detail={(view.game.rated ? "Rated" : "Casual") + (view.game.clock ? " · " + Math.round(view.game.clock.initial / 60000) + "+" + Math.round(view.game.clock.increment / 1000) : "")}
+      players={["white", "black"].map(side => ({ side, name: getName(view.game[side]), won: view.game.state.winner === side,
+        avatar: side === view.color ? userDoc?.avatar?.dataUrl || user?.photoURL : null }))}
+      ratingChange={view.game.rated ? (Number.isFinite(directRating) ? directRating : exportedRating?.id === gameId ? exportedRating.value : null) : null}
+      review={completed} analyze={analyzeResult} onReview={canReview ? openReview : null} onNewGame={newGame} onClose={() => setDismissedResult(gameId)} />}
   </section>;
 }
 

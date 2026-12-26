@@ -5,6 +5,7 @@ import LichessPilot from "./LichessPilot";
 import { lichessRequest, readNdjson, drainSeek } from "../online/lichessPilot";
 
 jest.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ user: { uid: "member" }, userDoc: { username: "Own", avatar: { dataUrl: "data:image/png;base64,AAAA" } } }) }));
+jest.mock("./GameReview", () => ({ analyzeFinishedGame: jest.fn(async () => ({ counts: { best: 2 }, summary: "You won." })) }));
 jest.mock("../firebase", () => ({ auth: { currentUser: { uid: "member" } } }));
 jest.mock("../online/lichessPilot", () => ({ ...jest.requireActual("../online/lichessPilot"), lichessRequest: jest.fn(), readNdjson: jest.fn(), drainSeek: jest.fn() }));
 
@@ -93,14 +94,18 @@ test("one stable board through mode selection, time controls, queue, live play a
   await wait(() => expect(ui.container.querySelector('[data-testid="wN-d4"]')).toBeTruthy());
   expect(lichessRequest.mock.calls.filter(call => call[0].endsWith("/move/f3d4"))).toHaveLength(1);
   act(() => game({ ...state, moves: "e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4", status: "resign", winner: "white" }));
-  expect(ui.getByText("You won").closest(".lp-game-panel")).toBeTruthy();
+  expect(ui.getByRole("dialog", { name: "You won" })).toBeTruthy();
   expect(ui.container.querySelector(".gr-board-stack")).toBe(board);
   expect(board.querySelector("button")).toBeNull();
-  expect(ui.getByRole("button", { name: "Game Review" }).closest(".lp-game-panel")).toBeTruthy();
-  expect(ui.getByRole("button", { name: "New Game" }).closest(".lp-game-panel")).toBeTruthy();
+  expect(ui.getByRole("button", { name: "Game Review" }).closest("[role=dialog]")).toBeTruthy();
+  expect(ui.getByRole("button", { name: "New Game" }).closest("[role=dialog]")).toBeTruthy();
   fireEvent.click(square("d4")); // A late board click is harmless.
   expect(ui.getByText("You won")).toBeTruthy();
-  await wait(() => expect(ui.getByText("Review route ?onlineGame=abcd1234")).toBeTruthy(), { timeout: 3500 });
+  expect(ui.getByRole("button", { name: "Game Review" }).disabled).toBe(true);
+  await wait(() => expect(ui.getByRole("button", { name: "Game Review" }).disabled).toBe(false), { timeout: 1500 });
+  expect(ui.queryByText("Review route ?onlineGame=abcd1234")).toBeNull();
+  fireEvent.click(ui.getByRole("button", { name: "Game Review" }));
+  await wait(() => expect(ui.getByText("Review route ?onlineGame=abcd1234")).toBeTruthy());
 });
 
 test("cancel returns to settings immediately and a replacement search starts only after release", async () => {
@@ -173,4 +178,61 @@ test("429 recovery remains a cancellable search and does not require reconnectio
     expect(lichessRequest.mock.calls.filter(call => call[0] === "/api/board/seek")).toHaveLength(1);
     ui.unmount();
   } finally { clock.mockRestore(); jest.useRealTimers(); }
+});
+
+test("live feedback warns only at ten seconds, highlights check and updates hidden tab titles", async () => {
+  jest.useFakeTimers();
+  let now = Date.now();
+  const clock = jest.spyOn(Date, "now").mockImplementation(() => now);
+  const originalAudio = global.Audio;
+  const sounds = [];
+  global.Audio = jest.fn(() => ({ src: "", pause: jest.fn(), play() { sounds.push(this.src); return Promise.resolve(); } }));
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(true);
+  const originalTitle = document.title;
+  let ui;
+  try {
+    localStorage.setItem("notation_trainer_opening_settings_v1", JSON.stringify({ playSounds: true }));
+    sessionStorage.setItem("chessdrills.lichessPilot.session.v1", JSON.stringify(session));
+    ui = render(<MemoryRouter initialEntries={["/online-play"]}><LichessPilot /></MemoryRouter>);
+    const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+    await act(flush);
+    fireEvent.click(ui.getByRole("button", { name: /Play Online/ }));
+    fireEvent.click(ui.getByRole("button", { name: "Start Game" }));
+    await act(flush);
+    await act(async () => { events({ type: "gameStart", game: { gameId, speed: "rapid", variant: { key: "standard" } } }); await flush(); });
+    act(() => game({ ...full, rated: true, state: { ...state, moves: "f2f3 e7e5", wtime: 31000 } }));
+    expect(sounds.filter(s => s.endsWith("game-start.mp3"))).toHaveLength(1);
+    expect(document.title).toContain("Opponent found");
+    now += 1000;
+    act(() => jest.advanceTimersByTime(1000));
+    expect(sounds.some(s => s.endsWith("tenseconds.mp3"))).toBe(false);
+    now += 20000;
+    act(() => jest.advanceTimersByTime(20000));
+    expect(ui.container.querySelector(".gr-board-player-bottom .lp-clock.is-low")).toBeTruthy();
+    expect(sounds.filter(s => s.endsWith("tenseconds.mp3"))).toHaveLength(1);
+    now += 1000;
+    act(() => jest.advanceTimersByTime(1000));
+    expect(sounds.filter(s => s.endsWith("tenseconds.mp3"))).toHaveLength(1);
+    act(() => game({ ...state, moves: "f2f3 e7e5 a2a3", wtime: 9000 }));
+    act(() => game({ ...state, moves: "f2f3 e7e5 a2a3 d8h4", wtime: 9000 }));
+    expect(document.title).toContain("Your turn");
+    expect(sounds.some(s => s.endsWith("move-check.mp3"))).toBe(true);
+    expect(ui.container.querySelector('[data-squareid="e1"]').firstElementChild.style.backgroundColor).toMatch(/220/);
+    hidden.mockReturnValue(false);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(document.title).toBe(originalTitle);
+    lichessRequest.mockImplementationOnce(async path => ({ path, json: async () => ({ id: gameId, players: { white: { ratingDiff: 9 } } }) }));
+    await act(async () => { game({ ...state, moves: "f2f3 e7e5 a2a3 d8h4", status: "resign", winner: "white" }); await flush(); });
+    expect(ui.getByText("+9")).toBeTruthy();
+    expect(lichessRequest.mock.calls.filter(call => call[0].startsWith("/game/export/"))).toHaveLength(1);
+    expect(sounds.filter(s => s.endsWith("game-end.mp3"))).toHaveLength(1);
+    expect(ui.getByRole("dialog", { name: "You won" })).toBeTruthy();
+    act(() => jest.advanceTimersByTime(450));
+    fireEvent.click(ui.getByRole("button", { name: "Dismiss game result" }));
+    expect(ui.queryByRole("dialog")).toBeNull();
+    expect(ui.getByRole("button", { name: "Game Review" })).toBeTruthy();
+  } finally {
+    if (ui) ui.unmount();
+    hidden.mockRestore(); clock.mockRestore(); global.Audio = originalAudio; jest.useRealTimers();
+  }
 });

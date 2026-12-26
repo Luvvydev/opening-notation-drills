@@ -39,6 +39,15 @@ export function gameIsLive(state) {
   return state?.status === "started" || state?.status === "created";
 }
 
+export function terminalGameResult(state) {
+  if (!state || gameIsLive(state) || state.status === "aborted") return null;
+  if (state.winner === "white") return "1-0";
+  if (state.winner === "black") return "0-1";
+  // Lichess can flag a player on time without awarding a win (no mating material).
+  if (["draw", "stalemate", "outoftime"].includes(state.status)) return "1/2-1/2";
+  return null;
+}
+
 export function displayedClock(state, side, turn, receivedAt, now, connected) {
   const value = state?.[side === "white" ? "wtime" : "btime"];
   if (!Number.isFinite(value)) return null;
