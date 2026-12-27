@@ -477,7 +477,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
         rating: view.game[side]?.rating, provisional: view.game[side]?.provisional,
         avatar: side === view.color ? userDoc?.avatar?.dataUrl || user?.photoURL : null }))}
       ratingChange={view.game.rated ? (Number.isFinite(directRating) ? directRating : exportedRating?.id === gameId ? exportedRating.value : null) : null}
-      multiplayer review={completed} analyze={analyzeResult} onReview={canReview ? openReview : null} onNewGame={newGame} onClose={() => setDismissedResult(gameId)} />}
+      multiplayer boardAnchor={frame.current?.querySelector(".lp-board")} coachTheme={settings.coachTheme} playerColor={view.color} review={completed} analyze={analyzeResult} onReview={canReview ? openReview : null} onNewGame={newGame} onClose={() => setDismissedResult(gameId)} />}
   </section>;
 }
 

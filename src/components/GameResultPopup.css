@@ -32,12 +32,51 @@
 .cd-result-actions .cd-result-review { background: #31875a; border-color: #45a46e; color: #fff; min-height: 48px; }
 .cd-result-actions button:hover:not(:disabled) { filter: brightness(1.12); }
 @media (max-width: 420px) { .cd-result-dialog { padding: 20px 16px; } .cd-result-heading h2 { font-size: 26px; } }
-.cd-result-dialog.is-multiplayer { width: min(100%, 480px); padding: 28px; background: #191b24; }
-.cd-result-dialog.is-multiplayer .cd-result-heading h2 { font-size: 36px; }
-.cd-result-dialog.is-multiplayer .cd-result-players { margin-top: 24px; padding: 17px 8px; border-radius: 12px; background: #10131b; }
-.cd-result-dialog.is-multiplayer .cd-result-player img, .cd-result-dialog.is-multiplayer .cd-result-avatar { width: 56px; height: 56px; }
-.cd-result-player-rating { color: #bfc0ca; font-variant-numeric: tabular-nums; }
-.cd-result-dialog.is-multiplayer .cd-result-counts { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
-.cd-result-dialog.is-multiplayer .cd-result-grade { background: #232631; padding: 12px 5px; border-radius: 9px; }
-.cd-result-dialog.is-multiplayer .cd-result-review { min-height: 52px; font-size: 16px; }
-@media (max-width: 420px) { .cd-result-dialog.is-multiplayer { padding: 20px 14px; } .cd-result-dialog.is-multiplayer .cd-result-heading h2 { font-size: 28px; } }
+/* Multiplayer result: keep the board visible and put the result first. */
+.cd-result-backdrop.is-multiplayer { padding: 12px; background: transparent; }
+.cd-result-dialog.is-multiplayer {
+  width: min(calc(100vw - 24px), 408px); max-height: calc(100dvh - 24px); padding: 23px 19px 18px;
+  background: #1b1d27; border: 1px solid #444355; border-radius: 13px;
+  box-shadow: 0 12px 34px #080b1599; text-align: center;
+}
+.cd-result-dialog.is-multiplayer .cd-result-close { top: 8px; right: 8px; }
+.cd-result-dialog.is-multiplayer .cd-result-heading { padding: 0 23px; }
+.cd-result-dialog.is-multiplayer .cd-result-heading h2 { margin: 0 0 8px; font-size: 31px; font-weight: 800; line-height: 1.15; letter-spacing: -.6px; }
+.cd-result-dialog.is-multiplayer .cd-result-heading p { font-size: 15px; font-weight: 600; line-height: 1.35; color: #c0c2ce; }
+.cd-result-dialog.is-multiplayer .cd-result-match-info { display: grid; justify-items: center; gap: 6px; margin: 15px 0 0; }
+.cd-result-dialog.is-multiplayer .cd-result-match-detail { font-size: 12px; color: #a9abbc; font-weight: 500; }
+.cd-result-dialog.is-multiplayer .cd-result-rating-summary { display: flex; align-items: center; gap: 11px; text-align: left; }
+.cd-result-dialog.is-multiplayer .cd-result-rating-icon { display: grid; place-items: center; width: 43px; height: 43px; border-radius: 12px; background: #3b3222; color: #f5cb55; font-size: 30px; }
+.cd-result-dialog.is-multiplayer .cd-result-rating-value { font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.cd-result-dialog.is-multiplayer .cd-result-rating-value strong { margin-left: 6px; color: #80d5a2; font-size: 14px; vertical-align: 3px; }
+.cd-result-dialog.is-multiplayer .cd-result-rating-value strong.is-negative { color: #f08b96; }
+.cd-result-dialog.is-multiplayer .cd-result-rating-summary small { font-size: 12px; color: #b9bbca; }
+.cd-result-dialog.is-multiplayer .cd-result-rating { margin: 0; font-size: 14px; }
+.cd-result-dialog.is-multiplayer .cd-result-preview { display: flex; flex-direction: column; gap: 11px; border: 0; margin: 25px 0 0; padding: 0; }
+.cd-result-dialog.is-multiplayer .cd-result-coach-note { order: -1; display: flex; align-items: center; gap: 12px; text-align: left; }
+.cd-result-dialog.is-multiplayer .cd-result-coach-note img { width: 74px; height: 82px; flex: 0 0 74px; object-fit: contain; align-self: flex-end; }
+.cd-result-dialog.is-multiplayer .cd-result-coach {
+  position: relative; flex: 1; margin: 0; min-width: 0; padding: 13px 14px;
+  border-radius: 9px; background: #ebe8f7; color: #222034; font-size: 14px; font-weight: 500; line-height: 1.45;
+}
+.cd-result-dialog.is-multiplayer .cd-result-coach::before { content: ''; position: absolute; top: 55%; left: -7px; width: 13px; height: 13px; background: inherit; transform: rotate(45deg); }
+.cd-result-dialog.is-multiplayer .cd-result-loading { margin: 0; padding: 22px 8px; font-size: 14px; }
+.cd-result-dialog.is-multiplayer .cd-result-counts { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.cd-result-dialog.is-multiplayer .cd-result-grade { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 5px 6px; background: #292c39; padding: 12px 5px 11px; border-radius: 8px; color: #94dbaa; }
+.cd-result-dialog.is-multiplayer .cd-result-grade.is-brilliant { color: #7be0dd; }
+.cd-result-dialog.is-multiplayer .cd-result-grade.is-critical { color: #a1c8fa; }
+.cd-result-dialog.is-multiplayer .cd-result-grade i { width: 25px; height: 25px; font-size: 15px; }
+.cd-result-dialog.is-multiplayer .cd-result-grade strong { font-size: 19px; line-height: 1; }
+.cd-result-dialog.is-multiplayer .cd-result-grade small { grid-column: 1 / 3; font-size: 12px; font-weight: 650; color: inherit; }
+.cd-result-dialog.is-multiplayer .cd-result-actions { margin-top: 17px; gap: 9px; }
+.cd-result-dialog.is-multiplayer .cd-result-actions button { min-height: 43px; font-size: 15px; background: #303340; border-color: #414455; border-radius: 8px; }
+.cd-result-dialog.is-multiplayer .cd-result-actions .cd-result-review { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 56px; background: #398f5c; border-color: #63b47e; box-shadow: inset 0 1px #ffffff24, 0 3px 0 #24613e; font-size: 20px; font-weight: 800; }
+.cd-result-dialog.is-multiplayer .cd-result-review-icon { font-size: 23px; line-height: 1; }
+@media (max-width: 420px) {
+  .cd-result-dialog.is-multiplayer { padding: 20px 14px 15px; }
+  .cd-result-dialog.is-multiplayer .cd-result-heading h2 { font-size: 27px; }
+  .cd-result-dialog.is-multiplayer .cd-result-coach-note { gap: 9px; }
+  .cd-result-dialog.is-multiplayer .cd-result-coach-note img { width: 58px; height: 68px; flex-basis: 58px; }
+  .cd-result-dialog.is-multiplayer .cd-result-coach { padding: 11px 12px; font-size: 13px; }
+  .cd-result-dialog.is-multiplayer .cd-result-grade { gap: 4px; }
+}

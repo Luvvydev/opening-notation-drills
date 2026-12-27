@@ -53,18 +53,36 @@ export function squareCenter(square, side) {
   return side === "black" ? [7.5 - file, rank + .5] : [file + .5, 7.5 - rank];
 }
 
+// Annotation geometry depends only on the selected squares, never on pieces
+// or legal moves. Knight-distance arrows take the longer leg first.
+export function annotationArrowGeometry(from, to, side) {
+  const start = squareCenter(from, side), tip = squareCenter(to, side);
+  const dx = tip[0] - start[0], dy = tip[1] - start[1];
+  if (!dx && !dy) return null;
+  const knight = Math.abs(dx * dy) === 2 && Math.abs(dx) + Math.abs(dy) === 3;
+  const bend = knight ? (Math.abs(dx) === 2 ? [tip[0], start[1]] : [start[0], tip[1]]) : null;
+  const unit = (a, b) => {
+    const distance = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [(b[0] - a[0]) / distance, (b[1] - a[1]) / distance];
+  };
+  const [sx, sy] = unit(start, bend || tip);
+  const [hx, hy] = unit(bend || start, tip);
+  const base = [tip[0] - hx * .43, tip[1] - hy * .43];
+  const shaft = [[start[0] + sx * .24, start[1] + sy * .24], ...(bend ? [bend] : []), base];
+  const head = [tip, [base[0] - hy * .25, base[1] + hx * .25], [base[0] + hy * .25, base[1] - hx * .25]];
+  return { shaft, head };
+}
+
 export function BoardAnnotations({ arrows, side }) {
   if (!arrows.length) return null;
   return <svg className="lp-board-annotations" viewBox="0 0 8 8" aria-hidden="true">
     {arrows.map(key => {
-      const [x, y] = squareCenter(key.slice(0, 2), side);
-      const [tx, ty] = squareCenter(key.slice(2), side);
-      const distance = Math.hypot(tx - x, ty - y);
-      const dx = (tx - x) / distance, dy = (ty - y) / distance;
-      const bx = tx - dx * .36, by = ty - dy * .36;
-      return <g key={key} data-annotation-arrow={key} fill="#e34949" opacity=".85">
-        <line x1={x} y1={y} x2={bx} y2={by} stroke="#e34949" strokeWidth=".15" strokeLinecap="round" />
-        <polygon points={`${tx},${ty} ${bx - dy * .21},${by + dx * .21} ${bx + dy * .21},${by - dx * .21}`} />
+      const geometry = annotationArrowGeometry(key.slice(0, 2), key.slice(2), side);
+      if (!geometry) return null;
+      const points = vertices => vertices.map(point => point.join(",")).join(" ");
+      return <g key={key} data-annotation-arrow={key} fill="#f2b536" opacity=".78">
+        <polyline points={points(geometry.shaft)} fill="none" stroke="#f2b536" strokeWidth=".21" strokeLinecap="butt" strokeLinejoin="miter" />
+        <polygon points={points(geometry.head)} />
       </g>;
     })}
   </svg>;

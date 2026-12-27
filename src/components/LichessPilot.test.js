@@ -130,7 +130,7 @@ test("one stable board through mode selection, time controls, queue, live play a
   expect(ui.getByRole("button", { name: "Game Review" }).closest("[role=dialog]")).toBeTruthy();
   expect(ui.getByRole("button", { name: "New Game" }).closest("[role=dialog]")).toBeTruthy();
   fireEvent.click(square("d4")); // A late board click is harmless.
-  expect(ui.getByText("You won")).toBeTruthy();
+  expect(ui.getByRole("heading", { name: "White won" })).toBeTruthy();
   expect(ui.getByRole("button", { name: "Game Review" }).disabled).toBe(true);
   await wait(() => expect(ui.getByRole("button", { name: "Game Review" }).disabled).toBe(false), { timeout: 1500 });
   expect(ui.queryByText("Review route ?onlineGame=abcd1234")).toBeNull();
