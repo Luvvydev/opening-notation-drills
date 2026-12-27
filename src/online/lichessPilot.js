@@ -106,6 +106,20 @@ export function readPilotActivity(uid) {
   return uid && value?.uid === uid && (value.gameId === null || validGameId(value.gameId)) ? value : null;
 }
 
+// A cancellation may release page navigation only while its original controller
+// is still alive and monitoring for late matches. Never persist this permission.
+let cancellationMonitor = null;
+export function registerPilotCancellationMonitor(uid, canLeave) {
+  const monitor = { uid, canLeave };
+  cancellationMonitor = monitor;
+  return () => { if (cancellationMonitor === monitor) cancellationMonitor = null; };
+}
+
+export function canNavigateDuringPilotCancellation(uid) {
+  const activity = readPilotActivity(uid);
+  return Boolean(activity && activity.gameId === null && cancellationMonitor?.uid === uid && cancellationMonitor.canLeave());
+}
+
 export function savePilotActivity(uid, gameId) {
   if (!uid || (gameId !== null && !validGameId(gameId))) throw new Error("Invalid local game reference.");
   const account = read(SESSION)?.uid === uid ? read(SESSION).account : null;

@@ -30,7 +30,7 @@ const orientations = ['white', 'black'];
 const NOTATION_SETTINGS_KEY = 'notation_trainer_opening_settings_v1';
 const CONFETTI_COLORS = ['#f4c542', '#ffffff', '#8cd14f', '#6bb8ee', '#bb8af7'];
 
-function notationFeedbackEnabled(key) {
+export function notationFeedbackEnabled(key) {
   try {
     const settings = JSON.parse(window.localStorage.getItem(NOTATION_SETTINGS_KEY) || '{}');
     return settings[key] !== false;
@@ -39,7 +39,7 @@ function notationFeedbackEnabled(key) {
   }
 }
 
-function makeNotationConfetti() {
+export function makeNotationConfetti() {
   return Array.from({ length: 48 }, (_, index) => ({
     id: index,
     left: `${4 + Math.random() * 92}%`,
@@ -87,6 +87,8 @@ class Board extends Component {
   componentDidMount() {
     this.moveSound = new Audio(`${process.env.PUBLIC_URL || ''}/sounds/move-self.mp3`);
     this.captureSound = new Audio(`${process.env.PUBLIC_URL || ''}/sounds/capture.mp3`);
+    this.checkSound = new Audio(`${process.env.PUBLIC_URL || ''}/sounds/move-check.mp3`);
+    this.promoteSound = new Audio(`${process.env.PUBLIC_URL || ''}/sounds/promote.mp3`);
     this.newPosition();
 
     if(this.props.timed) {
@@ -158,9 +160,9 @@ class Board extends Component {
     });
   };
 
-  playCorrectMoveSound = (capture) => {
+  playCorrectMoveSound = (move) => {
     if (!notationFeedbackEnabled('playSounds')) return;
-    const sound = capture ? this.captureSound : this.moveSound;
+    const sound = /[+#]$/.test(move?.san || "") ? this.checkSound : move?.promotion ? this.promoteSound : move?.captured ? this.captureSound : this.moveSound;
     if (!sound) return;
     sound.currentTime = 0;
     const playback = sound.play();
@@ -311,7 +313,7 @@ class Board extends Component {
     game.undo();
     this.animateMove(initMoveData, () => {
       this.setState({ fen: game.fen(), initMoveData, nextMoveData });
-      this.playCorrectMoveSound(!!initMoveData.captured);
+      this.playCorrectMoveSound(initMoveData);
     });
   }
 
@@ -338,7 +340,7 @@ class Board extends Component {
         if (!move) return;
 
         const onLand = () => {
-          this.playCorrectMoveSound(!!move.captured);
+          this.playCorrectMoveSound(move);
           reportTrainingActivity("notation");
           this.showCorrectConfetti();
           this.setState({

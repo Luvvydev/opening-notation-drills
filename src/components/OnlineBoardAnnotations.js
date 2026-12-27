@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import Chessboard from "chessboardjsx";
+import * as ChessModule from "chess.js";
+import { withCheckHighlight } from "./liveGameFeedback";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const squareOf = target => {
   const square = target?.closest?.("[data-squareid]")?.getAttribute("data-squareid");
   return /^[a-h][1-8]$/.test(square || "") ? square : null;
 };
 
-export function useBoardAnnotations(gameId, enabled, ply) {
+export function useBoardAnnotations(gameId, enabled, ply, onRightPress) {
   const [marks, setMarks] = useState({ squares: [], arrows: [] });
   const origin = useRef(null);
   const clear = useCallback(() => {
@@ -25,7 +28,7 @@ export function useBoardAnnotations(gameId, enabled, ply) {
       if (event.button === 0) { clear(); return; }
       if (event.button !== 2 || !enabled) return;
       origin.current = squareOf(event.target);
-      if (origin.current) { event.preventDefault(); event.stopPropagation(); }
+      if (origin.current) { if (onRightPress) onRightPress(origin.current); event.preventDefault(); event.stopPropagation(); }
     },
     onMouseUpCapture: event => {
       if (event.button !== 2 || !enabled) return;
@@ -75,7 +78,7 @@ export function annotationArrowGeometry(from, to, side) {
 
 export function BoardAnnotations({ arrows, side }) {
   if (!arrows.length) return null;
-  return <svg className="lp-board-annotations" viewBox="0 0 8 8" aria-hidden="true">
+  return <svg className="lp-board-annotations" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 6 }} viewBox="0 0 8 8" aria-hidden="true">
     {arrows.map(key => {
       const geometry = annotationArrowGeometry(key.slice(0, 2), key.slice(2), side);
       if (!geometry) return null;
@@ -86,4 +89,23 @@ export function BoardAnnotations({ arrows, side }) {
       </g>;
     })}
   </svg>;
+}
+
+export function withAnnotationHighlights(styles, squares) {
+  if (!squares.length) return styles;
+  return { ...styles, ...Object.fromEntries(squares.map(square => [square, { ...styles?.[square], backgroundColor: "rgba(218,45,55,.72)" }])) };
+}
+
+export function AnnotatedChessboard({ squareStyles, annotationEnabled = true, onSquareRightClick, ...props }) {
+  const marks = useBoardAnnotations(props.id, annotationEnabled, props.position, onSquareRightClick);
+  const position = useMemo(() => {
+    const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
+    if (typeof props.position !== "string" || props.position === "start") return null;
+    const game = new Chess();
+    return game.load(props.position) ? game : null;
+  }, [props.position]);
+  return <div style={{ position: "relative", width: props.width, maxWidth: "100%" }} {...marks.handlers}>
+    <Chessboard {...props} squareStyles={withCheckHighlight(withAnnotationHighlights(squareStyles || {}, marks.squares), position)} onSquareRightClick={onSquareRightClick} />
+    <BoardAnnotations arrows={marks.arrows} side={props.orientation} />
+  </div>;
 }

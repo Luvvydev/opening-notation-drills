@@ -29,12 +29,13 @@ test.each([["/my-games", "Free review workspace"], ["/review", "Free review work
   expect(window.location.pathname).toBe(path);
 });
 
-test("production redirects an active online player away from the engine review workspace", async () => {
+test.each([["abcd1234", false], [null, false], [null, true]])("production online route guard: game %s, canceled monitor %s", async (gameId, permitted) => {
   const env = process.env.NODE_ENV;
   const flag = process.env.REACT_APP_LICHESS_PILOT;
   const location = Object.getOwnPropertyDescriptor(window, "location");
   const auth = require("./auth/AuthProvider");
   const useAuth = jest.spyOn(auth, "useAuth").mockReturnValue({ user: { uid: "pilot-member" }, authLoading: false, userDocLoading: false });
+  const unregister = permitted ? require("./online/lichessPilot").registerPilotCancellationMonitor("pilot-member", () => true) : () => {};
   try {
     process.env.NODE_ENV = "production";
     delete process.env.REACT_APP_LICHESS_PILOT;
@@ -48,11 +49,18 @@ test("production redirects an active online player away from the engine review w
       get href() { return original.href; },
       origin: "https://chessdrills.net", hostname: "chessdrills.net"
     } });
-    sessionStorage.setItem("chessdrills.lichessPilot.active.v1", JSON.stringify({ uid: "pilot-member", gameId: "abcd1234" }));
+    sessionStorage.setItem("chessdrills.lichessPilot.active.v1", JSON.stringify({ uid: "pilot-member", gameId }));
     const screen = render(<App />);
-    expect(await screen.findByRole("heading", { name: "Online game workspace" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Free review workspace" })).toBeNull();
+    if (permitted) {
+      expect(await screen.findByRole("heading", { name: "Free review workspace" })).toBeTruthy();
+      expect(window.location.pathname).toBe("/my-games");
+      expect(screen.queryByRole("heading", { name: "Online game workspace" })).toBeNull();
+    } else {
+      expect(await screen.findByRole("heading", { name: "Online game workspace" })).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "Free review workspace" })).toBeNull();
+    }
   } finally {
+    unregister();
     cleanup();
     sessionStorage.clear();
     useAuth.mockRestore();

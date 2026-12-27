@@ -15,8 +15,9 @@ export class PilotController {
     this.onChange = onChange;
     this.isOwner = isOwner;
     this.state = { phase: "checking", game: null, position: null, color: null, receivedAt: 0,
-      connected: false, pending: false, error: "", gameId: null, optimistic: null, premove: null, cancelingSeek: false, queuedSearch: null, coolingDown: false };
+      connected: false, pending: false, error: "", gameId: null, optimistic: null, premove: null, cancelingSeek: false, queuedSearch: null, coolingDown: false, chat: [], chatSending: false, chatError: "" };
     this.alive = true;
+    this.chatSequence = 0;
     this.controllers = new Set();
   }
 
@@ -242,6 +243,11 @@ export class PilotController {
     });
   }
 
+  canLeaveCanceledSeek() {
+    return Boolean(this.current() && this.queue?.canceled && !this.queue.matched &&
+      !this.queue.nextSeek && this.state.cancelingSeek && !this.state.gameId);
+  }
+
   cancelSeek() {
     const queue = this.queue;
     if (!queue || queue.matched) return;
@@ -273,7 +279,14 @@ export class PilotController {
     try {
       savePilotActivity(this.session.uid, id);
       const sameGame = this.state.gameId === id;
-      this.update({ phase: "opening", gameId: id, ...(sameGame ? {} : { game: null, position: null, color: null }),
+      if (this.chatRequest) this.chatRequest.abort();
+      this.chatRequest = null;
+      const replay = new Map();
+      if (sameGame) for (const line of this.state.chat || []) {
+        const key = JSON.stringify([line.username, line.text]);
+        replay.set(key, (replay.get(key) || 0) + 1);
+      }
+      this.update({ phase: "opening", gameId: id, ...(sameGame ? {} : { game: null, position: null, color: null, chat: [] }), chatSending: false, chatError: "",
         connected: false, pending: false, optimistic: null, premove: null, error: "", cancelingSeek: false, queuedSearch: null, coolingDown: false });
       while (active() && getPilotCooldownMs() > 0) {
         await new Promise(resolve => {
@@ -297,7 +310,13 @@ export class PilotController {
           if (!color || event.id !== id || !isRealtimeStandard(event)) throw new Error("This game is outside the supported pilot format. Finish it on Lichess.");
           this.applyGame(event, color);
           if (this.state.phase === "finished") ctrl.abort();
+        } else if (event.type === "chatLine" && event.room === "player") {
+          if (typeof event.username !== "string" || typeof event.text !== "string" || !event.text.trim()) return;
+          const key = JSON.stringify([event.username, event.text]);
+          if (replay.get(key)) { replay.set(key, replay.get(key) - 1); return; }
+          this.update({ chat: [...(this.state.chat || []), { id: ++this.chatSequence, username: event.username.slice(0, 80), text: event.text.slice(0, 1000) }].slice(-200) });
         } else if (event.type === "gameState") {
+          replay.clear();
           if (!this.state.game) throw new Error("Missing initial game state. Reconnect.");
           this.applyGame({ ...this.state.game, state: event }, this.state.color);
           if (this.state.phase === "finished") ctrl.abort();
@@ -332,9 +351,12 @@ export class PilotController {
       this.command.confirmed = true;
       if (this.command.settled) this.command = null;
     }
-    if (!live) clearPilotActivity(this.session.uid);
+    if (!live) {
+      clearPilotActivity(this.session.uid);
+      if (this.chatRequest) { this.chatRequest.abort(); this.chatRequest = null; }
+    }
     this.update({ game, position, color, receivedAt: Date.now(), connected: live,
-      phase: live ? "playing" : "finished", pending: live && Boolean(this.command), error: "", clockHistory,
+      phase: live ? "playing" : "finished", ...(!live ? { chatSending: false } : {}), pending: live && Boolean(this.command), error: "", clockHistory,
       optimistic: live && !changed ? optimistic : null, premove: live ? this.state.premove : null });
     this.tryPremove();
   }
@@ -373,6 +395,33 @@ export class PilotController {
     if (legalMoveChoices(this.state.position.chess, uci.slice(0, 2), uci.slice(2, 4)).includes(uci)) void this.move(uci);
   }
 
+  async sendChat(text) {
+    const gameId = this.state.gameId;
+    const message = typeof text === "string" ? text.trim() : "";
+    if (!this.current() || this.state.phase !== "playing" || !this.state.connected ||
+        !validGameId(gameId) || this.chatRequest || !message || [...message].length > 140) return false;
+    if (this.command || getPilotCooldownMs() || Date.now() - (this.lastChatAt || 0) < 2000) {
+      this.update({ chatError: "Please wait a moment before sending a message." });
+      return false;
+    }
+    const ctrl = this.controller();
+    this.chatRequest = ctrl;
+    this.lastChatAt = Date.now();
+    this.update({ chatSending: true, chatError: "" });
+    try {
+      await this.request("/api/board/game/" + gameId + "/chat", {
+        method: "POST", body: new URLSearchParams({ room: "player", text: message }), signal: ctrl.signal
+      });
+      return this.current() && this.chatRequest === ctrl && this.state.gameId === gameId;
+    } catch (_) {
+      if (this.current() && this.chatRequest === ctrl) this.update({ chatError: "Message could not be sent. Try again later." });
+      return false;
+    } finally {
+      if (this.chatRequest === ctrl) { this.chatRequest = null; this.update({ chatSending: false }); }
+      this.release(ctrl);
+    }
+  }
+
   async gameAction(action) {
     if (this.state.phase !== "playing" || !this.state.connected || this.command) return;
     if (!["resign", "abort", "draw/yes", "draw/no"].includes(action)) return;
@@ -383,6 +432,11 @@ export class PilotController {
   async sendCommand(kind, path, optimistic = null) {
     const gameId = this.state.gameId;
     if (!this.current() || !validGameId(gameId) || this.command) return;
+    if (this.chatRequest) {
+      this.chatRequest.abort();
+      this.chatRequest = null;
+      this.update({ chatSending: false, chatError: "Chat interrupted by game action. Check the chat before resending." });
+    }
     const ctrl = this.controller();
     const command = { kind, ctrl, settled: false, confirmed: false };
     this.command = command;
@@ -424,7 +478,7 @@ export class PilotController {
   newGame() {
     if (this.state.phase !== "finished") return;
     this.command = null;
-    this.update({ game: null, gameId: null, color: null, position: null, pending: false, error: "", optimistic: null, premove: null, clockHistory: {} });
+    this.update({ game: null, gameId: null, color: null, position: null, pending: false, error: "", optimistic: null, premove: null, clockHistory: {}, chat: [], chatSending: false, chatError: "" });
     void this.checkOngoing();
   }
 

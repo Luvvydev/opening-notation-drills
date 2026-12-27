@@ -1,10 +1,11 @@
 import React from "react";
 import { act, fireEvent, render, wait } from "@testing-library/react";
-import { MemoryRouter, Route } from "react-router-dom";
+import { Link, MemoryRouter, Route } from "react-router-dom";
 import LichessPilot from "./LichessPilot";
+import PilotWorkspaceRoute from "./PilotWorkspaceRoute";
 import { submitMultiplayerProgression } from "../training/progressionClient";
 import { requestPilotConnection } from "../online/pilotConnectionCloud";
-import { lichessRequest, readNdjson, drainSeek } from "../online/lichessPilot";
+import { lichessRequest, readNdjson, drainSeek, readPilotActivity } from "../online/lichessPilot";
 
 jest.mock("../training/progressionClient", () => ({ submitMultiplayerProgression: jest.fn(async () => ({ counted: true })) }));
 jest.mock("../online/pilotConnectionCloud", () => ({ requestPilotConnection: jest.fn() }));
@@ -276,4 +277,55 @@ test("a fresh browser restores the account and starts online play without anothe
   expect(ui.queryByRole("button", { name: "Connect Lichess" })).toBeNull();
   expect(requestPilotConnection).toHaveBeenCalledWith("member", { action: "restore" });
   expect(ui.container.querySelector(".gr-board-player-bottom").textContent).toContain("Own");
+});
+
+test.each([false, true])("cancellation permits immediate navigation and handles a late match (%s)", async lateMatch => {
+  jest.useFakeTimers();
+  try {
+    sessionStorage.setItem("chessdrills.lichessPilot.session.v1", JSON.stringify(session));
+    const ui = render(<MemoryRouter initialEntries={["/online-play"]}>
+      <Link to="/training">Go to training</Link><Link to="/online-play">Return to online</Link>
+      <PilotWorkspaceRoute component={LichessPilot} />
+      <Route path="/training"><p>Training destination</p></Route>
+    </MemoryRouter>);
+    const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+    await act(flush);
+    fireEvent.click(ui.getByRole("button", { name: /Play Online/ }));
+    fireEvent.click(ui.getByRole("button", { name: "Start Game" }));
+    await act(flush);
+    fireEvent.click(ui.getByRole("link", { name: "Go to training" }));
+    expect(ui.queryByText("Training destination")).toBeNull();
+    fireEvent.click(ui.getByRole("button", { name: "Cancel matchmaking" }));
+    fireEvent.click(ui.getByRole("link", { name: "Go to training" }));
+    expect(ui.getByText("Training destination")).toBeTruthy();
+    expect(ui.container.querySelector(".gr-board-stack")).toBeNull();
+    expect(readPilotActivity("member")).toMatchObject({ gameId: null });
+    // Returning early must reuse the same controller and protected seek.
+    fireEvent.click(ui.getByRole("link", { name: "Return to online" }));
+    expect(ui.container.querySelector(".gr-board-stack")).toBeTruthy();
+    fireEvent.click(ui.getByRole("button", { name: "Start Game" }));
+    await act(flush);
+    expect(lichessRequest.mock.calls.filter(call => call[0] === "/api/board/seek")).toHaveLength(1);
+    fireEvent.click(ui.getByRole("button", { name: "Cancel matchmaking" }));
+    fireEvent.click(ui.getByRole("link", { name: "Go to training" }));
+    expect(ui.getByText("Training destination")).toBeTruthy();
+    if (lateMatch) {
+      await act(async () => {
+        events({ type: "gameStart", game: { gameId, speed: "rapid", variant: { key: "standard" } } });
+        await flush();
+      });
+      expect(ui.queryByText("Training destination")).toBeNull();
+      act(() => game(full));
+      expect(ui.container.querySelector(".gr-board-stack")).toBeTruthy();
+      expect(readPilotActivity("member")).toMatchObject({ gameId });
+      fireEvent.click(ui.getByRole("link", { name: "Go to training" }));
+      expect(ui.queryByText("Training destination")).toBeNull();
+    } else {
+      await act(async () => { jest.advanceTimersByTime(10000); await flush(); });
+      expect(ui.getByText("Training destination")).toBeTruthy();
+      expect(readPilotActivity("member")).toBeNull();
+      expect(ui.container.querySelector(".gr-board-stack")).toBeNull();
+    }
+    ui.unmount();
+  } finally { jest.useRealTimers(); }
 });

@@ -9,11 +9,12 @@ import ProgressionFeedback from './components/ProgressionFeedback';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import ProtectedRoute from './auth/ProtectedRoute';
 import ReviewWorkspace from './components/ReviewWorkspace';
+import PilotWorkspaceRoute from './components/PilotWorkspaceRoute';
 import WorkspaceShell from './components/WorkspaceShell';
 
 import { schedulePagePreloads } from './utils/preloadPages';
 import { publicProfileUrl } from './utils/publicProfileUrl';
-import { lichessPilotEnabled, ONLINE_PATH, clearForeignPilotState, readPilotActivity } from './online/lichessPilot';
+import { lichessPilotEnabled, ONLINE_PATH, clearForeignPilotState, readPilotActivity, canNavigateDuringPilotCancellation } from './online/lichessPilot';
 import { installProgressionClock, installProgressionDisplay } from './training/progressionClient';
 import { installRecommendationDiscoverySync } from './training/recommendationSync';
 import { installWeaknessCloudSync } from './review/weaknessCloudSync';
@@ -100,7 +101,7 @@ function PilotAccessGuard({ children }) {
   }, [enabled, authLoading, uid]);
   // On a full reload during a pilot game, do not mount training or engine pages.
   if (enabled && authLoading) return null;
-  if (enabled && readPilotActivity(uid) && location.pathname !== ONLINE_PATH) return <Redirect to={ONLINE_PATH} />;
+  if (enabled && readPilotActivity(uid) && !canNavigateDuringPilotCancellation(uid) && location.pathname !== ONLINE_PATH) return <Redirect to={ONLINE_PATH} />;
   return children;
 }
 
@@ -190,7 +191,7 @@ class App extends React.Component {
 
               {/* Private profile must be exact so it doesn't swallow /profile/u/:username */}
               <ProtectedRoute exact path='/profile' component={Profile} />
-              {lichessPilotEnabled() && <ProtectedRoute exact path={ONLINE_PATH} component={LichessPilot} />}
+              {lichessPilotEnabled() && <PilotWorkspaceRoute component={LichessPilot} />}
             </Suspense>
             <ReviewWorkspace />
             </WorkspaceShell>

@@ -4,7 +4,7 @@ import { submitPracticeProgression } from "../training/progressionClient";
 import { recordRecommendationActivity, readRecommendations } from "../training/recommendations";
 import { recordDailyPatternPosition } from "../training/dailyObjectives";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Chessboard from "chessboardjsx";
+import { AnnotatedChessboard } from "./OnlineBoardAnnotations";
 import * as ChessModule from "chess.js";
 import { Link } from "react-router-dom";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
@@ -20,7 +20,7 @@ const LEVELS = Object.keys(PATTERN_LEVEL_THEMES).map(Number);
 const GUIDE = (process.env.PUBLIC_URL || "") + "/media/pattern-recognition-guide";
 const GUIDE_VERSION = "?v=6";
 const GUIDE_POSTER = GUIDE + "-poster.jpg";
-const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal" };
+const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal", check: "move-check", promote: "promote" };
 
 function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish, objectiveEarned, recommendationEarned }) {
   const [id, sourceFen, moves, rating, tags] = raw;
@@ -122,7 +122,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
       return;
     }
     playedMoves.current.push(played.from + played.to + (played.promotion || ""));
-    playSound(played.captured ? "capture" : "move");
+    playSound(position.in_check() ? "check" : played.promotion ? "promote" : played.captured ? "capture" : "move");
     if (ply + 1 >= puzzle.solution.length || position.in_checkmate()) {
       record(id, !assisted.current, playedMoves.current.slice());
       setStatus("solved");
@@ -135,7 +135,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
       const reply = position.move(uciToMove(puzzle.solution[ply + 1]));
       setFen(position.fen());
       setLastMove(reply);
-      playSound(reply && reply.captured ? "capture" : "reply");
+      playSound(reply && position.in_check() ? "check" : reply?.promotion ? "promote" : reply?.captured ? "capture" : "reply");
       setPly(ply + 2);
       setStatus("playing");
       locked.current = false;
@@ -164,7 +164,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
     const initial = new Chess(puzzle.startFen);
     const first = initial.move(uciToMove(puzzle.solution[0]));
     setLastMove(first);
-    playSound(first.captured ? "capture" : "move");
+    playSound(initial.in_check() ? "check" : first.promotion ? "promote" : first.captured ? "capture" : "move");
     setFen(initial.fen());
     setAnswer(line.join(" "));
     setHint(false);
@@ -217,7 +217,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
       {showEval && <LiveEvaluationBar fen={fen} orientation={orientation} paused={status === "reply"} />}
       <div className="training-board-frame" ref={frame}>
         {width > 0 && <div className="training-board hint-motion-board piece-motion-board" data-hint-piece={(hintSquare && !selected && allowed) ? hintSquare : undefined} style={{ width }}><HintPieceMotion square={hintSquare} enabled={Boolean(hintSquare && !selected && allowed)} />
-          <Chessboard width={width} position={fen} orientation={orientation}
+          <AnnotatedChessboard width={width} position={fen} orientation={orientation}
             {...(BOARD_THEMES[settings.boardTheme] || BOARD_THEMES[DEFAULT_THEME])} pieceTheme={PIECE_THEMES[settings.pieceTheme] || undefined}
             transitionDuration={0} arePiecesDraggable={allowed} squareStyles={squares}
             onDrop={({ sourceSquare, targetSquare }) => move(sourceSquare, targetSquare)}

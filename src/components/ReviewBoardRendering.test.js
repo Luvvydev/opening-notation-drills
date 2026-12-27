@@ -456,13 +456,18 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
     const searchCount = searches.length;
 
     fireEvent.click(view.getByRole('button', { name: 'Options' }));
+    expect(view.getByText('Review game').closest('button').className).toContain('gr-open-review-btn');
     fireEvent.click(view.getByText('Review game'));
     expect(view.queryByText('Load a game to review it')).toBeNull();
     const reviewDock = view.container.querySelector('.gr-control-dock');
     const reviewSummary = view.container.querySelector('.gr-move-summary');
     expect(reviewDock.nextElementSibling).toBe(reviewSummary);
     expect(view.queryByText(/Saved to Personalized Training|positions added to Personalized Training|Could not save this review/i)).toBeNull();
-    fireEvent.click(view.getByRole('button', { name: 'Practice missed moves from this game' }));
+    const practice = view.getByRole('button', { name: 'Practice missed moves from this game' });
+    expect(reviewSummary.contains(practice)).toBe(false);
+    expect(practice.closest('.gr-review-practice-row')).toBe(view.container.querySelector('.gr-sidebar-view-moves').lastElementChild);
+    expect(practice.className).toContain('gr-button-primary');
+    fireEvent.click(practice);
     fireEvent.click(view.getByRole('button', { name: 'Auto next: On' }));
     const progress = view.getByRole('group', { name: 'Puzzle progress' });
     expect(progress.textContent).toBe('');
@@ -507,6 +512,8 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
 
 
 test('London queen training reaches Qb6 through the normal computer play controls', async () => {
+  const originalFetch = window.fetch;
+  window.fetch = jest.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }));
   const view = render(<MemoryRouter initialEntries={['/my-games?mode=play']}><ReviewWorkspace /></MemoryRouter>);
   const clickSquare = (square) => fireEvent.click(view.container.querySelector(`[data-squareid="${square}"]`));
   try {
@@ -516,15 +523,29 @@ test('London queen training reaches Qb6 through the normal computer play control
     await view.findByText('London vs Early Queen Attacks');
     clickSquare('d2');
     clickSquare('d4');
-    await view.findByText('1. d4 d5');
+    await view.findByRole('button', { name: '1. d4' });
     clickSquare('c1');
     clickSquare('f4');
-    await view.findByText('1. d4 d5 2. Bf4 c5');
+    await view.findByRole('button', { name: '1... d5' });
+    await view.findByRole('button', { name: '2... c5' });
     clickSquare('e2');
     clickSquare('e3');
-    await view.findByText('1. d4 d5 2. Bf4 c5 3. e3 Qb6');
+    await view.findByRole('button', { name: '3... Qb6' });
+    await wait(() => expect(view.getByRole('button', { name: 'First position' }).disabled).toBe(false));
+    const moveRows = view.container.querySelectorAll('.gr-play-move-row');
+    expect(moveRows).toHaveLength(3);
+    expect(moveRows[0].textContent).toBe('1.d4d5');
+    expect(view.getByRole('button', { name: '3... Qb6' }).getAttribute('aria-current')).toBe('step');
+    fireEvent.click(view.getByRole('button', { name: '1. d4' }));
+    expect(view.getByRole('button', { name: '1. d4' }).getAttribute('aria-current')).toBe('step');
+    expect(view.container.querySelector('[data-testid="wP-d4"]')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'First position' }));
+    expect(view.container.querySelector('[data-testid="wP-d2"]')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Live' }));
+    expect(view.container.querySelector('[data-testid="bQ-b6"]')).toBeTruthy();
   } finally {
     view.unmount();
+    window.fetch = originalFetch;
   }
 }, 10000);
 
@@ -715,6 +736,8 @@ test('computer setup has a small pilot-only back link to the Play Chess lobby', 
 });
 
 test('computer resignation opens the result popup and reviews the completed transcript', async () => {
+  const originalFetch = window.fetch;
+  window.fetch = jest.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }));
   const view = render(<MemoryRouter initialEntries={['/my-games?mode=play']}><ReviewWorkspace /></MemoryRouter>);
   const clickSquare = square => fireEvent.click(view.container.querySelector('[data-squareid="' + square + '"]'));
   try {
@@ -724,7 +747,7 @@ test('computer resignation opens the result popup and reviews the completed tran
     await view.findByText('London vs Early Queen Attacks');
     clickSquare('d2');
     clickSquare('d4');
-    await view.findByText('1. d4 d5');
+    await view.findByRole('button', { name: '1... d5' });
     await wait(() => expect(view.getByRole('button', { name: 'Resign' }).disabled).toBe(false));
     fireEvent.click(view.getByRole('button', { name: 'Resign' }));
     expect(view.getByRole('dialog', { name: 'You lost' })).toBeTruthy();
@@ -736,7 +759,7 @@ test('computer resignation opens the result popup and reviews the completed tran
     expect(view.container.querySelector('[data-testid="bP-d5"]')).toBeTruthy();
     fireEvent.click(view.getByRole('button', { name: /Review game|Open moves/i }));
     expect(view.container.querySelector('.gr-moves-head').textContent).toContain('1/2');
-  } finally { view.unmount(); }
+  } finally { view.unmount(); window.fetch = originalFetch; }
 }, 12000);
 
 test('finished-game popup analysis uses actual classified moves and never starts for an unfinished PGN', async () => {

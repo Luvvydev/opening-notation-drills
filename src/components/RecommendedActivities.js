@@ -6,7 +6,7 @@ import { RECOMMENDATIONS_UPDATED, readRecommendations, recommendationChoices,
 import { patternProgress } from "../training/patternProgress";
 import { hasTrainingAccounts } from "../training/trainingAccounts";
 
-export default function RecommendedActivities({ uid, date, userDoc, membershipActive, weakness, checkDue, inlineCompletion = false }) {
+export default function RecommendedActivities({ uid, date, userDoc, membershipActive, weakness, checkDue, inlineCompletion = false, rewardAvailable = false, rewardPending = false }) {
   const [, refresh] = useState(0);
   const [due, setDue] = useState(null);
   const [showAlternatives, setShowAlternatives] = useState(false);
@@ -51,10 +51,11 @@ export default function RecommendedActivities({ uid, date, userDoc, membershipAc
   if (due === null || !choices.length) return null;
   const featured = choices.find(item => item.id === state.selected) || choices[0];
   const alternatives = choices.filter(item => item.id !== featured.id);
+  const rewardEligible = item => ["rush", "threats", "patterns", "mistakes", "avatar", "accounts", "public_profile"].includes(item.id);
   const renderChoice = (item, isFeatured = false) => <li key={item.id} data-access={item.premium ? "premium" : "free"}>
     <Link to={item.to} onClick={event => { if (!selectRecommendation(uid, item.id, date)) event.preventDefault(); }}>
-      <WorkspaceIcon name={item.icon} />
-      <span className="recommendations-copy"><strong>{item.title}</strong><small>{item.detail}</small></span>
+      <WorkspaceIcon name={item.id === "rush" || item.id === "threats" ? "vision" : item.id === "patterns" ? "patterns" : item.id === "mistakes" ? "personalized" : item.icon} />
+      <span className="recommendations-copy"><strong>{item.title}</strong><small>{item.detail}</small>{rewardEligible(item) && (rewardAvailable || rewardPending) && <small className="recommendations-item-reward" title="Requires verified daily completion and eligible activity">{rewardAvailable ? "+25 XP" : "Up to +25 XP"}</small>}</span>
       <span className="recommendations-time">{!isFeatured && state.selected === item.id ? "Continue" : item.time}</span>
       {isFeatured ? <span className="recommendations-action">{state.selected === item.id ? "Continue" : item.id === "public_profile" ? "View" : item.id === "avatar" ? "Upload" : item.id === "accounts" ? "Link" : "Start"}</span> : <WorkspaceIcon name="arrow" />}
     </Link>
@@ -63,17 +64,16 @@ export default function RecommendedActivities({ uid, date, userDoc, membershipAc
     <div className="recommendations-header">
       <div>
         <h3>Optional practice</h3>
-        <p className="recommendations-description">Choose one activity</p>
+        <button type="button" onClick={() => dismissRecommendations(uid, date)}>Skip today</button>
       </div>
     </div>
     <ul className="recommendations-list recommendations-featured">{renderChoice(featured, true)}</ul>
-    <div className="recommendations-footer">
-      {alternatives.length > 0 && <button type="button" aria-expanded={showAlternatives} aria-controls="recommendation-alternatives" onClick={() => setShowAlternatives(value => !value)}>
+    {alternatives.length > 0 && <div className="recommendations-footer">
+      <button type="button" aria-expanded={showAlternatives} aria-controls="recommendation-alternatives" onClick={() => setShowAlternatives(value => !value)}>
         {showAlternatives ? "Hide other options" : "Other options (" + alternatives.length + ")"}
         <span className="recommendations-chevron" aria-hidden="true" />
-      </button>}
-      <button type="button" onClick={() => dismissRecommendations(uid, date)}>Skip today</button>
-    </div>
+      </button>
+    </div>}
     {alternatives.length > 0 && <ul id="recommendation-alternatives" className="recommendations-list" hidden={!showAlternatives}>
       {showAlternatives && alternatives.map(item => renderChoice(item))}
     </ul>}

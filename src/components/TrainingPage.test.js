@@ -15,7 +15,12 @@ jest.mock("../training/workspace", () => {
   const actual = jest.requireActual("../training/workspace");
   return { ...actual, hasDueTraining: jest.fn(), loadDueTraining: jest.fn(), loadTrainingHistory: jest.fn(), trainingRequest: jest.fn() };
 });
-jest.mock("../firebase", () => ({ functions: {} }));
+jest.mock("../firebase", () => ({ functions: {}, db: {} }));
+jest.mock("firebase/firestore", () => ({
+  ...jest.requireActual("firebase/firestore"),
+  doc: jest.fn(),
+  onSnapshot: jest.fn(() => () => {})
+}));
 jest.mock("../review/stockfishWorker", () => ({
   ...jest.requireActual("../review/stockfishWorker"),
   createReviewWorkerHandle: jest.fn(),

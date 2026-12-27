@@ -189,3 +189,123 @@
   }
   .daily-objectives-finished .recommendations-footer button { min-height: 44px; }
 }
+
+/* Training hub checklist: keep compact homepage and completion layouts intact. */
+.daily-objectives-progress.is-segmented { display: flex; gap: 5px; height: 7px; background: transparent; }
+.daily-objectives-progress.is-segmented > span { flex: 1; min-width: 0; background: var(--cd-border); }
+.daily-objectives-progress.is-segmented > span.is-filled { background: var(--cd-gold); }
+.daily-objectives-progress.is-segmented.is-complete > span.is-filled { background: #8de1aa; }
+.training-page-hub .daily-objectives-active { padding: 18px 20px; }
+.training-page-hub .daily-objectives-active .daily-objectives-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.training-page-hub .daily-objectives-active .daily-objectives-list li + li { border-top: 1px solid var(--cd-border); }
+.training-page-hub .daily-objectives-active .daily-objectives-list a { border: 0; min-height: 52px; box-sizing: border-box; padding: 7px 4px; }
+.training-page-hub .daily-objectives-active .daily-objectives-list a.is-done { background: transparent; }
+.training-page-hub .daily-objectives-active .daily-objectives-continue { display: flex; margin-top: 12px; min-height: 44px; box-sizing: border-box; }
+.training-page-hub .daily-objectives-active .daily-objectives-list a:focus-visible { outline: 2px solid var(--cd-muted); outline-offset: -2px; }
+@media (max-width: 640px) {
+  .training-page-hub .daily-objectives-active { padding: 14px; }
+}
+
+/* Compact active checklist. */
+.daily-objectives-active .daily-objectives-header > .daily-objectives-progress { flex: 0 0 120px; margin: 0; }
+.daily-objectives-active .daily-objectives-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 25%); gap: 24px; align-items: center; margin-top: 10px; }
+.daily-objectives-active .daily-objectives-action { border-left: 1px solid var(--cd-border); padding: 12px 0 12px 24px; }
+.training-page-hub .daily-objectives-active .daily-objectives-action .daily-objectives-continue { margin: 0; width: 100%; }
+.daily-objectives-list li[data-objective="vision"] a:not(.is-done) .daily-objectives-check,
+.daily-objectives-list li[data-objective="opening"] a:not(.is-done) .daily-objectives-check { color: #91b9df; }
+.daily-objectives-list li[data-objective="tactics"] a:not(.is-done) .daily-objectives-check { color: #f4ca53; }
+@media (max-width: 760px) {
+  .daily-objectives-active .daily-objectives-body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .daily-objectives-active .daily-objectives-action { border-left: 0; padding: 0; }
+}
+
+/* Active training checklist polish; compact and completed views are unchanged. */
+.daily-objectives-active .daily-objectives-active-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+}
+.daily-objectives-active .daily-objectives-active-meta .daily-objectives-progress {
+  flex: 0 0 104px; height: 6px; margin: 0;
+}
+.daily-objectives-active .daily-objectives-active-meta .daily-objectives-description {
+  margin: 0;
+}
+.daily-objectives-active .daily-objectives-body {
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 30%);
+}
+.daily-objectives-active .daily-objectives-action {
+  align-self: stretch; display: flex; flex-direction: column; justify-content: center;
+}
+.daily-objectives-active .daily-objectives-list .daily-objectives-check > svg {
+  width: 23px; height: 23px;
+}
+@media (max-width: 760px) {
+  .daily-objectives-active .daily-objectives-body { grid-template-columns: minmax(0, 1fr); }
+  .daily-objectives-active .daily-objectives-active-meta .daily-objectives-description { flex-basis: 100%; }
+}
+
+.daily-objectives-active .daily-objectives-reward {
+  color: var(--cd-gold); font-size: 15px; font-weight: 700; text-align: center; margin-bottom: 8px;
+}
+
+/* Shared active and completed progress and reward presentation. */
+.daily-objectives-active .daily-objectives-active-meta .daily-objectives-progress,
+.daily-objectives-finished .daily-objectives-finished-meta .daily-objectives-progress {
+  flex: 0 0 120px; height: 8px; margin: 0;
+}
+.daily-objectives-progress.is-segmented > span:not(.is-filled) { background: #454b55; }
+.daily-objectives-active .daily-objectives-reward { font-size: 17px; }
+.daily-objectives-finished .daily-objectives-finished-summary { align-items: center; flex: none; }
+.daily-objectives-finished .daily-objectives-finished-copy { flex: 1; }
+.daily-objectives .daily-objectives-finished-copy h2 { font-size: 20px; }
+.daily-objectives-earned { display: grid; gap: 3px; text-align: center; flex: 0 0 30%; }
+.daily-objectives-earned strong { color: #8de1aa; font-size: 17px; }
+.daily-objectives-earned small { color: var(--cd-muted); font-size: 12px; }
+.daily-objectives-finished .recommendations { width: 100%; max-width: 100%; box-sizing: border-box; }
+.daily-objectives-finished .recommendations-header > div { align-items: center; }
+.recommendations-reward { color: var(--cd-gold); font-size: 17px; font-weight: 700; margin-left: 12px; white-space: nowrap; }
+.daily-objectives .daily-objectives-finished-row .recommendations-featured a {
+  grid-template-columns: 34px minmax(0, 1fr) minmax(150px, 28%);
+  grid-template-areas: "icon copy action" "icon time action";
+  gap: 3px 10px; border: 0; padding: 6px 0; min-height: 52px;
+}
+.daily-objectives-finished .recommendations-featured .recommendations-action { min-height: 44px; box-sizing: border-box; margin: 0; }
+.daily-objectives-finished .recommendations-featured a > svg:first-child { padding: 6px; }
+.daily-objectives-finished #daily-objectives-checklist:not([hidden]) { margin-top: 12px; }
+@media (max-width: 640px) {
+  .daily-objectives-finished .daily-objectives-finished-summary { flex-wrap: wrap; }
+  .daily-objectives-earned { flex: 1 0 100%; text-align: left; padding-left: 54px; box-sizing: border-box; }
+  .daily-objectives .daily-objectives-finished-row .recommendations-featured a {
+    grid-template-columns: 34px minmax(0, 1fr); grid-template-areas: "icon copy" "icon time" "action action";
+  }
+  .daily-objectives-finished .recommendations-header > div { flex-direction: row; flex-wrap: wrap; }
+}
+
+/* Completed training: compact actions and consistent keyboard focus. */
+.daily-objectives .daily-objectives-finished-row .recommendations-featured a {
+  grid-template-columns: 34px minmax(0, 1fr) auto 112px;
+  grid-template-areas: "icon copy time action";
+  gap: 8px 12px;
+}
+.daily-objectives-finished .recommendations-featured .recommendations-action { width: 112px; min-height: 38px; }
+.daily-objectives-finished .recommendations-list a > svg:first-child { color: #91b9df; }
+.daily-objectives-finished .recommendations-list li[data-access="premium"] a > svg:first-child { color: #f4ca53; }
+.daily-objectives-finished .recommendations-item-reward { color: var(--cd-gold); font-weight: 600; }
+.daily-objectives-finished .recommendations a:focus-visible,
+.daily-objectives-finished .recommendations button:focus-visible,
+.daily-objectives .daily-objectives-view:focus-visible { outline: 1px solid var(--cd-muted); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .daily-objectives .daily-objectives-finished-row .recommendations-featured a {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    grid-template-areas: "icon copy time" ". action action";
+  }
+  .daily-objectives-finished .recommendations-featured .recommendations-action { justify-self: end; min-height: 44px; }
+}
+
+/* Keep the optional practice dismissal beside its heading. */
+.daily-objectives .recommendations-header > div { display: flex; align-items: center; justify-content: space-between; flex-direction: row; width: 100%; gap: 8px; }
+.daily-objectives .recommendations-header button { margin-left: auto; white-space: nowrap; }
+.daily-objectives .recommendations-footer { justify-content: flex-start; }
+.daily-objectives-finished .recommendations-footer button:last-child { margin-left: 0; }
+@media (max-width: 640px) {
+  .daily-objectives .recommendations-header button { min-height: 44px; }
+}

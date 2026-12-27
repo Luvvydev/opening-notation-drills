@@ -614,3 +614,12 @@
   .training-page .training-opening-link { min-height: 44px; }
   .training-group-heading { flex-wrap: wrap; }
 }
+
+/* Keep the hub proportionate on wide screens without changing practice boards. */
+.training-page.training-page-hub { max-width: 1480px; }
+@media (min-width: 1171px) {
+  .training-page-hub .training-track-grid .training-track { min-height: 0; padding: 18px; gap: 14px; }
+  .training-page-hub .training-track-grid .training-track-preview { max-width: 190px; }
+  .training-page-hub .training-track-copy > .training-action { width: 100%; box-sizing: border-box; }
+  .training-page-hub .training-track-copy { gap: 8px; }
+}

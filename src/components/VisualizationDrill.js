@@ -1,6 +1,7 @@
 import { reportTrainingActivity } from "../utils/trainingActivity";
 import React, { useState, useEffect } from 'react';
 import Chessboard from 'chessboardjsx';
+import { notationFeedbackEnabled, makeNotationConfetti } from './Board';
 import { BOARD_THEMES, DEFAULT_THEME } from '../theme/boardThemes';
 
 const files = 'abcdefgh';
@@ -39,6 +40,12 @@ export default function VisualizationDrill({ mode, orientation, showNotation, ca
   const [selected, setSelected] = useState([]);
   const [feedback, setFeedback] = useState(null);
   const [score, setScore] = useState({ correct: 0, total: 0 });
+  const [confetti, setConfetti] = useState(null);
+  useEffect(() => {
+    if (!confetti) return;
+    const timer = setTimeout(() => setConfetti(null), 1450);
+    return () => clearTimeout(timer);
+  }, [confetti]);
   const isPiece = Boolean(pieces[mode]);
 
   useEffect(() => {
@@ -58,6 +65,7 @@ export default function VisualizationDrill({ mode, orientation, showNotation, ca
   const answer = correct => {
     if (feedback !== null) return;
     setFeedback(correct);
+    setConfetti(correct && notationFeedbackEnabled('showConfetti') ? { id: score.total, pieces: makeNotationConfetti() } : null);
     if (correct) reportTrainingActivity("visualization", undefined, mode);
     setScore(previous => ({ correct: previous.correct + Number(correct), total: previous.total + 1 }));
   };
@@ -86,6 +94,23 @@ export default function VisualizationDrill({ mode, orientation, showNotation, ca
 
   return (
     <div className="notation-visualization">
+        {confetti && (
+          <div key={confetti.id} className="notation-correct-confetti" aria-hidden="true">
+            {confetti.pieces.map((piece) => (
+              <span
+                key={piece.id}
+                className="notation-correct-confetti-piece"
+                style={{
+                  left: piece.left,
+                  animationDelay: piece.delay,
+                  animationDuration: piece.duration,
+                  transform: `rotate(${piece.rotation})`,
+                  backgroundColor: piece.color
+                }}
+              />
+            ))}
+          </div>
+        )}
       <div id="movePrompt" className="notation-visualization-prompt">{prompt}</div>
       <div className="notation-visualization-board">
       <Chessboard

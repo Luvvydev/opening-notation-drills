@@ -98,6 +98,13 @@ export function recommendationChoices({ uid, date = trainingDate(uid), membershi
   const selected = pool.find(item => item.id === state.selected);
   if (selected && !chosen.includes(selected)) chosen.unshift(selected);
   for (const item of pool) if (chosen.length < 3 && !chosen.includes(item)) chosen.push(item);
+  // Fill spare slots with repeatable verified training, not completed discoveries.
+  for (const id of ["threats", "patterns", "rush"]) {
+    if (chosen.length >= 3) break;
+    const item = ACTIVITIES[id];
+    if (chosen.some(candidate => candidate.id === id) || (item.premium && !membershipActive)) continue;
+    chosen.push({ id, ...item });
+  }
   return chosen.slice(0, 3);
 }
 

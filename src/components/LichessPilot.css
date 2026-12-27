@@ -61,3 +61,30 @@
 .lp-history-controls { display: grid; grid-template-columns: repeat(3, 1fr) 1.4fr; gap: 5px; flex-shrink: 0; }
 .lichess-pilot .lp-history-controls button { min-width: 0; padding: 8px 3px; }
 .lp-history-status { margin: 0 !important; color: #d6c8ff !important; }
+
+/* Keep the board geometry unchanged; only the side panel gains hierarchy. */
+.lp-mode-panel .gr-sidebar-topbar { justify-content: center; padding: 20px 0 18px; }
+.lp-mode-panel .gr-sidebar-title-wrap h2 { display: flex; gap: 12px; align-items: center; justify-content: center; font-size: clamp(21px, 2vw, 28px); font-weight: 800; }
+.lp-heading-icon { color: #f4c542; font-size: 24px; }
+.lp-mode-panel .lp-play-options { gap: 12px; padding: 8px 0; }
+.lp-mode-panel .lp-play-options > * { min-height: 94px; padding: 16px; gap: 16px; background: linear-gradient(135deg,#292c36,#20242c); border: 1px solid #3b404b; border-radius: 10px; box-shadow: 0 2px 4px #0002; }
+.lp-mode-panel .lp-play-options strong { font-size: 19px; line-height: 1.2; }
+.lp-mode-panel .lp-play-options small { font-size: 13px; line-height: 1.35; }
+.lp-mode-panel .lp-mode-icon { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 12px; font-size: 26px; }
+.lp-online-icon { background: #f4c54220; color: #f7d260; }
+.lp-computer-icon { background: #aa9ce82b; color: #c8baff; }
+.lp-mode-chevron { margin-left: auto; color: #9da3b2; font-size: 12px; flex-shrink: 0; }
+.lp-chat { border: 1px solid #ffffff16; border-radius: 8px; flex-shrink: 0; overflow: hidden; }
+.lichess-pilot .lp-chat-toggle { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 12px; border: 0; border-radius: 0; text-align: left; }
+.lp-chat-toggle > span:first-of-type { flex: 1; }
+.lp-chat-toggle > svg:first-child { color: #c8baff; }
+.lp-chat-unread { border-radius: 12px; background: #b7a0f0; color: #171220; padding: 2px 7px; font-size: 11px; }
+.lp-chat-body { padding: 10px; display: grid; gap: 8px; background: #15181e; }
+.lp-chat-mute { font-size: 12px; color: #aeb4bf; display: flex; align-items: center; gap: 5px; }
+.lp-chat-messages { max-height: 135px; min-height: 48px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.lp-chat-line { font-size: 13px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
+.lp-chat-line strong { color: #c8baff; font-size: 11px; }
+.lp-chat-compose { display: flex; gap: 6px; }
+.lp-chat-compose input { min-width: 0; width: 100%; border: 1px solid #414653; border-radius: 6px; padding: 8px; background: #20232b; color: #edf0f4; font: inherit; font-size: 13px; }
+.lichess-pilot .lp-chat-compose button { padding: 8px 12px; color: #f4c542; }
+@media (max-width: 600px) { .lp-mode-panel .lp-play-options > * { min-height: 78px; padding: 12px; } .lp-mode-panel .lp-play-options strong { font-size: 17px; } }

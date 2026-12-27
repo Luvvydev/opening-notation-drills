@@ -34,7 +34,7 @@ export function isLowTime(ms) {
 export function createGameAudio() {
   let audio, context, source, aborter;
   const buffers = new Map();
-  const files = ['move-self', 'move-opponent', 'capture', 'move-check', 'promote', 'premove', 'game-start', 'game-end', 'game-draw', 'tenseconds'];
+  const files = ['move-self', 'move-opponent', 'capture', 'move-check', 'promote', 'premove', 'game-start', 'game-end', 'game-draw', 'tenseconds', 'notification'];
   const url = file => (process.env.PUBLIC_URL || '') + '/sounds/' + file + '.mp3';
   const stopCurrent = () => {
     if (source) { try { source.stop(); } catch (_) {} source = null; }
@@ -66,10 +66,13 @@ export function createGameAudio() {
     play(file, enabled) {
       if (!enabled || typeof Audio === 'undefined') return;
       try {
+        if (file === "notification" && (source || (audio && !audio.paused))) return;
         stopCurrent();
         const buffer = buffers.get(file);
         if (context?.state === 'running' && buffer) {
           source = context.createBufferSource();
+          const currentSource = source;
+          source.onended = () => { if (source === currentSource) source = null; };
           source.buffer = buffer;
           source.connect(context.destination);
           source.start();

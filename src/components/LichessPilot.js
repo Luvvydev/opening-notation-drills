@@ -1,12 +1,15 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useHistory, useLocation } from "react-router-dom";
 import Chessboard from "chessboardjsx";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faBolt, faRobot, faChessKnight, faChevronRight, faChevronLeft, faChevronDown, faChevronUp } from "@fortawesome/free-solid-svg-icons";
+import OnlineGameChat from "./OnlineGameChat";
 import { auth } from "../firebase";
 import { useAuth } from "../auth/AuthProvider";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES, getPublicBoardAppearance } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
 import { ONLINE_PATH, PRESETS, createPilotAuthorization, completePilotAuthorization,
-  readPilotSession, restorePilotSession, readPilotActivity, getPilotCooldownMs, readPilotCallback, lichessRequest } from "../online/lichessPilot";
+  readPilotSession, restorePilotSession, readPilotActivity, getPilotCooldownMs, readPilotCallback, lichessRequest, registerPilotCancellationMonitor, canNavigateDuringPilotCancellation } from "../online/lichessPilot";
 import { PilotController } from "../online/PilotController";
 import { displayedClock, legalMoveChoices, premoveChoices, replayPosition, terminalGameResult } from "../online/lichessPosition";
 import { completedPilotReview, saveCompletedPilotReview } from "../online/pilotReview";
@@ -19,6 +22,28 @@ import GameResultPopup from "./GameResultPopup";
 import { BoardAnnotations, useBoardAnnotations } from "./OnlineBoardAnnotations";
 import { useMultiplayerProgression } from "../online/multiplayerProgression";
 import { createGameAudio, isLowTime, moveSoundFile, withCheckHighlight } from "./liveGameFeedback";
+
+const RESULT_PREVIEW_REVIEW = { preview: true };
+const previewAnalysis = async () => ({ counts: { brilliant: 1, critical: 2, best: 8 }, summary: "Example feedback for layout inspection only." });
+function LocalResultPreview({ outcome }) {
+  const [open, setOpen] = useState(true);
+  const [anchor, setAnchor] = useState(null);
+  const width = Math.max(240, Math.min(760, window.innerHeight - 120, window.innerWidth - 32));
+  const playerColor = "white";
+  return <section className="gr-page gr-page-refresh lichess-pilot" style={{ padding: 24 }}>
+    <div style={{ display: "grid", justifyContent: "center", gap: 12 }}>
+      <strong>Local result preview (example data)</strong>
+      <div ref={setAnchor} style={{ position: "relative", width }}><Chessboard width={width} position={START_POSITION.chess.fen()} draggable={false} showNotation {...BOARD_THEMES[DEFAULT_THEME]} /></div>
+      <div className="lp-actions"><button onClick={() => setOpen(true)}>Show result</button><Link className="lp-link" to="/online-play">Return to Play Chess</Link></div>
+    </div>
+    {open && anchor && <GameResultPopup multiplayer boardAnchor={anchor} playerColor={playerColor}
+      title={outcome === "win" ? "You won" : outcome === "loss" ? "You lost" : "Draw"}
+      outcome={outcome} reason={outcome === "draw" ? "Draw" : "Checkmate"} detail="Rated · 10+0"
+      players={[{ side: "white", name: "You", rating: 1000, won: outcome === "win" }, { side: "black", name: "Opponent", won: outcome === "loss" }]}
+      ratingChange={outcome === "win" ? 8 : outcome === "loss" ? -8 : 0}
+      review={RESULT_PREVIEW_REVIEW} analyze={previewAnalysis} onReview={() => setOpen(false)} onNewGame={() => setOpen(false)} onClose={() => setOpen(false)} />}
+  </section>;
+}
 
 const analyzeResult = (review, signal) => import("./GameReview").then(module => module.analyzeFinishedGame(review, signal));
 
@@ -89,7 +114,7 @@ function OnlineBoard({ controller, view, settings, width, initial, account, avat
   const skipMotion = useRef(null);
   const activeMotion = useRef(null);
   const interactive = view.phase === "playing" && connected && !browsing;
-  const annotations = useBoardAnnotations(gameId, view.phase === "playing", position.ply);
+  const annotations = useBoardAnnotations(gameId, Boolean(gameId) && ["playing", "finished"].includes(view.phase), position.ply);
   const ownTurn = position.chess.turn() === side[0];
   const fen = position.chess.fen();
   const ply = livePosition.ply;
@@ -238,7 +263,7 @@ function MoveHistory({ position, viewedPly, onNavigate, onLive }) {
   </>;
 }
 
-function GamePanel({ controller, view, onReview, onNewGame, canReview, resultOpen, viewedPly, onNavigate, onLive }) {
+function GamePanel({ controller, view, onReview, onNewGame, canReview, resultOpen, viewedPly, onNavigate, onLive, ownName, playAudio }) {
   const { game, phase, color, position, connected, pending, gameId, premove } = view;
   if (!game) return null;
   const opponentDraw = color === "white" ? game.state.bdraw : game.state.wdraw;
@@ -250,6 +275,7 @@ function GamePanel({ controller, view, onReview, onNewGame, canReview, resultOpe
       <span>{game.state.winner === "white" ? "1–0" : game.state.winner === "black" ? "0–1" : terminalGameResult(game.state) === "1/2-1/2" ? "½–½" : ""}</span>
     </div>}
     <MoveHistory position={position} viewedPly={viewedPly} onNavigate={onNavigate} onLive={onLive} />
+    <OnlineGameChat key={gameId} view={view} controller={controller} ownName={ownName} playAudio={playAudio} />
     {premove && <button className="lp-premove" onClick={() => controller.cancelPremove()}>Premove {premove.slice(0, 2)} to {premove.slice(2, 4)} · Cancel</button>}
     {phase === "finished" ? !resultOpen && <div className="lp-actions">
       {canReview && <button className="lp-primary" onClick={onReview}>Game Review</button>}
@@ -274,7 +300,7 @@ function useCooldown() {
   return Math.ceil(remaining / 1000);
 }
 
-function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, initialOnline }) {
+function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, initialOnline, active = true, onBackgroundSettled }) {
   const history = useHistory();
   const [view, setView] = useState({ phase: session ? "checking" : "idle", error: "" });
   const controllerRef = useRef(null);
@@ -340,20 +366,32 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
       notify(result);
     }
   }, [view, playAudio]);
-  useReviewBoardWidth({ boardFrameRef: frame, workspaceRef: workspace, setBoardWidth });
+  useReviewBoardWidth({ boardFrameRef: frame, workspaceRef: workspace, setBoardWidth, active });
   const time = PRESETS.find(p => p.label === preset);
   useEffect(() => { try { localStorage.setItem(PREFERENCE, JSON.stringify(preference)); } catch (_) {} }, [preference]);
   useEffect(() => {
     if (!session) return undefined;
-    const controller = new PilotController(session, setView, () => auth.currentUser?.uid === session.uid);
+    const controller = new PilotController(session, next => {
+      // An accepted late match takes priority over navigation, including engine pages.
+      if (onBackgroundSettled && history.location.pathname !== ONLINE_PATH && readPilotActivity(session.uid) &&
+          (next.gameId || next.phase === "recover")) history.replace(ONLINE_PATH);
+      setView(next);
+    }, () => auth.currentUser?.uid === session.uid);
+    const unregister = registerPilotCancellationMonitor(session.uid, () => controller.canLeaveCanceledSeek());
     controllerRef.current = controller;
     void controller.start();
-    return () => { controller.stop(); controllerRef.current = null; };
-  }, [session]);
+    return () => { unregister(); controller.stop(); controllerRef.current = null; };
+  }, [session, history, onBackgroundSettled]);
+  useEffect(() => {
+    if (!active && view.phase === "idle" && !view.cancelingSeek && !readPilotActivity(session?.uid) && onBackgroundSettled) onBackgroundSettled();
+  }, [active, view.phase, view.cancelingSeek, session, onBackgroundSettled]);
+  useEffect(() => {
+    if (view.phase === "idle" || (view.cancelingSeek && !view.queuedSearch)) setMessage("");
+  }, [view.phase, view.cancelingSeek, view.queuedSearch]);
   useEffect(() => {
     if (!session) return undefined;
     return history.block(next => {
-      if (next.pathname === ONLINE_PATH) return undefined;
+      if (next.pathname === ONLINE_PATH || canNavigateDuringPilotCancellation(session.uid)) return undefined;
       const phase = controllerRef.current?.state.phase;
       if (readPilotActivity(session.uid) || controllerRef.current?.state.cancelingSeek || ["seeking", "canceling", "opening", "playing"].includes(phase)) {
         setMessage("Finish or cancel the online game before leaving this page.");
@@ -365,7 +403,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
   const controller = controllerRef.current;
   const completed = useMemo(() => session && view.phase === "finished" ? completedPilotReview(session.uid, session.account, view) : null, [session, view]);
   const [dismissedResult, setDismissedResult] = useState(null);
-  const resultOpen = view.phase === "finished" && !!view.game && dismissedResult !== view.gameId;
+  const resultOpen = active && view.phase === "finished" && !!view.game && dismissedResult !== view.gameId;
   const [exportedRating, setExportedRating] = useState(null);
   const gameId = view.gameId;
   const [historyCursor, setHistoryCursor] = useState(null);
@@ -379,7 +417,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
   const goLive = React.useCallback(() => setHistoryCursor(null), []);
   useEffect(() => { setHistoryCursor(null); }, [gameId, view.phase]); // reset between matches and at the result
   useEffect(() => {
-    if (!view.game || resultOpen) return undefined;
+    if (!active || !view.game || resultOpen) return undefined;
     const onKey = event => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
           event.target?.closest?.("input, textarea, select, [contenteditable=true]")) return;
@@ -393,7 +431,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view.game, resultOpen, viewedPly, livePly, navigate, goLive]);
+  }, [active, view.game, resultOpen, viewedPly, livePly, navigate, goLive]);
   useMultiplayerProgression(session, view);
   const directRating = view.game?.[view.color]?.ratingDiff;
   const ratedGame = view.game?.rated;
@@ -426,6 +464,8 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
   const finding = view.phase === "seeking" || Boolean(settling && view.queuedSearch);
   const idle = !session || (!finding && (view.phase === "idle" || settling));
   const canReview = Boolean(completed);
+  // Keep the controller alive, not the interactive board or its drag/drop backend.
+  if (!active) return null;
   return <section className="gr-page gr-page-refresh lichess-pilot">
     <div className="gr-shell gr-shell-review gr-shell-with-players gr-shell-overview" ref={workspace}>
       <div className="gr-stage-shell"><section className="gr-stage-card gr-stage-card-board"><div className="gr-stage-board-only">
@@ -435,19 +475,19 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
             account={account} avatar={userDoc?.avatar?.dataUrl || user?.photoURL} playAudio={playAudio} historicalPosition={historicalPosition} />
         </div>
       </div></section></div>
-      <aside className="gr-sidebar"><section className="gr-panel gr-sidebar-shell lp-panel" style={{ "--gr-sidebar-target-height": width + "px" }}>
-        <div className="gr-sidebar-topbar"><div className="gr-sidebar-title-wrap"><h2>{showGame ? "Online Game" : online ? "Play Online" : "Play Chess"}</h2></div>
-          {idle && online && <button className="lp-back" onClick={() => { setOnline(false); setExpanded(false); }}>Back</button>}
+      <aside className="gr-sidebar"><section className={"gr-panel gr-sidebar-shell lp-panel" + (idle && !online ? " lp-mode-panel" : "")} style={{ "--gr-sidebar-target-height": width + "px" }}>
+        <div className="gr-sidebar-topbar"><div className="gr-sidebar-title-wrap"><h2>{idle && !online && <FontAwesomeIcon icon={faChessKnight} className="lp-heading-icon" />} {showGame ? "Online Game" : online ? "Play Online" : "Play Chess"}</h2></div>
+          {idle && online && <button className="lp-back" onClick={() => { setOnline(false); setExpanded(false); }}><FontAwesomeIcon icon={faChevronLeft} /> Back</button>}
         </div>
         <div className="lp-panel-content">
           {(error || message || view.error) && <p className="lp-notice" role="alert">{message || error || (cooldown ? "Matchmaking temporarily unavailable. Try again in " + cooldown + "s." : view.error)}</p>}
-          {showGame && <GamePanel controller={controller} view={view} onReview={openReview} onNewGame={newGame} canReview={canReview} resultOpen={resultOpen} viewedPly={viewedPly} onNavigate={navigate} onLive={goLive} />}
+          {showGame && <GamePanel controller={controller} view={view} onReview={openReview} onNewGame={newGame} canReview={canReview} resultOpen={resultOpen} viewedPly={viewedPly} onNavigate={navigate} onLive={goLive} ownName={accountName} playAudio={playAudio} />}
           {idle && !online && <div className="lp-play-options">
-            <button onClick={() => setOnline(true)}><span className="lp-mode-icon" aria-hidden="true">♞</span><span><strong>Play Online</strong><small>Find a real opponent</small></span></button>
-            {!readPilotActivity(user.uid) && <Link to={PLAY_COMPUTER}><span className="lp-mode-icon" aria-hidden="true">▣</span><span><strong>Play Computer</strong><small>Practice against the computer</small></span></Link>}
+            <button onClick={() => setOnline(true)}><span className="lp-mode-icon lp-online-icon" aria-hidden="true"><FontAwesomeIcon icon={faBolt} /></span><span><strong>Play Online</strong><small>Find a real opponent</small></span><FontAwesomeIcon className="lp-mode-chevron" icon={faChevronRight} /></button>
+            {(!readPilotActivity(user.uid) || canNavigateDuringPilotCancellation(user.uid)) && <Link to={PLAY_COMPUTER}><span className="lp-mode-icon lp-computer-icon" aria-hidden="true"><FontAwesomeIcon icon={faRobot} /></span><span><strong>Play Computer</strong><small>Practice against the computer</small></span><FontAwesomeIcon className="lp-mode-chevron" icon={faChevronRight} /></Link>}
           </div>}
           {idle && online && <div className="lp-setup">
-            <button className="lp-time-select" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}><strong>{preset} <small>{presetName(time)}</small></strong><span aria-hidden="true">{expanded ? "⌃" : "⌄"}</span></button>
+            <button className="lp-time-select" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}><strong>{preset} <small>{presetName(time)}</small></strong><FontAwesomeIcon icon={expanded ? faChevronUp : faChevronDown} /></button>
             {expanded && <div className="lp-presets" role="group" aria-label="Time control">
               {PRESETS.map(item => <button key={item.label} aria-pressed={item.label === preset} onClick={() => { setPreference(p => ({ ...p, preset: item.label })); setExpanded(false); }}><strong>{item.label}</strong><small>{presetName(item)}</small></button>)}
             </div>}
@@ -481,7 +521,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
   </section>;
 }
 
-function PilotForAccount({ uid, hint, user, userDoc }) {
+function PilotForAccount({ uid, hint, user, userDoc, active, onBackgroundSettled }) {
   const location = useLocation();
   const history = useHistory();
   const initialQuery = useRef(location.search || readPilotCallback(uid));
@@ -524,10 +564,15 @@ function PilotForAccount({ uid, hint, user, userDoc }) {
       if (auth.currentUser?.uid === uid) window.location.assign(url);
     } catch (err) { setError(err.message); setBusy(false); }
   };
-  return <PlayWorkspace session={session} user={user} userDoc={userDoc} onReauthorize={connect} busy={busy} error={error} initialOnline={initialOnline.current} />;
+  return <PlayWorkspace session={session} user={user} userDoc={userDoc} onReauthorize={connect} busy={busy} error={error} initialOnline={initialOnline.current} active={active} onBackgroundSettled={onBackgroundSettled} />;
 }
 
-export default function LichessPilot() {
+export default function LichessPilot({ active = true, onBackgroundSettled } = {}) {
   const { user, userDoc } = useAuth();
-  return user?.uid ? <PilotForAccount key={user.uid} uid={user.uid} hint={userDoc?.trainingAccounts?.lichess || ""} user={user} userDoc={userDoc} /> : null;
+  const location = useLocation();
+  const preview = new URLSearchParams(location.search).get("preview");
+  if (process.env.NODE_ENV === "development" && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname) && active && ["win", "loss", "draw"].includes(preview)) {
+    return <LocalResultPreview key={preview} outcome={preview} />;
+  }
+  return user?.uid ? <PilotForAccount key={user.uid} uid={user.uid} hint={userDoc?.trainingAccounts?.lichess || ""} user={user} userDoc={userDoc} active={active} onBackgroundSettled={onBackgroundSettled} /> : null;
 }

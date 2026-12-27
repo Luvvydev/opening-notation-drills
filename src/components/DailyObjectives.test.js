@@ -5,7 +5,11 @@ import { useAuth } from "../auth/AuthProvider";
 import { recordDailyObjective, recordDailyVisionPosition } from "../training/dailyObjectives";
 import { ymdLocal } from "../utils/streak";
 import DailyObjectives from "./DailyObjectives";
+import { onSnapshot } from "firebase/firestore";
 import { recordRecommendationActivity, readRecommendations } from "../training/recommendations";
+
+jest.mock("../firebase", () => ({ db: {} }));
+jest.mock("firebase/firestore", () => ({ doc: jest.fn(), onSnapshot: jest.fn(() => () => {}) }));
 
 jest.mock("../auth/AuthProvider", () => ({ useAuth: jest.fn() }));
 
@@ -21,14 +25,18 @@ test("free daily plan contains only accessible objectives and routes to the next
   expect(view.getByRole("link", { name: "Start" }).getAttribute("href")).toBe("/training?mode=vision&daily=1");
   expect(view.queryByText("Pattern Recognition")).toBeNull();
   expect(view.getByRole("heading", { name: "Daily objectives" })).toBeTruthy();
-  expect(view.getByText("Free daily practice. Resets daily.")).toBeTruthy();
+  expect(view.queryByText("Free daily practice. Resets daily.")).toBeNull();
+  expect(view.getByText("Up to 80 XP")).toBeTruthy();
   act(() => { recordDailyObjective("player", "vision"); });
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
   expect(view.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("/openings/library");
   act(() => { recordDailyObjective("player", "opening"); });
   expect(view.getByRole("heading", { name: "Daily objectives complete" })).toBeTruthy();
   expect(view.queryByRole("link", { name: "Continue" })).toBeNull();
-  expect(view.getByText("Resets tomorrow")).toBeTruthy();
+  expect(view.queryByText("Resets tomorrow")).toBeNull();
+  expect(view.queryByText("+50 XP")).toBeNull();
+  act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2]({ metadata: { fromCache: false, hasPendingWrites: false }, data: () => ({ trainingDay: { day: ymdLocal(), dailyAwarded: true } }) }));
+  expect(view.getByText("+50 XP")).toBeTruthy();
   expect(view.queryByRole("link", { name: /Board Vision/ })).toBeNull();
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
   fireEvent.click(view.getByRole("button", { name: "View objectives" }));
@@ -106,7 +114,8 @@ test("account setup remains available after all daily objectives are completed",
 test("premium objectives explain the tactics requirement without marking personalized training complete", () => {
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: true });
   const view = render(show());
-  expect(view.getByText("Includes Premium training. Resets daily.")).toBeTruthy();
+  expect(view.queryByText("Includes Premium training. Resets daily.")).toBeNull();
+  expect(view.getByText("Up to 105 XP")).toBeTruthy();
   expect(view.getByText("5 puzzles today or 1 saved mistake (first try, no hints)")).toBeTruthy();
   expect(view.getByRole("link", { name: /Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
   act(() => { ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key)); });
@@ -124,7 +133,8 @@ test("recommendations appear only after all objectives, and not on compact home"
   act(() => { ["vision", "opening"].forEach(key => recordDailyObjective("player", key)); });
   const region = view.getByRole("region", { name: "Recommended for you" });
   expect(region.querySelectorAll("a")).toHaveLength(1);
-  expect(view.getByText("Choose one activity")).toBeTruthy();
+  expect(view.queryByText("Choose one activity")).toBeNull();
+  expect(view.getByRole("button", { name: "Skip today" }).closest(".recommendations-header")).toBeTruthy();
   expect(view.queryByRole("link", { name: /60 Second Rush/ })).toBeNull();
   const toggle = view.getByRole("button", { name: "Other options (2)" });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");

@@ -463,7 +463,7 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
           <section className="training-track training-track-vision">
             <div className="training-track-copy">
               <div className="training-track-title">
-                <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
+                <span className="training-panel-icon"><WorkspaceIcon name="vision" /></span>
                 <h3>Board Vision</h3>
               </div>
               <p>Spot hanging pieces, undefended pieces and direct threats.</p>
@@ -484,7 +484,7 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
           <section className="training-track training-track-patterns">
             <div className="training-track-copy">
               <div className="training-track-title">
-                <span className="training-panel-icon"><WorkspaceIcon name="puzzles" /></span>
+                <span className="training-panel-icon"><WorkspaceIcon name="patterns" /></span>
                 <h3>Pattern Recognition</h3>
               </div>
               <p>Recognize common tactical patterns faster through short, focused puzzle sessions.</p>
@@ -500,7 +500,7 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
           <section className="training-track training-track-mistakes">
             <div className="training-track-copy">
               <div className="training-track-title">
-                <span className="training-panel-icon"><WorkspaceIcon name="review" /></span>
+                <span className="training-panel-icon"><WorkspaceIcon name="personalized" /></span>
                 <h3>Personalized Training</h3>
               </div>
               <p>{needsAccounts ? "Set your chess accounts to train your own mistakes automatically." : "Practice your recurring weaknesses with exercises from your games, scheduled for review."}</p>

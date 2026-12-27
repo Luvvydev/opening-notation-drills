@@ -3999,7 +3999,7 @@
 .gr-conversion-panel { gap: 12px; }
 .gr-conversion-panel .gr-puzzle-action-btn { width: 100%; }
 
-.gr-play-moves { margin-top: 10px; font-size: 12px; line-height: 1.6; max-height: 115px; overflow: auto; color: #c2c8d3; }
+.gr-play-moves { margin-top: 10px; min-height: 64px; overflow-y: auto; overflow-x: hidden; color: #e8ebf3; border: 1px solid #ffffff13; border-radius: 6px; background: #111418; scrollbar-width: thin; }
 
 /* Keep Play controls scrollable within the board-height sidebar. */
 .gr-sidebar-view-play {
@@ -5303,3 +5303,168 @@
 .gr-fair-report a { color: #d2c3ff; }
 .gr-fair-report textarea { width: 100%; box-sizing: border-box; background: #11141b; color: #d4d8e1; border: 1px solid #404552; border-radius: 5px; padding: 8px; font: inherit; resize: vertical; }
 .gr-fair-report-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+
+.gr-play-moves button, .gr-computer-history button { color: inherit; font: inherit; background: #252830; border: 1px solid #3b404a; border-radius: 5px; padding: 6px 9px; cursor: pointer; }
+.gr-play-moves p { color: #aeb4bf; padding: 12px; margin: 0; font-size: 13px; }
+.gr-play-move-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr); align-items: center; padding: 8px 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.gr-play-move-row:nth-child(odd) { background: #ffffff05; }
+.gr-play-move-row span { color: #9ca3ae; }
+.gr-play-moves button { min-width: 0; margin: 0; padding: 4px 6px; text-align: left; font-size: 14px; font-weight: 700; background: transparent; border: 1px solid transparent; }
+.gr-play-moves button:hover:not(:disabled) { background: #ffffff0c; }
+.gr-play-moves button[aria-current="step"] { border-color: #a58bdc; background: #3a2c56; }
+.gr-computer-history { display: grid; grid-template-columns: repeat(3, 1fr) 1.4fr; gap: 6px; margin-top: 7px; }
+.gr-computer-history button:disabled, .gr-play-moves button:disabled { opacity: .45; cursor: default; }
+
+/* Keep practice and review actions outside independently scrolling content. */
+.gr-page-refresh .gr-overview-actions .gr-open-review-btn { background: #31875a; border-color: #45a46e; color: #fff; }
+.gr-page-refresh .gr-overview-actions .gr-open-review-btn:hover:not(:disabled) { background: #398f5c; border-color: #63b47e; }
+.gr-page-refresh .gr-sidebar-view-moves > .gr-review-practice-row { flex: 0 0 auto; margin: 0; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.1); }
+.gr-page-refresh .gr-sidebar-view-moves > .gr-review-practice-row > .gr-button { min-height: 44px; font-size: .9rem; }
+@media (min-width: 1101px) {
+  .gr-page-refresh .gr-sidebar-view-moves.gr-has-practice-footer { display: flex; flex-direction: column; }
+  .gr-page-refresh .gr-sidebar-view-moves.gr-has-practice-footer > .gr-moves-head,
+  .gr-page-refresh .gr-sidebar-view-moves.gr-has-practice-footer > .gr-control-dock { flex-shrink: 0; }
+  .gr-page-refresh .gr-sidebar-view-moves.gr-has-practice-footer > .gr-move-summary { flex: 0 1 auto; }
+  .gr-page-refresh .gr-sidebar-view-moves.gr-has-practice-footer > .gr-move-list { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+  .gr-page-refresh .gr-sidebar-view-play > .gr-training-panel { flex: 1 1 auto; min-height: 0; }
+  .gr-page-refresh .gr-sidebar-view-play > .gr-training-panel > :not(.gr-play-session) { flex-shrink: 0; }
+  .gr-page-refresh .gr-sidebar-view-play .gr-play-session { display: flex; flex-direction: column; flex: 1 1 0; min-height: 220px; }
+  .gr-page-refresh .gr-sidebar-view-play .gr-play-session > :not(.gr-play-moves) { flex-shrink: 0; }
+  .gr-page-refresh .gr-sidebar-view-play .gr-play-moves { flex: 1 1 0; }
+}
+@media (max-width: 1100px) {
+  .gr-page-refresh.gr-moves-active .gr-sidebar-view-moves > .gr-review-practice-row { grid-column: 1 / -1; order: 9; }
+  .gr-play-moves { max-height: 180px; }
+}
+
+/* Game Review: restrained focus, adaptive coach space and training entry. */
+.gr-page-refresh .gr-control-dock .gr-dock-btn:focus-visible,
+.gr-page-refresh .gr-advanced-training > .gr-option-row:focus-visible {
+  outline: 2px solid #a9a1bd;
+  outline-offset: -2px;
+}
+.gr-page-refresh .gr-control-dock .gr-dock-btn-primary:focus-visible {
+  outline-color: #59491e;
+}
+@media (min-width: 1101px) {
+  .gr-page-refresh .gr-sidebar-view-moves .gr-move-summary {
+    max-height: max(130px, calc(var(--gr-sidebar-target-height, 600px) - 300px));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .gr-page-refresh .gr-sidebar-view-moves.gr-has-practice-footer > .gr-move-list {
+    min-height: min(100px, 15vh);
+  }
+}
+@media (max-width: 1100px) {
+  .gr-page-refresh.gr-moves-active .gr-sidebar-view-moves .gr-move-summary {
+    max-height: none;
+    overflow: visible;
+  }
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-advanced-training .gr-pack-builder {
+  background: #1b2028;
+  border: 1px solid #343a46;
+  border-radius: 8px;
+  padding: 12px;
+  gap: 10px;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-builder-grid select {
+  border: 1px solid #363c49;
+  border-radius: 6px;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-actions .gr-threat-entry:not(:disabled) {
+  background: #33294b;
+  border-color: #75609d;
+  color: #eee7ff;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-actions .gr-threat-entry:hover:not(:disabled) {
+  background: #44345f;
+  border-color: #a58bdc;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-actions .gr-threat-entry.gr-weakness-guide-ready:not(:disabled) {
+  border-color: #f4ca51;
+}
+/* Compact training disclosure; keep the native keyboard interaction. */
+.gr-page-refresh .gr-sidebar-view-load .gr-advanced-training > summary.gr-option-row {
+  min-height: 24px;
+  padding: 4px 6px;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-actions .gr-threat-entry:disabled {
+  background: #33294b;
+  border-color: #75609d;
+  color: #eee7ff;
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+/* Shared filters for both recent-game training actions. */
+.gr-page-refresh .gr-sidebar-view-load .gr-advanced-training .gr-shared-training-filters {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-shared-training-filters .gr-compact-field select {
+  box-sizing: border-box;
+  height: 35px;
+  min-height: 35px;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-shared-training-filters select:focus-visible,
+.gr-page-refresh .gr-sidebar-view-load .gr-advanced-training .gr-pack-actions .gr-button:focus-visible {
+  outline: 2px solid #a9a1bd;
+  outline-offset: -2px;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-advanced-training .gr-pack-actions .gr-button-primary:focus-visible {
+  outline-color: #59491e;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-advanced-training .gr-pack-actions {
+  gap: 8px;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-advanced-training .gr-pack-actions > .gr-button {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* Recent-game training actions: consistent availability and bounded tooltips. */
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-actions .gr-button-primary:disabled {
+  background: var(--cd-gold);
+  border-color: var(--cd-gold);
+  opacity: .45;
+  cursor: not-allowed;
+  transform: none;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-actions .gr-pack-action-tooltip {
+  position: relative;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-action-tooltip > .gr-button {
+  width: 100%;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-action-tooltip > .gr-button:disabled {
+  pointer-events: none;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-action-tooltip::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  padding: 7px 9px;
+  border: 1px solid #404552;
+  border-radius: 6px;
+  background: #171a20;
+  color: #eef2f7;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-action-tooltip:hover::after,
+.gr-page-refresh .gr-sidebar-view-load .gr-pack-action-tooltip:focus-within::after {
+  opacity: 1;
+  visibility: visible;
+}

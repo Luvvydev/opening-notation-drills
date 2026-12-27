@@ -1,6 +1,7 @@
 import { reportTrainingActivity } from "../utils/trainingActivity";
 import React, { Component } from "react";
 import Chessboard from "chessboardjsx";
+import { AnnotatedChessboard } from "./OnlineBoardAnnotations";
 import * as ChessModule from "chess.js";
 import { OPENING_SETS as CATALOG_OPENING_SETS } from "../openings/openingCatalog";
 import { buildMoveFeedback } from "../openings/feedback";
@@ -502,6 +503,8 @@ this._countedSeenForRun = false;
     const base = "";
     this.sfx = {
       capture: new Audio(base + "/sounds/capture.mp3"),
+      check: new Audio(base + "/sounds/move-check.mp3"),
+      promote: new Audio(base + "/sounds/promote.mp3"),
       illegal: new Audio(base + "/sounds/illegal.mp3"),
       moveSelf: new Audio(base + "/sounds/move-self.mp3"),
       moveOpponent: new Audio(base + "/sounds/move-opponent.mp3")
@@ -1209,7 +1212,7 @@ saveCustomModal = () => {
     const nextStep = this.state.stepIndex + 1;
 
     this.animateOpeningMove(mv, () => {
-      this.playSfx(isCapture ? "capture" : "moveSelf");
+      this.playSfx(this.game.in_check() ? "check" : /=([QRBN])/.test(this.game.history().slice(-1)[0] || "") ? "promote" : isCapture ? "capture" : "moveSelf");
       this.setState(
         {
           fen: this.game.fen(),
@@ -2261,7 +2264,7 @@ if (!nextId) nextId = nextLines[0] ? nextLines[0].id : "";
     if (!move) return;
 
     this.animateOpeningMove(move, () => {
-      this.playSfx(move.captured ? "capture" : "moveOpponent");
+      this.playSfx(/[+#]$/.test(move.san || "") ? "check" : move.promotion ? "promote" : move.captured ? "capture" : "moveOpponent");
       this.setState({
         fen: this.game.fen(),
         stepIndex: stepIndex + 1,
@@ -2562,7 +2565,7 @@ onCompletedLine = () => {
             } else if (this.state.transpositionNotice) {
               this.clearTranspositionNotice();
             }
-            this.playSfx(isCapture ? "capture" : "moveSelf");
+            this.playSfx(this.game.in_check() ? "check" : /=([QRBN])/.test(this.game.history().slice(-1)[0] || "") ? "promote" : isCapture ? "capture" : "moveSelf");
             this.queueOpeningReply();
           }
         ));
@@ -2658,7 +2661,7 @@ onCompletedLine = () => {
     });
 
     landMove(() => {
-      this.playSfx(isCapture ? "capture" : "moveSelf");
+      this.playSfx(this.game.in_check() ? "check" : /=([QRBN])/.test(this.game.history().slice(-1)[0] || "") ? "promote" : isCapture ? "capture" : "moveSelf");
       this.setState({
         fen: this.game.fen(),
         stepIndex: nextStep,
@@ -3356,7 +3359,7 @@ tryPuzzleMove = (move, dragged = false) => {
 
   const landPlayer = () => {
     if (!isCurrent()) return;
-    this.playSfx(played.captured ? "capture" : "moveSelf");
+    this.playSfx(/[+#]$/.test(played.san || "") ? "check" : played.promotion ? "promote" : played.captured ? "capture" : "moveSelf");
     if (!replyPlayed) {
       finishMove();
       return;
@@ -3371,7 +3374,7 @@ tryPuzzleMove = (move, dragged = false) => {
         if (!isCurrent()) return;
         this.animateOpeningMove(replyPlayed, () => {
           if (!isCurrent()) return;
-          this.playSfx(replyPlayed.captured ? "capture" : "moveOpponent");
+          this.playSfx(/[+#]$/.test(replyPlayed.san || "") ? "check" : replyPlayed.promotion ? "promote" : replyPlayed.captured ? "capture" : "moveOpponent");
           finishMove();
         });
       }, OPENING_REPLY_DELAY_MS);
@@ -3550,7 +3553,7 @@ renderPuzzleMode = () => {
       <div className={"ot-board-inner ot-opening-board-motion hint-motion-board" + (this.state.isMobile ? "" : " ot-board-with-evaluation")} ref={this._openingBoardRef} data-hint-piece={puzzleHint ? puzzleHint.slice(0, 2) : undefined}>
         <HintPieceMotion square={puzzleHint && puzzleHint.slice(0, 2)} />
         <BoardErrorBoundary onReset={this.resetBoardRender}>
-          <Chessboard
+          <AnnotatedChessboard
             id="opening-puzzle-board"
             key={`puzzle:${this.state.puzzleRawId || "none"}:${this.state.boardRenderToken}`}
             width={boardWidth}
@@ -5484,7 +5487,7 @@ render() {
                 <div className="ot-board">
                   <div className="ot-board-inner ot-board-with-evaluation ot-opening-board-motion" ref={this._openingBoardRef}>
                   <BoardErrorBoundary key={boardKey} onReset={this.resetBoardRender}>
-                  <Chessboard
+                  <AnnotatedChessboard
                     id="opening-trainer-board"
                     key={boardKey}
                     width={boardWidth}
@@ -5750,7 +5753,7 @@ render() {
             </div>
             <div className="ot-board-inner ot-board-with-evaluation ot-opening-board-motion" ref={this._openingBoardRef}>
 <BoardErrorBoundary key={boardKey} onReset={this.resetBoardRender}>
-<Chessboard
+<AnnotatedChessboard
   id="opening-trainer-board"
   key={boardKey}
   width={boardWidth}

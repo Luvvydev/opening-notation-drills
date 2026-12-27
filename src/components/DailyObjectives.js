@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { doc, onSnapshot } from "firebase/firestore";
+import { db } from "../firebase";
 import { useAuth } from "../auth/AuthProvider";
 import { trainingDate, TRAINING_CLOCK_UPDATED } from "../training/trainingClock";
 import { DAILY_OBJECTIVES_UPDATED, dailyObjectives, mergeDailyObjectives, readDailyObjectives, readDailyVision, readDailyPatterns, VISION_DAILY_TARGET, PATTERN_DAILY_TARGET } from "../training/dailyObjectives";
@@ -15,6 +17,15 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
   const [date, setDate] = useState(() => trainingDate(uid));
   const [, refresh] = useState(0);
   const [expandedObjectives, setExpandedObjectives] = useState(null);
+  const [verifiedDay, setVerifiedDay] = useState(null);
+
+  useEffect(() => {
+    if (!uid || compact || authLoading || userDocLoading) return;
+    return onSnapshot(doc(db, "users", uid, "progression", "state"), { includeMetadataChanges: true }, snapshot => {
+      setVerifiedDay(!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites
+        ? { uid, day: snapshot.data()?.trainingDay } : null);
+    }, () => setVerifiedDay(null));
+  }, [uid, compact, authLoading, userDocLoading]);
 
   useEffect(() => {
     const update = () => {
@@ -49,8 +60,8 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
   const objectives = dailyObjectives(membershipActive, completed, visionCount, patternCount);
   const count = objectives.filter(item => item.done).length;
   const next = objectives.find(item => !item.done);
-  const progress = <div className={`daily-objectives-progress${next ? "" : " is-complete"}`} role="progressbar" aria-label="Daily objectives" aria-valuemin={0} aria-valuemax={objectives.length} aria-valuenow={count}>
-    <span style={{ width: (count / objectives.length * 100) + "%" }} />
+  const progress = <div className={`daily-objectives-progress${compact ? "" : " is-segmented"}${next ? "" : " is-complete"}`} role="progressbar" aria-label="Daily objectives" aria-valuemin={0} aria-valuemax={objectives.length} aria-valuenow={count}>
+    {compact ? <span style={{ width: (count / objectives.length * 100) + "%" }} /> : objectives.map(item => <span key={item.key} className={item.done ? "is-filled" : ""} aria-hidden="true" />)}
   </div>;
 
   const needsAccounts = membershipActive && !hasTrainingAccounts(userDoc?.trainingAccounts);
@@ -83,7 +94,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
   const taskList = <ul className="daily-objectives-list">
       {objectives.map(item => <li key={item.key} data-objective={item.key}>
         <Link className={item.done ? "is-done" : ""} to={item.to}>
-          <span className="daily-objectives-check" aria-label={item.done ? "Completed" : "Not completed"}>{item.done ? "✓" : <WorkspaceIcon name={item.icon} />}</span>
+          <span className="daily-objectives-check" aria-label={item.done ? "Completed" : "Not completed"}>{item.done ? "✓" : <WorkspaceIcon name={item.key === "vision" ? "vision" : item.key === "tactics" ? "patterns" : item.icon} />}</span>
           <span className="daily-objectives-task"><strong>{item.label}</strong><small>{item.done ? "Completed" : item.detail}</small></span>
           <WorkspaceIcon name="arrow" />
         </Link>
@@ -94,6 +105,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
     const completionKey = uid + ":" + date;
     const recommendationComplete = readRecommendations(uid, date).status === "complete";
     const expanded = expandedObjectives === completionKey;
+    const confirmed = verifiedDay?.uid === uid && verifiedDay.day?.day === date ? verifiedDay.day : null;
     return <section className="daily-objectives daily-objectives-finished" aria-label="Daily objectives">
       <div className="daily-objectives-finished-row">
         <div className="daily-objectives-finished-summary">
@@ -103,35 +115,41 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
               <h2>{recommendationComplete ? "Daily training complete" : "Daily objectives complete"}</h2>
               <div className="daily-objectives-finished-meta">
                 <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
-                <span aria-hidden="true">·</span>
-                {recommendationComplete && <><span aria-hidden="true">·</span><span>Recommendation complete</span><span aria-hidden="true">·</span></>}
-                <span>Resets tomorrow</span>
+                {progress}
+                {recommendationComplete && <><span aria-hidden="true">·</span><span>Recommendation complete</span></>}
               </div>
             </div>
             <button type="button" className="daily-objectives-view" aria-expanded={expanded} aria-controls="daily-objectives-checklist" onClick={() => setExpandedObjectives(expanded ? null : completionKey)}>
               {expanded ? "Hide objectives" : "View objectives"} <span className="recommendations-chevron" aria-hidden="true" />
             </button>
           </div>
+          {confirmed?.dailyAwarded && <div className="daily-objectives-earned"><strong>+50 XP</strong><small>Completion bonus</small></div>}
         </div>
-        <RecommendedActivities key={completionKey} uid={uid} date={date} userDoc={userDoc} membershipActive={membershipActive} weakness={weakness} checkDue={checkDue} inlineCompletion />
+        <RecommendedActivities key={completionKey} uid={uid} date={date} userDoc={userDoc} membershipActive={membershipActive} weakness={weakness} checkDue={checkDue} inlineCompletion rewardAvailable={Boolean(confirmed?.dailyAwarded && !confirmed?.recommendationAwarded)} rewardPending={!confirmed?.dailyAwarded} />
       </div>
-      {!expanded && <div className="daily-objectives-visually-hidden">{progress}</div>}
       <div id="daily-objectives-checklist" hidden={!expanded}>
-        {expanded && <>{progress}{taskList}</>}
+        {expanded && taskList}
       </div>
     </section>;
   }
 
-  return <section className="daily-objectives" aria-label="Daily objectives">
+  return <section className="daily-objectives daily-objectives-active" aria-label="Daily objectives">
     <div className="daily-objectives-header">
       <div>
         <h2>Daily objectives</h2>
-        <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
-        <p className="daily-objectives-description">{membershipActive ? "Includes Premium training. Resets daily." : "Free daily practice. Resets daily."}</p>
+        <div className="daily-objectives-active-meta">
+          <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
+          {progress}
+        </div>
       </div>
-      <Link className="daily-objectives-continue" to={next.to}>{count ? "Continue" : "Start"} <WorkspaceIcon name="arrow" /></Link>
     </div>
-    {progress}
-    {taskList}
+    <div className="daily-objectives-body">
+      {taskList}
+      <div className="daily-objectives-action">
+        {/* Display estimate only: verified positions earn 5 XP and daily completion earns 50 XP. */}
+        <span className="daily-objectives-reward" title="Includes the 50 XP completion bonus and eligible training positions. Actual XP depends on eligibility and duplicate protection.">Up to {50 + 5 * (VISION_DAILY_TARGET + 1 + (membershipActive ? PATTERN_DAILY_TARGET : 0))} XP</span>
+        <Link className="daily-objectives-continue" to={next.to}>{count ? "Continue" : "Start"} <WorkspaceIcon name="arrow" /></Link>
+      </div>
+    </div>
   </section>;
 }

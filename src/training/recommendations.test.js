@@ -90,3 +90,11 @@ test("offered profile setup completes without clicking its recommendation", () =
   expect(ids()).toEqual([]);
   expect(recordRecommendationActivity("player", "accounts", { date })).toBe(false);
 });
+
+test("fills spare choices with repeatable training after discoveries and daily activities", () => {
+  const userDoc = { avatarUrl: "avatar", trainingAccounts: { chesscom: "Player" }, username: "player" };
+  mergeRecommendationDiscoveries("player", { avatar: true, accounts: true, public_profile: true }, date);
+  for (const id of ["rush", "threats", "notation", "visualization"]) recordRecommendationActivity("player", id, { date });
+  expect(ids({ userDoc, membershipActive: true, patternUsed: true, due: true })).toHaveLength(3);
+  expect(ids({ userDoc, membershipActive: true, patternUsed: true, due: true })).not.toContain("public_profile");
+});

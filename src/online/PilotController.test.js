@@ -439,3 +439,34 @@ test("stopping the controller cancels a scheduled rate limit retry", async () =>
   await seek;
   expect(lichessRequest).toHaveBeenCalledTimes(3);
 });
+
+test("player chat uses the game stream and a separate command without changing game position", async () => {
+  void controller.openGame(gameId);
+  await tick();
+  gameHandler(full);
+  gameHandler({ type: "chatLine", room: "spectator", username: "Other", text: "hidden" });
+  gameHandler({ type: "chatLine", room: "player", username: "Other", text: "Good luck" });
+  gameHandler({ type: "chatLine", room: "player", username: "Other", text: "Good luck" });
+  expect(controller.state.chat.map(line => line.text)).toEqual(["Good luck", "Good luck"]);
+  const sent = await controller.sendChat("  hello  ");
+  expect(sent).toBe(true);
+  const [path, options] = lichessRequest.mock.calls.find(call => call[0].endsWith("/chat"));
+  expect(path).toBe("/api/board/game/" + gameId + "/chat");
+  expect(options.body.get("room")).toBe("player");
+  expect(options.body.get("text")).toBe("hello");
+  expect(controller.state.position.ply).toBe(0);
+  expect(controller.canMove()).toBe(true);
+  expect(await controller.sendChat("again")).toBe(false);
+  expect(lichessRequest.mock.calls.filter(call => call[0].endsWith("/chat"))).toHaveLength(1);
+});
+
+test("failed chat does not stop gameplay", async () => {
+  void controller.openGame(gameId);
+  await tick();
+  gameHandler(full);
+  lichessRequest.mockRejectedValueOnce(new Error("Chat unavailable"));
+  expect(await controller.sendChat("hello")).toBe(false);
+  expect(controller.state.phase).toBe("playing");
+  expect(controller.state.chatError).toMatch(/could not be sent/);
+  expect(controller.canMove()).toBe(true);
+});

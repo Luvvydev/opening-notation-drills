@@ -59,7 +59,7 @@ test.each([
   ['/my-games?focus=weakness&category=conversion', true],
 ])('uses the expected advanced training default on a first visit to %s', (path, expectedOpen) => {
   const view = render(<MemoryRouter initialEntries={[path]}><GameReview /></MemoryRouter>);
-  const advanced = view.getByText('Mistake Packs and weakness training').closest('details');
+  const advanced = view.getByLabelText('Mistake Packs and weakness training').closest('details');
 
   expect(advanced.open).toBe(expectedOpen);
   expect(view.getByRole('button', { name: 'Load recent games' })).toBeTruthy();
@@ -68,19 +68,19 @@ test.each([
 
 test('opens advanced training on a return visit in the same browser', () => {
   const firstVisit = render(<MemoryRouter><GameReview /></MemoryRouter>);
-  expect(firstVisit.getByText('Mistake Packs and weakness training').closest('details').open).toBe(false);
+  expect(firstVisit.getByLabelText('Mistake Packs and weakness training').closest('details').open).toBe(false);
   expect(firstVisit.getByText(reviewIntro)).toBeTruthy();
   firstVisit.unmount();
 
   const returnVisit = render(<MemoryRouter><GameReview /></MemoryRouter>);
-  expect(returnVisit.getByText('Mistake Packs and weakness training').closest('details').open).toBe(true);
+  expect(returnVisit.getByLabelText('Mistake Packs and weakness training').closest('details').open).toBe(true);
   expect(returnVisit.queryByText(reviewIntro)).toBeNull();
   expect(returnVisit.getByRole('button', { name: 'Load recent Chess.com games' })).toBeTruthy();
 });
 
 test('counts a return while the review workspace stays mounted', () => {
   const view = render(<MemoryRouter><GameReview active /></MemoryRouter>);
-  const advanced = view.getByText('Mistake Packs and weakness training').closest('details');
+  const advanced = view.getByLabelText('Mistake Packs and weakness training').closest('details');
   expect(advanced.open).toBe(false);
   view.rerender(<MemoryRouter><GameReview active={false} /></MemoryRouter>);
   view.rerender(<MemoryRouter><GameReview active /></MemoryRouter>);
@@ -97,7 +97,7 @@ test('counts a return while the review workspace stays mounted', () => {
 test('opens advanced training for players with existing mistake practice', () => {
   window.localStorage.setItem('chessdrills_reviewed_mistakes_v1', JSON.stringify(['completed-puzzle']));
   const view = render(<MemoryRouter><GameReview /></MemoryRouter>);
-  expect(view.getByText('Mistake Packs and weakness training').closest('details').open).toBe(true);
+  expect(view.getByLabelText('Mistake Packs and weakness training').closest('details').open).toBe(true);
   expect(view.queryByText(reviewIntro)).toBeNull();
 });
 
