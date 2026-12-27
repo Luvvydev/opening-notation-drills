@@ -1,4 +1,7 @@
-// Online play is restricted to the production origin and opt-in localhost. Never persist OAuth tokens in Firebase.
+// Online play is restricted to the production origin and opt-in localhost.
+// Durable authorization is kept in the encrypted server-only connection vault.
+import { requestPilotConnection } from "./pilotConnectionCloud";
+
 export const ONLINE_PATH = "/online-play";
 export const PRESETS = Object.freeze([
   { label: "5+5", time: 5, increment: 5 },
@@ -58,11 +61,29 @@ export function clearForeignPilotState(uid) {
   }
 }
 
-export function readPilotSession(uid) {
-  const value = read(SESSION);
-  return uid && value?.uid === uid && TOKEN_FORMAT.test(value.token || "") &&
+function validSession(uid, value) {
+  return uid && value?.uid === uid && typeof value.token === "string" && TOKEN_FORMAT.test(value.token) &&
     typeof value.account?.id === "string" && typeof value.account?.username === "string" &&
     Number.isFinite(value.expiresAt) && value.expiresAt > Date.now() ? value : null;
+}
+
+export function readPilotSession(uid) {
+  return validSession(uid, read(SESSION));
+}
+
+export async function restorePilotSession(uid, isCurrent = () => true) {
+  if (!uid || !isCurrent()) return null;
+  const cached = readPilotSession(uid);
+  if (cached) return cached;
+  const result = await requestPilotConnection(uid, { action: "restore" });
+  if (!isCurrent()) return null;
+  if (!result || !Object.prototype.hasOwnProperty.call(result, "session")) throw new Error("Could not restore the Lichess connection. Try again.");
+  const restored = validSession(uid, result?.session);
+  if (result?.session && (!restored || !/^[a-f0-9]{32}$/.test(restored.credentialId || ""))) throw new Error("Invalid saved Lichess connection.");
+  const current = readPilotSession(uid);
+  if (current) return current;
+  if (restored) write(SESSION, restored);
+  return restored;
 }
 
 export function savePilotRatings(uid, account) {
@@ -134,6 +155,15 @@ export async function lichessRequest(path, { token, body, method = "GET", signal
     blockedUntil = Math.max(now + Math.max(60000, retry || 0), now + getPilotCooldownMs());
     try { write(COOLDOWN, blockedUntil); } catch (_) {}
   }
+  if (response.status === 401 && token) {
+    const session = read(SESSION);
+    if (session?.token === token) {
+      clearPilotSession(session.uid);
+      if (session.credentialId) {
+        try { await requestPilotConnection(session.uid, { action: "forget", credentialId: session.credentialId }); } catch (_) {}
+      }
+    }
+  }
   if (!response.ok) throw new LichessRequestError(response.status);
   return response;
 }
@@ -176,33 +206,31 @@ export async function completePilotAuthorization(uid, search, signal, isCurrent 
   if (params.has("error")) throw new Error("Lichess authorization was canceled.");
   const code = params.get("code");
   if (!TOKEN_FORMAT.test(code || "")) throw new Error("Invalid Lichess authorization response.");
-  const response = await lichessRequest("/api/token", {
-    method: "POST", signal, body: new URLSearchParams({
-      grant_type: "authorization_code", code, code_verifier: pending.verifier,
-      redirect_uri: pending.redirectUri, client_id: oauthClient()
-    })
-  });
-  const result = await response.json();
-  if (!TOKEN_FORMAT.test(result.access_token || "") || !Number.isFinite(result.expires_in) || result.expires_in <= 0) {
-    throw new Error("Invalid Lichess token response.");
-  }
-  const account = await (await lichessRequest("/api/account", { token: result.access_token, signal })).json();
-  if (!account?.id || !account?.username || account.title === "BOT") throw new Error("Connect a normal Lichess player account.");
-  if (pending.requiredAccountId && account.id !== pending.requiredAccountId) {
-    try { await lichessRequest("/api/token", { token: result.access_token, method: "DELETE", signal }); } catch (_) {}
-    throw new Error("Reconnect the original Lichess account to recover your game.");
-  }
   if (!isCurrent() || signal?.aborted) throw new Error("ChessDrills account changed. Connect again.");
-  // Keep the credential only for this browser tab, bounded by the token expiry.
-  const session = { uid, token: result.access_token, account: { id: account.id, username: account.username, ratings: { rapid: account.perfs?.rapid?.rating, classical: account.perfs?.classical?.rating } },
-    expiresAt: Date.now() + Math.min(result.expires_in, 12 * 60 * 60) * 1000, profileFill: pending.returnToProfile === true };
+  const result = await requestPilotConnection(uid, { action: "connect", code, verifier: pending.verifier,
+    redirectUri: pending.redirectUri, clientId: oauthClient(), requiredAccountId: pending.requiredAccountId || null });
+  if (!isCurrent() || signal?.aborted) throw new Error("ChessDrills account changed. Connect again.");
+  const saved = validSession(uid, result?.session);
+  if (!saved || !/^[a-f0-9]{32}$/.test(saved.credentialId || "") ||
+      (pending.requiredAccountId && saved.account.id !== pending.requiredAccountId)) throw new Error("Invalid saved Lichess connection.");
+  // Keep only a temporary copy for the direct Board API. The durable copy lives on the server.
+  const session = { ...saved, profileFill: pending.returnToProfile === true };
   write(SESSION, session);
   return { session, returnToProfile: pending.returnToProfile === true };
 }
 
 export async function revokePilotSession(uid, token) {
-  await lichessRequest("/api/token", { token, method: "DELETE" });
-  clearPilotSession(uid);
+  const session = read(SESSION);
+  if (session?.uid === uid && session.token === token && session.credentialId) {
+    const result = await requestPilotConnection(uid, { action: "disconnect", credentialId: session.credentialId });
+    if (result?.changed) {
+      clearPilotSession(uid);
+      throw new Error("The Lichess connection changed on another device. Reopen your profile and try again.");
+    }
+  } else {
+    await lichessRequest("/api/token", { token, method: "DELETE" });
+  }
+  if (read(SESSION)?.token === token) clearPilotSession(uid);
 }
 
 export function seekBody(label, rated) {

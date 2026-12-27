@@ -2,8 +2,10 @@ import React from "react";
 import { act, fireEvent, render, wait } from "@testing-library/react";
 import { MemoryRouter, Route } from "react-router-dom";
 import LichessPilot from "./LichessPilot";
+import { requestPilotConnection } from "../online/pilotConnectionCloud";
 import { lichessRequest, readNdjson, drainSeek } from "../online/lichessPilot";
 
+jest.mock("../online/pilotConnectionCloud", () => ({ requestPilotConnection: jest.fn() }));
 jest.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ user: { uid: "member" }, userDoc: { username: "Own", avatar: { dataUrl: "data:image/png;base64,AAAA" } } }) }));
 jest.mock("./GameReview", () => ({ analyzeFinishedGame: jest.fn(async () => ({ counts: { best: 2 }, summary: "You won." })) }));
 jest.mock("../firebase", () => ({ auth: { currentUser: { uid: "member" } } }));
@@ -22,6 +24,7 @@ const waitAbort = signal => new Promise(resolve => {
 let events, game;
 beforeEach(() => {
   sessionStorage.clear(); localStorage.clear(); jest.clearAllMocks();
+  requestPilotConnection.mockResolvedValue({ session: null });
   localStorage.setItem("notation_trainer_opening_settings_v1", JSON.stringify({ playSounds: false }));
   window.matchMedia = () => ({ matches: false, addListener: jest.fn(), removeListener: jest.fn() });
   lichessRequest.mockImplementation(async path => ({ path, json: async () => ({ nowPlaying: [] }) }));
@@ -40,7 +43,7 @@ test("unconnected Play Chess presents a board, connection choice and existing co
   expect(ui.container.querySelector(".gr-board-player-bottom img")).toBeTruthy();
   expect(ui.container.querySelector('[data-testid="wP-e2"]')).toBeTruthy();
   fireEvent.click(ui.getByRole("button", { name: /Play Online/ }));
-  expect(ui.getByRole("button", { name: "Connect Lichess" })).toBeTruthy();
+  expect(await ui.findByRole("button", { name: "Connect Lichess" })).toBeTruthy();
   expect(ui.queryByText("Powered by Lichess")).toBeNull();
   expect(lichessRequest).not.toHaveBeenCalled();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
@@ -235,4 +238,15 @@ test("live feedback warns only at ten seconds, highlights check and updates hidd
     if (ui) ui.unmount();
     hidden.mockRestore(); clock.mockRestore(); global.Audio = originalAudio; jest.useRealTimers();
   }
+});
+
+
+test("a fresh browser restores the account and starts online play without another OAuth redirect", async () => {
+  requestPilotConnection.mockResolvedValue({ session: { ...session, credentialId: "a".repeat(32) } });
+  const ui = render(<MemoryRouter><LichessPilot /></MemoryRouter>);
+  fireEvent.click(ui.getByRole("button", { name: /Play Online/ }));
+  expect(await ui.findByRole("button", { name: "Start Game" })).toBeTruthy();
+  expect(ui.queryByRole("button", { name: "Connect Lichess" })).toBeNull();
+  expect(requestPilotConnection).toHaveBeenCalledWith("member", { action: "restore" });
+  expect(ui.container.querySelector(".gr-board-player-bottom").textContent).toContain("Own");
 });

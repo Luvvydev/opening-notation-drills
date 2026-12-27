@@ -638,3 +638,10 @@ exports.progressionProfileRecommendation = functions.region(REGION).https.onCall
   }
   return progression.claimProfileRecommendation(context.auth.uid, data.id);
 });
+
+// Account-private Lichess credentials; live Board API traffic remains in the browser.
+exports.lichessConnection = functions.region(REGION).runWith({ secrets: ["LICHESS_CONNECTION_KEY"] }).https.onCall(
+  require("./lichessConnection").createLichessConnectionHandler({
+    db, HttpsError: functions.https.HttpsError, getSecret: () => process.env.LICHESS_CONNECTION_KEY
+  })
+);

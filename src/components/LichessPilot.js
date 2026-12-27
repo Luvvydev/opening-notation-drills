@@ -6,7 +6,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES, getPublicBoardAppearance } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
 import { ONLINE_PATH, PRESETS, createPilotAuthorization, completePilotAuthorization,
-  readPilotSession, readPilotActivity, getPilotCooldownMs, readPilotCallback, lichessRequest } from "../online/lichessPilot";
+  readPilotSession, restorePilotSession, readPilotActivity, getPilotCooldownMs, readPilotCallback, lichessRequest } from "../online/lichessPilot";
 import { PilotController } from "../online/PilotController";
 import { displayedClock, legalMoveChoices, premoveChoices, replayPosition, terminalGameResult } from "../online/lichessPosition";
 import { completedPilotReview, saveCompletedPilotReview } from "../online/pilotReview";
@@ -431,10 +431,18 @@ function PilotForAccount({ uid, hint, user, userDoc }) {
   const initialQuery = useRef(location.search || readPilotCallback(uid));
   const initialOnline = useRef(/[?&](code|error)=/.test(initialQuery.current) || Boolean(readPilotActivity(uid)));
   const [session, setSession] = useState(() => readPilotSession(uid));
-  const [busy, setBusy] = useState(() => /[?&](code|error)=/.test(initialQuery.current));
+  const [busy, setBusy] = useState(() => /[?&](code|error)=/.test(initialQuery.current) || !readPilotSession(uid));
   const [error, setError] = useState("");
   useEffect(() => {
-    if (!/[?&](code|error)=/.test(initialQuery.current)) return undefined;
+    if (!/[?&](code|error)=/.test(initialQuery.current)) {
+      if (readPilotSession(uid)) { setBusy(false); return undefined; }
+      const ctrl = new AbortController();
+      restorePilotSession(uid, () => !ctrl.signal.aborted && auth.currentUser?.uid === uid)
+        .then(saved => { if (!ctrl.signal.aborted) setSession(saved); })
+        .catch(err => { if (!ctrl.signal.aborted) setError(err.message); })
+        .finally(() => { if (!ctrl.signal.aborted) setBusy(false); });
+      return () => ctrl.abort();
+    }
     const search = initialQuery.current;
     initialQuery.current = "";
     history.replace(ONLINE_PATH);
@@ -452,6 +460,10 @@ function PilotForAccount({ uid, hint, user, userDoc }) {
     setBusy(true);
     setError("");
     try {
+      if (!readPilotSession(uid)) {
+        const saved = await restorePilotSession(uid, () => auth.currentUser?.uid === uid);
+        if (saved) { setSession(saved); setBusy(false); return; }
+      }
       const url = await createPilotAuthorization(uid, hint);
       if (auth.currentUser?.uid === uid) window.location.assign(url);
     } catch (err) { setError(err.message); setBusy(false); }

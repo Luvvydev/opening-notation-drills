@@ -3,7 +3,11 @@ import { createHash, randomFillSync } from "crypto";
 import fs from "fs";
 import vm from "vm";
 import { createPilotAuthorization, completePilotAuthorization, readPilotSession, readPilotActivity,
-  savePilotActivity, clearForeignPilotState, consumeProfileUsername, readPilotCallback, seekBody, readNdjson, drainSeek, lichessPilotEnabled, lichessRequest, getPilotCooldownMs } from "./lichessPilot";
+  savePilotActivity, clearForeignPilotState, consumeProfileUsername, readPilotCallback, restorePilotSession, revokePilotSession, seekBody, readNdjson, drainSeek, lichessPilotEnabled, lichessRequest, getPilotCooldownMs } from "./lichessPilot";
+
+import { requestPilotConnection } from "./pilotConnectionCloud";
+jest.mock("./pilotConnectionCloud", () => ({ requestPilotConnection: jest.fn() }));
+const cloudSession = () => ({ uid: "firebase-id", token: "local_mock_token", expiresAt: Date.now() + 999990000, credentialId: "a".repeat(32), account: { id: "actual", username: "Actual" } });
 
 const originalEnv = process.env.NODE_ENV;
 const originalFlag = process.env.REACT_APP_LICHESS_PILOT;
@@ -21,6 +25,7 @@ beforeEach(() => {
     subtle: { digest: async (_, bytes) => createHash("sha256").update(bytes).digest() }
   } });
   global.fetch = jest.fn();
+  requestPilotConnection.mockReset();
 });
 afterEach(() => {
   process.env.NODE_ENV = originalEnv;
@@ -53,13 +58,14 @@ test("only a matching, single-use state can exchange a code; account identity is
   await expect(completePilotAuthorization("other", "?code=code&state=" + state)).rejects.toThrow();
   await expect(completePilotAuthorization("firebase-id", "?code=code&state=bad")).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
-  fetch.mockResolvedValueOnce(response({ access_token: "local_mock_token", expires_in: 99999 }))
-    .mockResolvedValueOnce(response({ id: "actual", username: "Actual" }));
+  expect(requestPilotConnection).not.toHaveBeenCalled();
+  requestPilotConnection.mockResolvedValueOnce({ session: cloudSession() });
   const result = await completePilotAuthorization("firebase-id", "?code=code&state=" + state);
   expect(result.returnToProfile).toBe(true);
   expect(result.session.account.username).toBe("Actual");
-  expect(fetch.mock.calls[0][0]).toBe("https://lichess.org/api/token");
-  expect(fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer local_mock_token");
+  expect(requestPilotConnection).toHaveBeenCalledWith("firebase-id", expect.objectContaining({ action: "connect", code: "code", clientId: "chessdrills.net-local-pilot" }));
+  expect(result.session.expiresAt - Date.now()).toBeGreaterThan(12 * 60 * 60 * 1000);
+  expect(fetch).not.toHaveBeenCalled();
   expect(readPilotSession("other")).toBeNull();
   expect(readPilotSession("firebase-id").account.id).toBe("actual");
   expect(consumeProfileUsername("firebase-id")).toBe("Actual");
@@ -175,17 +181,63 @@ test("production callback uses the static page, strips the response URL and exch
     expect(readPilotCallback("wrong")).toBe("");
     const search = readPilotCallback("firebase-id");
     expect(search).toContain("test_code");
-    fetch.mockResolvedValueOnce(response({ access_token: "local_mock_token", expires_in: 99999 }))
-      .mockResolvedValueOnce(response({ id: "actual", username: "Actual" }));
+    requestPilotConnection.mockResolvedValueOnce({ session: cloudSession() });
     await completePilotAuthorization("firebase-id", search);
-    expect(fetch.mock.calls[0][1].body.get("client_id")).toBe("chessdrills.net");
-    expect(fetch.mock.calls[0][1].body.get("redirect_uri")).toBe("https://chessdrills.net/lichess-callback.html");
+    expect(requestPilotConnection).toHaveBeenCalledWith("firebase-id", expect.objectContaining({ action: "connect", clientId: "chessdrills.net", redirectUri: "https://chessdrills.net/lichess-callback.html" }));
     expect(readPilotCallback("firebase-id")).toBe("");
     expect(localStorage.length).toBe(0);
     await expect(completePilotAuthorization("firebase-id", search)).rejects.toThrow();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(requestPilotConnection).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
     context.window.location.search = "?code=bad&state=bad";
     vm.runInNewContext(callback, context);
     expect(redirect).toHaveBeenLastCalledWith("/?p=/online-play&q=error%3Dinvalid_callback");
   } finally { Object.defineProperty(window, "location", original); }
+});
+
+
+test("restores a verified cloud connection after all browser storage is cleared", async () => {
+  const session = cloudSession();
+  sessionStorage.clear(); localStorage.clear();
+  requestPilotConnection.mockResolvedValueOnce({ session });
+  expect(await restorePilotSession("firebase-id")).toEqual(session);
+  expect(readPilotSession("firebase-id")).toEqual(session);
+  expect(readPilotSession("other")).toBeNull();
+  expect(localStorage.length).toBe(0);
+  expect(requestPilotConnection).toHaveBeenCalledWith("firebase-id", { action: "restore" });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("restore rejects foreign sessions, account changes and expired values", async () => {
+  requestPilotConnection.mockResolvedValueOnce({ session: cloudSession() });
+  await expect(restorePilotSession("other")).rejects.toThrow("Invalid saved");
+  requestPilotConnection.mockResolvedValueOnce({ session: { ...cloudSession(), expiresAt: Date.now() - 1 } });
+  await expect(restorePilotSession("firebase-id")).rejects.toThrow("Invalid saved");
+  let current = true;
+  requestPilotConnection.mockImplementationOnce(async () => { current = false; return { session: cloudSession() }; });
+  expect(await restorePilotSession("firebase-id", () => current)).toBeNull();
+  expect(readPilotSession("firebase-id")).toBeNull();
+});
+
+test("disconnect removes local copy and requests server revocation by credential id", async () => {
+  const session = cloudSession();
+  requestPilotConnection.mockResolvedValueOnce({ session }).mockResolvedValueOnce({ session: null });
+  await restorePilotSession(session.uid);
+  await revokePilotSession(session.uid, session.token);
+  expect(requestPilotConnection).toHaveBeenLastCalledWith(session.uid, { action: "disconnect", credentialId: session.credentialId });
+  expect(readPilotSession(session.uid)).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("401 forgets only the matching saved credential; non-authentication errors preserve it", async () => {
+  const session = cloudSession();
+  requestPilotConnection.mockResolvedValueOnce({ session }).mockResolvedValueOnce({ session: null });
+  await restorePilotSession(session.uid);
+  fetch.mockResolvedValueOnce({ ok: false, status: 503 });
+  await expect(lichessRequest("/api/account", { token: session.token })).rejects.toMatchObject({ status: 503 });
+  expect(readPilotSession(session.uid)).not.toBeNull();
+  fetch.mockResolvedValueOnce({ ok: false, status: 401 });
+  await expect(lichessRequest("/api/account", { token: session.token })).rejects.toMatchObject({ status: 401 });
+  expect(readPilotSession(session.uid)).toBeNull();
+  expect(requestPilotConnection).toHaveBeenLastCalledWith(session.uid, { action: "forget", credentialId: session.credentialId });
 });

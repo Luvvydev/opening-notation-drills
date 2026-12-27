@@ -3,7 +3,7 @@ import { doc, setDoc } from "firebase/firestore";
 import { auth, db, serverTimestamp } from "../firebase";
 import { recordRecommendationActivity } from "../training/recommendations";
 import { normalizeTrainingAccounts } from "../training/trainingAccounts";
-import { lichessPilotEnabled, createPilotAuthorization, readPilotSession, consumeProfileUsername,
+import { lichessPilotEnabled, createPilotAuthorization, readPilotSession, restorePilotSession, consumeProfileUsername,
   revokePilotSession, clearPilotSession } from "../online/lichessPilot";
 
 export default function TrainingAccountsSettings({ uid, accounts, suggestions = [], loading, openRequested }) {
@@ -16,6 +16,7 @@ export default function TrainingAccountsSettings({ uid, accounts, suggestions = 
   const pilot = lichessPilotEnabled();
   const [connection, setConnection] = useState(() => pilot ? readPilotSession(uid) : null);
   const [connecting, setConnecting] = useState(false);
+  const [restoring, setRestoring] = useState(() => pilot && !readPilotSession(uid));
   const dirty = chesscom.trim() !== saved.chesscom || lichess.trim() !== saved.lichess;
   useEffect(() => setChesscom(saved.chesscom), [saved.chesscom]);
   useEffect(() => setLichess(saved.lichess), [saved.lichess]);
@@ -29,6 +30,16 @@ export default function TrainingAccountsSettings({ uid, accounts, suggestions = 
     if (!pilot || loading) return;
     const current = readPilotSession(uid);
     setConnection(current);
+    if (!current) {
+      let active = true;
+      setRestoring(true);
+      restorePilotSession(uid, () => active && auth.currentUser?.uid === uid)
+        .then(saved => { if (active) setConnection(saved); })
+        .catch(err => { if (active) setError(err.message); })
+        .finally(() => { if (active) setRestoring(false); });
+      return () => { active = false; };
+    }
+    setRestoring(false);
     try {
       const verified = consumeProfileUsername(uid);
       if (verified) setLichess(verified);
@@ -36,10 +47,12 @@ export default function TrainingAccountsSettings({ uid, accounts, suggestions = 
   }, [pilot, uid, loading, saved.lichess]);
 
   const connect = async () => {
-    if (!uid || loading || connecting || busy) return;
+    if (!uid || loading || connecting || restoring || busy) return;
     setConnecting(true);
     setError("");
     try {
+      const savedConnection = await restorePilotSession(uid, () => auth.currentUser?.uid === uid);
+      if (savedConnection) { setConnection(savedConnection); setConnecting(false); return; }
       const url = await createPilotAuthorization(uid, lichess.trim(), true);
       if (auth.currentUser?.uid === uid) window.location.assign(url);
     } catch (err) { setError(err.message); setConnecting(false); }
@@ -99,7 +112,7 @@ export default function TrainingAccountsSettings({ uid, accounts, suggestions = 
               {lichess.toLowerCase() !== connection.account.username.toLowerCase() &&
                 <button type="button" disabled={loading || busy || connecting} onClick={() => setLichess(connection.account.username)}>Use connected username</button>}
               <button type="button" disabled={loading || busy || connecting} onClick={disconnect}>Disconnect</button>
-            </> : <button type="button" disabled={loading || busy || connecting} onClick={connect}>{connecting ? "Connecting…" : "Connect Lichess"}</button>}
+            </> : <button type="button" disabled={loading || busy || connecting || restoring} onClick={connect}>{connecting || restoring ? "Connecting…" : "Connect Lichess"}</button>}
           </div>}
         </div>
       </div>

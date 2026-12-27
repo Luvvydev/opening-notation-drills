@@ -2,8 +2,10 @@ import React from "react";
 import { fireEvent, render, wait } from "@testing-library/react";
 import { doc, setDoc } from "firebase/firestore";
 import TrainingAccountsSettings from "./TrainingAccountsSettings";
+import { requestPilotConnection } from "../online/pilotConnectionCloud";
 
-jest.mock("../firebase", () => ({ db: {}, serverTimestamp: () => "timestamp" }));
+jest.mock("../firebase", () => ({ auth: { currentUser: { uid: "member" } }, db: {}, serverTimestamp: () => "timestamp" }));
+jest.mock("../online/pilotConnectionCloud", () => ({ requestPilotConnection: jest.fn() }));
 jest.mock("firebase/firestore", () => ({ doc: jest.fn(), setDoc: jest.fn() }));
 
 beforeEach(() => {
@@ -64,5 +66,30 @@ test("local connection fills only the verified Lichess username and still requir
     if (previousFlag === undefined) delete process.env.REACT_APP_LICHESS_PILOT;
     else process.env.REACT_APP_LICHESS_PILOT = previousFlag;
     sessionStorage.clear();
+  }
+});
+
+
+test("a new device shows its saved connection and disconnects through the cloud", async () => {
+  const previousEnv = process.env.NODE_ENV;
+  const previousFlag = process.env.REACT_APP_LICHESS_PILOT;
+  process.env.NODE_ENV = "development";
+  process.env.REACT_APP_LICHESS_PILOT = "true";
+  sessionStorage.clear(); localStorage.clear();
+  requestPilotConnection.mockResolvedValueOnce({ session: { uid: "member", token: "mock_token", credentialId: "a".repeat(32),
+    expiresAt: Date.now() + 60000, account: { id: "actual", username: "Actual" } } }).mockResolvedValueOnce({ session: null });
+  try {
+    const view = render(<TrainingAccountsSettings uid="member" accounts={{ lichess: "Actual" }} openRequested />);
+    expect(await view.findByText("Actual", { selector: "strong" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Disconnect" }));
+    expect(await view.findByRole("button", { name: "Connect Lichess" })).toBeTruthy();
+    expect(requestPilotConnection).toHaveBeenCalledWith("member", { action: "restore" });
+    expect(requestPilotConnection).toHaveBeenCalledWith("member", { action: "disconnect", credentialId: "a".repeat(32) });
+    expect(setDoc).not.toHaveBeenCalled();
+  } finally {
+    process.env.NODE_ENV = previousEnv;
+    if (previousFlag === undefined) delete process.env.REACT_APP_LICHESS_PILOT;
+    else process.env.REACT_APP_LICHESS_PILOT = previousFlag;
+    sessionStorage.clear(); localStorage.clear();
   }
 });
