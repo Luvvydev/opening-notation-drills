@@ -7,7 +7,7 @@ export const PREVIEW_GRADES = [
   ['best', 'Best', '★'], ['excellent', 'Excellent', '✓']
 ];
 
-export default function GameResultPopup({ title, outcome, reason, detail, players, ratingChange, review, analyze, onReview, onNewGame, onClose }) {
+export default function GameResultPopup({ title, outcome, reason, detail, players, ratingChange, review, analyze, onReview, onNewGame, onClose, multiplayer = false }) {
   const [armed, setArmed] = useState(false);
   const [preview, setPreview] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -47,7 +47,7 @@ export default function GameResultPopup({ title, outcome, reason, detail, player
   };
   return createPortal(
     <div className="cd-result-backdrop">
-      <section className={'cd-result-dialog is-' + outcome} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={dialog} onKeyDown={handleKey}>
+      <section className={'cd-result-dialog is-' + outcome + (multiplayer ? ' is-multiplayer' : '')} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={dialog} onKeyDown={handleKey}>
         <button className="cd-result-close" type="button" aria-label="Dismiss game result" disabled={!armed} onClick={onClose}>×</button>
         <div className="cd-result-heading">
           <span className="cd-result-emblem" aria-hidden="true">{outcome === 'win' ? '♔' : outcome === 'loss' ? '♚' : outcome === 'draw' ? '½' : '♟'}</span>
@@ -57,12 +57,12 @@ export default function GameResultPopup({ title, outcome, reason, detail, player
         {players && <div className="cd-result-players">{players.map(player =>
           <div key={player.side} className={'cd-result-player' + (player.won ? ' is-winner' : '')}>
             {player.avatar ? <img src={player.avatar} alt="" /> : <span className="cd-result-avatar" aria-hidden="true">{player.name.slice(0, 2).toUpperCase()}</span>}
-            <span>{player.name}</span>{player.won && <span className="cd-result-winner">Winner</span>}
+            <span>{player.name}</span>{multiplayer && Number.isFinite(player.rating) && <span className="cd-result-player-rating">{player.rating}{player.provisional ? '?' : ''}</span>}{player.won && <span className="cd-result-winner">Winner</span>}
           </div>)}</div>}
         {Number.isFinite(ratingChange) && <div className="cd-result-rating">Rating change <strong className={ratingChange < 0 ? 'is-negative' : ''}>{ratingChange > 0 ? '+' : ''}{ratingChange}</strong></div>}
         {review && <div className="cd-result-preview" aria-live="polite">
           {preview ? <>
-            <div className="cd-result-counts">{PREVIEW_GRADES.map(([key, label, symbol]) => <div key={key} className={'cd-result-grade is-' + key}><i aria-hidden="true">{symbol}</i><strong>{preview.counts[key] || 0}</strong><small>{label}</small></div>)}</div>
+            <div className="cd-result-counts">{(multiplayer ? PREVIEW_GRADES.filter(([key]) => key !== 'excellent') : PREVIEW_GRADES).map(([key, label, symbol]) => <div key={key} className={'cd-result-grade is-' + key}><i aria-hidden="true">{symbol}</i><strong>{preview.counts[key] || 0}</strong><small>{label}</small></div>)}</div>
             <p className="cd-result-coach">{preview.summary}</p>
           </> : <p className="cd-result-loading">{failed ? 'Move analysis is available in Game Review.' : 'Analyzing your moves…'}</p>}
         </div>}

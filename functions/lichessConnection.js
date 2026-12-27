@@ -144,4 +144,11 @@ function createLichessConnectionHandler({ db, HttpsError, getSecret, fetchImpl =
   };
 }
 
-module.exports = { createLichessConnectionHandler, allowedCallback };
+// Internal only. Do not expose the decrypted token through a reward callable.
+async function readLichessCredential(db, uid, secret, now) {
+  const record = (await db.collection(COLLECTION).doc(uid).get()).data()?.connection;
+  if (!record || !Number.isFinite(record.expiresAt) || record.expiresAt <= now) return null;
+  return unseal(record, uid, keyBytes(secret));
+}
+
+module.exports = { createLichessConnectionHandler, allowedCallback, readLichessCredential };

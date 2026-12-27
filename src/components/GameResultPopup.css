@@ -32,3 +32,12 @@
 .cd-result-actions .cd-result-review { background: #31875a; border-color: #45a46e; color: #fff; min-height: 48px; }
 .cd-result-actions button:hover:not(:disabled) { filter: brightness(1.12); }
 @media (max-width: 420px) { .cd-result-dialog { padding: 20px 16px; } .cd-result-heading h2 { font-size: 26px; } }
+.cd-result-dialog.is-multiplayer { width: min(100%, 480px); padding: 28px; background: #191b24; }
+.cd-result-dialog.is-multiplayer .cd-result-heading h2 { font-size: 36px; }
+.cd-result-dialog.is-multiplayer .cd-result-players { margin-top: 24px; padding: 17px 8px; border-radius: 12px; background: #10131b; }
+.cd-result-dialog.is-multiplayer .cd-result-player img, .cd-result-dialog.is-multiplayer .cd-result-avatar { width: 56px; height: 56px; }
+.cd-result-player-rating { color: #bfc0ca; font-variant-numeric: tabular-nums; }
+.cd-result-dialog.is-multiplayer .cd-result-counts { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.cd-result-dialog.is-multiplayer .cd-result-grade { background: #232631; padding: 12px 5px; border-radius: 9px; }
+.cd-result-dialog.is-multiplayer .cd-result-review { min-height: 52px; font-size: 16px; }
+@media (max-width: 420px) { .cd-result-dialog.is-multiplayer { padding: 20px 14px; } .cd-result-dialog.is-multiplayer .cd-result-heading h2 { font-size: 28px; } }

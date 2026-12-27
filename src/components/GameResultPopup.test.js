@@ -25,3 +25,17 @@ test('result is immediate, real move counts appear asynchronously, and controls 
     expect(analyze.mock.calls[0][1].aborted).toBe(true);
   } finally { jest.useRealTimers(); }
 });
+
+
+test('multiplayer popup shows player ratings and only three requested move grades', async () => {
+  const ui = render(<GameResultPopup title="You won" outcome="win" reason="Checkmate" multiplayer
+    players={[{ side: "white", name: "Alice", rating: 1200, won: true }, { side: "black", name: "Bob", rating: 1300, provisional: true }]}
+    review={{ pgn: "1. e4 1-0" }} analyze={async () => ({ counts: { brilliant: 1, critical: 2, best: 3, excellent: 4 }, summary: "You won." })}
+    onNewGame={() => {}} onClose={() => {}} />);
+  expect(ui.getByText("1200")).toBeTruthy();
+  expect(ui.getByText("1300?")).toBeTruthy();
+  expect(await ui.findByText("Brilliant")).toBeTruthy();
+  expect(ui.getByText("Great")).toBeTruthy();
+  expect(ui.getByText("Best")).toBeTruthy();
+  expect(ui.queryByText("Excellent")).toBeNull();
+});

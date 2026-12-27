@@ -254,7 +254,45 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
     });
   }
 
-  return { status, initializeClock, startRush, finishRush, claimProfileRecommendation, awardVerifiedActivity };
+  // Separate lifetime counter, no training rewards or daily objectives are affected.
+  // Evidence has already been checked against the Lichess export by the server.
+  async function recordMultiplayerGame(uid, evidence) {
+    if (!isValidUid(uid)) throw new Error("invalid_progression_uid");
+    const nowMs = now();
+    if (!isActive(launchAtMs, nowMs)) return { enabled: false, awarded: false };
+    const { gameId, accountId, credentialId, occurredAtMs } = evidence || {};
+    if (!/^[A-Za-z0-9]{8}$/.test(gameId || "") || !/^[a-z0-9_-]{2,40}$/.test(accountId || "") ||
+        !/^[a-f0-9]{32}$/.test(credentialId || "") || !Number.isSafeInteger(occurredAtMs) ||
+        occurredAtMs < launchAtMs || occurredAtMs > nowMs) throw new Error("invalid_multiplayer_evidence");
+    const userRef = db.collection("users").doc(uid);
+    const state = stateRef(uid);
+    // One receipt per Lichess participant, even if linked to another ChessDrills account.
+    const receiptId = crypto.createHash("sha256").update(JSON.stringify([gameId, accountId])).digest("hex");
+    const receipt = db.collection("multiplayerGameReceipts").doc(receiptId);
+    return db.runTransaction(async tx => {
+      const [user, current, prior, vault] = await Promise.all([
+        tx.get(userRef), tx.get(state), tx.get(receipt), tx.get(db.collection("lichessConnections").doc(uid))
+      ]);
+      if (!user.exists) throw new Error("progression_account_missing");
+      if (vault.data()?.connection?.id !== credentialId || vault.data()?.connection?.expiresAt <= nowMs) {
+        return { enabled: true, awarded: false, ineligible: true };
+      }
+      const xp = readXp(current);
+      if (prior.exists) return { enabled: true, awarded: false, duplicate: true, ...levelProgress(xp) };
+      const remainder = current.data()?.multiplayerGameRemainder ?? 0;
+      if (!Number.isInteger(remainder) || remainder < 0 || remainder >= 15) throw new Error("invalid_multiplayer_counter");
+      const awardedXp = remainder === 14 ? 1 : 0;
+      const next = levelProgress(xp + awardedXp);
+      const timeZone = current.data()?.timeZone || "UTC";
+      tx.create(receipt, { schemaVersion: SCHEMA_VERSION, uid, gameId, createdAt: timestamp() });
+      tx.set(state, { schemaVersion: SCHEMA_VERSION, xp: next.xp, timeZone,
+        multiplayerGameRemainder: (remainder + 1) % 15, updatedAt: timestamp() }, { merge: true });
+      if (awardedXp) tx.set(db.collection("publicProgression").doc(uid), { schemaVersion: SCHEMA_VERSION, xp: next.xp, level: next.level });
+      return { enabled: true, counted: true, awarded: awardedXp > 0, awardedXp, ...next };
+    });
+  }
+
+  return { status, initializeClock, startRush, finishRush, claimProfileRecommendation, awardVerifiedActivity, recordMultiplayerGame };
 }
 
 function createProgressionStatusHandler({ service, HttpsError }) {

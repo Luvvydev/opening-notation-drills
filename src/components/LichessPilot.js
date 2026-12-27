@@ -16,6 +16,8 @@ import useReviewBoardWidth from "./useReviewBoardWidth";
 import "./EvaluationBar.css";
 import "./LichessPilot.css";
 import GameResultPopup from "./GameResultPopup";
+import { BoardAnnotations, useBoardAnnotations } from "./OnlineBoardAnnotations";
+import { useMultiplayerProgression } from "../online/multiplayerProgression";
 import { createGameAudio, isLowTime, moveSoundFile, withCheckHighlight } from "./liveGameFeedback";
 
 const analyzeResult = (review, signal) => import("./GameReview").then(module => module.analyzeFinishedGame(review, signal));
@@ -73,41 +75,46 @@ function PlayerRow({ player, own, avatar, placement, side, game, position, view,
   </div>;
 }
 
-function OnlineBoard({ controller, view, settings, width, initial, account, avatar, playAudio }) {
+function OnlineBoard({ controller, view, settings, width, initial, account, avatar, playAudio, historicalPosition }) {
   const [selected, setSelected] = useState(null);
   const [promotion, setPromotion] = useState(null);
   const { game, color = "white", connected, gameId, premove, optimistic } = view;
   const side = color || "white";
-  const position = optimistic || view.position || START_POSITION;
+  const livePosition = optimistic || view.position || START_POSITION;
+  const position = historicalPosition || livePosition;
+  const browsing = Boolean(historicalPosition);
   const appearance = useMemo(() => getPublicBoardAppearance(settings), [settings]);
   const board = useRef(null);
   const previous = useRef(null);
   const skipMotion = useRef(null);
   const activeMotion = useRef(null);
-  const interactive = view.phase === "playing" && connected;
+  const interactive = view.phase === "playing" && connected && !browsing;
+  const annotations = useBoardAnnotations(gameId, view.phase === "playing", position.ply);
   const ownTurn = position.chess.turn() === side[0];
   const fen = position.chess.fen();
-  const ply = position.ply;
-  const lastMove = position.lastMove;
+  const ply = livePosition.ply;
+  const lastMove = livePosition.lastMove;
+  const liveFen = livePosition.chess.fen();
   useLayoutEffect(() => {
     const before = previous.current;
-    previous.current = { gameId, ply, fen };
-    if (!lastMove || !before || before.gameId !== gameId || ply !== before.ply + 1 || before.fen === fen) return;
+    previous.current = { gameId, ply, fen: liveFen, browsing };
+    if (browsing !== before?.browsing && activeMotion.current) activeMotion.current.cancel();
+    if (!lastMove || !before || before.gameId !== gameId || ply !== before.ply + 1 || before.fen === liveFen) return;
     if (activeMotion.current) activeMotion.current.cancel();
     const uci = lastMove.from + lastMove.to + (lastMove.promotion || "");
     if (skipMotion.current === uci) skipMotion.current = null;
-    else {
+    else if (!browsing && !before.browsing) {
       Promise.resolve().then(() => {
-        if (previous.current?.fen !== fen || !board.current) return;
+        if (previous.current?.fen !== liveFen || previous.current.browsing || !board.current) return;
         const motion = startPieceMotion(board.current, lastMove);
         activeMotion.current = motion;
         if (motion) motion.finished.then(() => { motion.cancel(); if (activeMotion.current === motion) activeMotion.current = null; });
       });
     }
-    if (view.phase === "playing" && !position.chess.in_checkmate()) {
-      playAudio(moveSoundFile(lastMove, side[0], position.chess));
+    if (view.phase === "playing" && !livePosition.chess.in_checkmate()) {
+      playAudio(moveSoundFile(lastMove, side[0], livePosition.chess));
     }
-  }, [gameId, ply, fen, lastMove, side, view.phase, position, playAudio]);
+  }, [gameId, ply, liveFen, lastMove, side, view.phase, livePosition, playAudio, browsing]);
   const lastPremove = useRef(null);
   useEffect(() => {
     if (premove && premove !== lastPremove.current) playAudio("premove");
@@ -141,8 +148,8 @@ function OnlineBoard({ controller, view, settings, width, initial, account, avat
     if (options.length === 1) submit(options[0], dragged);
     else if (options.length > 1) setPromotion({ choices: options, dragged });
   };
-  const clear = () => { setSelected(null); setPromotion(null); if (controller) controller.cancelPremove(); };
   const click = square => {
+    annotations.clear();
     if (!interactive || promotion) return;
     if (selected === square) setSelected(null);
     else if (selected && !ownTurn && choices(selected, square).length) move(selected, square);
@@ -154,8 +161,8 @@ function OnlineBoard({ controller, view, settings, width, initial, account, avat
     else if (controller) controller.cancelPremove();
   };
   const styles = {};
-  if (lastMove) for (const sq of [lastMove.from, lastMove.to]) styles[sq] = { backgroundColor: "rgba(245,196,66,.42)" };
-  if (premove) for (const sq of [premove.slice(0, 2), premove.slice(2, 4)]) styles[sq] = { ...styles[sq], boxShadow: "inset 0 0 0 4px #ae94ed", backgroundColor: "rgba(129,92,199,.45)" };
+  if (position.lastMove) for (const sq of [position.lastMove.from, position.lastMove.to]) styles[sq] = { backgroundColor: "rgba(245,196,66,.42)" };
+  if (premove && !browsing) for (const sq of [premove.slice(0, 2), premove.slice(2, 4)]) styles[sq] = { ...styles[sq], boxShadow: "inset 0 0 0 4px #ae94ed", backgroundColor: "rgba(129,92,199,.45)" };
   if (selected && interactive) {
     styles[selected] = { ...styles[selected], boxShadow: "inset 0 0 0 3px #f4c542" };
     const targets = ownTurn ? position.chess.moves({ square: selected, verbose: true }).map(move => move.to) :
@@ -165,19 +172,21 @@ function OnlineBoard({ controller, view, settings, width, initial, account, avat
       ...styles[square], backgroundImage: "radial-gradient(circle, rgba(20,20,20,.42) 18%, transparent 20%)"
     };
   }
+  for (const sq of annotations.squares) styles[sq] = { ...styles[sq], backgroundColor: "rgba(218,45,55,.72)" };
   const top = side === "white" ? "black" : "white";
   const players = game || { [side]: account, [top]: { name: "Opponent" } };
   const rowProps = { game, position: view.position || START_POSITION, view, initial, avatar, playAudio };
   return <div className="gr-board-stack lp-board-stack" style={{ width }}>
     <PlayerRow {...rowProps} player={players[top]} side={top} placement="top" />
     <PlayerRow {...rowProps} player={players[side]} side={side} own placement="bottom" />
-    <div className={"lp-board piece-motion-board" + (interactive ? " lp-interactive lp-color-" + side[0] : "")} ref={board}>
+    <div className={"lp-board piece-motion-board" + (interactive ? " lp-interactive lp-color-" + side[0] : "")} ref={board} {...annotations.handlers}>
       <Chessboard width={width} position={fen} orientation={side} showNotation
         transitionDuration={0} draggable={interactive && !promotion}
         allowDrag={({ piece }) => interactive && !promotion && piece?.[0] === side[0]}
         onDrop={({ sourceSquare, targetSquare }) => move(sourceSquare, targetSquare, true)}
-        onSquareClick={click} onSquareRightClick={clear} squareStyles={withCheckHighlight(styles, position.chess)}
+        onSquareClick={click} squareStyles={withCheckHighlight(styles, position.chess)}
         pieceTheme={PIECE_THEMES[appearance.pieceTheme] || undefined} {...BOARD_THEMES[appearance.boardTheme || DEFAULT_THEME]} />
+      <BoardAnnotations arrows={annotations.arrows} side={side} />
       {promotion && interactive && <div className="lp-promotion" role="group" aria-label="Promote pawn">
         {promotion.choices.map(uci => <button key={uci} type="button" onClick={() => { setPromotion(null); submit(uci, promotion.dragged); }}>
           {{ q: "Queen", r: "Rook", b: "Bishop", n: "Knight" }[uci[4]]}
@@ -199,18 +208,37 @@ function resultReason(game, color) {
     stalemate: "Stalemate", draw: "Draw", aborted: "Game aborted" })[game.state.status] || "Game complete";
 }
 
-function MoveHistory({ position }) {
+function MoveHistory({ position, viewedPly, onNavigate, onLive }) {
   const moves = position.chess.history();
   const list = useRef(null);
-  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [moves.length]);
-  return <div className="lp-move-list" ref={list} aria-label="Game moves">
-    {moves.length ? Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) =>
-      <div className="lp-move-row" key={i}><span>{i + 1}.</span><strong>{moves[i * 2]}</strong><strong>{moves[i * 2 + 1] || ""}</strong></div>) :
-      <p>Moves will appear here.</p>}
-  </div>;
+  const active = viewedPly === null ? moves.length : viewedPly;
+  useEffect(() => {
+    if (list.current && viewedPly === null) list.current.scrollTop = list.current.scrollHeight;
+    else {
+      const selectedMove = list.current?.querySelector('[aria-current="step"]');
+      if (selectedMove?.scrollIntoView) selectedMove.scrollIntoView({ block: "nearest" });
+    }
+  }, [moves.length, viewedPly]);
+  const moveButton = index => moves[index] ? <button type="button" aria-current={active === index + 1 ? "step" : undefined}
+    aria-label={Math.floor(index / 2) + 1 + (index % 2 ? "... " : ". ") + moves[index]}
+    onClick={() => onNavigate(index + 1)}>{moves[index]}</button> : <span />;
+  return <>
+    <div className="lp-move-list" ref={list} aria-label="Game moves">
+      {moves.length ? Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) =>
+        <div className="lp-move-row" key={i}><span>{i + 1}.</span>{moveButton(i * 2)}{moveButton(i * 2 + 1)}</div>) :
+        <p>Moves will appear here.</p>}
+    </div>
+    <div className="lp-history-controls" role="group" aria-label="Move navigation">
+      <button type="button" aria-label="First position" disabled={active === 0} onClick={() => onNavigate(0)}>⏮</button>
+      <button type="button" aria-label="Previous move" disabled={active === 0} onClick={() => onNavigate(active - 1)}>‹</button>
+      <button type="button" aria-label="Next move" disabled={active >= moves.length} onClick={() => onNavigate(active + 1)}>›</button>
+      <button type="button" aria-label="Return to live position" disabled={viewedPly === null} onClick={onLive}>Live</button>
+    </div>
+    {viewedPly !== null && <small className="lp-history-status" role="status">Viewing previous moves. Return to Live to play.</small>}
+  </>;
 }
 
-function GamePanel({ controller, view, onReview, onNewGame, canReview, resultOpen }) {
+function GamePanel({ controller, view, onReview, onNewGame, canReview, resultOpen, viewedPly, onNavigate, onLive }) {
   const { game, phase, color, position, connected, pending, gameId, premove } = view;
   if (!game) return null;
   const opponentDraw = color === "white" ? game.state.bdraw : game.state.wdraw;
@@ -221,7 +249,7 @@ function GamePanel({ controller, view, onReview, onNewGame, canReview, resultOpe
       <strong>{resultLabel(game, color)}</strong>
       <span>{game.state.winner === "white" ? "1–0" : game.state.winner === "black" ? "0–1" : terminalGameResult(game.state) === "1/2-1/2" ? "½–½" : ""}</span>
     </div>}
-    <MoveHistory position={position} />
+    <MoveHistory position={position} viewedPly={viewedPly} onNavigate={onNavigate} onLive={onLive} />
     {premove && <button className="lp-premove" onClick={() => controller.cancelPremove()}>Premove {premove.slice(0, 2)} to {premove.slice(2, 4)} · Cancel</button>}
     {phase === "finished" ? !resultOpen && <div className="lp-actions">
       {canReview && <button className="lp-primary" onClick={onReview}>Game Review</button>}
@@ -340,6 +368,33 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
   const resultOpen = view.phase === "finished" && !!view.game && dismissedResult !== view.gameId;
   const [exportedRating, setExportedRating] = useState(null);
   const gameId = view.gameId;
+  const [historyCursor, setHistoryCursor] = useState(null);
+  const livePly = view.position?.ply || 0;
+  const viewedPly = historyCursor?.phase === view.phase && historyCursor?.gameId === gameId && historyCursor.ply < livePly ? historyCursor.ply : null;
+  const historicalPosition = useMemo(() => viewedPly === null ? null :
+    replayPosition(view.game.initialFen, view.game.state.moves.trim().split(/\s+/).slice(0, viewedPly).join(" ")), [viewedPly, view.game]);
+  const navigate = React.useCallback(ply => {
+    setHistoryCursor(ply >= livePly ? null : { gameId, phase: view.phase, ply: Math.max(0, ply) });
+  }, [gameId, livePly, view.phase]);
+  const goLive = React.useCallback(() => setHistoryCursor(null), []);
+  useEffect(() => { setHistoryCursor(null); }, [gameId, view.phase]); // reset between matches and at the result
+  useEffect(() => {
+    if (!view.game || resultOpen) return undefined;
+    const onKey = event => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          event.target?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      const active = viewedPly === null ? livePly : viewedPly;
+      if (event.key === "ArrowLeft") navigate(active - 1);
+      else if (event.key === "ArrowRight") navigate(active + 1);
+      else if (event.key === "Home") navigate(0);
+      else if (event.key === "End") goLive();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [view.game, resultOpen, viewedPly, livePly, navigate, goLive]);
+  useMultiplayerProgression(session, view);
   const directRating = view.game?.[view.color]?.ratingDiff;
   const ratedGame = view.game?.rated;
   useEffect(() => {
@@ -377,7 +432,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
         <div className="gr-board-frame gr-board-with-players" ref={frame}>
           <div className="position-eval lp-rail-spacer" aria-hidden="true" />
           <OnlineBoard controller={controller} view={view} settings={settings} width={width} initial={time.time * 60000}
-            account={account} avatar={userDoc?.avatar?.dataUrl || user?.photoURL} playAudio={playAudio} />
+            account={account} avatar={userDoc?.avatar?.dataUrl || user?.photoURL} playAudio={playAudio} historicalPosition={historicalPosition} />
         </div>
       </div></section></div>
       <aside className="gr-sidebar"><section className="gr-panel gr-sidebar-shell lp-panel" style={{ "--gr-sidebar-target-height": width + "px" }}>
@@ -386,7 +441,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
         </div>
         <div className="lp-panel-content">
           {(error || message || view.error) && <p className="lp-notice" role="alert">{message || error || (cooldown ? "Matchmaking temporarily unavailable. Try again in " + cooldown + "s." : view.error)}</p>}
-          {showGame && <GamePanel controller={controller} view={view} onReview={openReview} onNewGame={newGame} canReview={canReview} resultOpen={resultOpen} />}
+          {showGame && <GamePanel controller={controller} view={view} onReview={openReview} onNewGame={newGame} canReview={canReview} resultOpen={resultOpen} viewedPly={viewedPly} onNavigate={navigate} onLive={goLive} />}
           {idle && !online && <div className="lp-play-options">
             <button onClick={() => setOnline(true)}><span className="lp-mode-icon" aria-hidden="true">♞</span><span><strong>Play Online</strong><small>Find a real opponent</small></span></button>
             {!readPilotActivity(user.uid) && <Link to={PLAY_COMPUTER}><span className="lp-mode-icon" aria-hidden="true">▣</span><span><strong>Play Computer</strong><small>Practice against the computer</small></span></Link>}
@@ -419,9 +474,10 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
       reason={resultReason(view.game, view.color)}
       detail={(view.game.rated ? "Rated" : "Casual") + (view.game.clock ? " · " + Math.round(view.game.clock.initial / 60000) + "+" + Math.round(view.game.clock.increment / 1000) : "")}
       players={["white", "black"].map(side => ({ side, name: getName(view.game[side]), won: view.game.state.winner === side,
+        rating: view.game[side]?.rating, provisional: view.game[side]?.provisional,
         avatar: side === view.color ? userDoc?.avatar?.dataUrl || user?.photoURL : null }))}
       ratingChange={view.game.rated ? (Number.isFinite(directRating) ? directRating : exportedRating?.id === gameId ? exportedRating.value : null) : null}
-      review={completed} analyze={analyzeResult} onReview={canReview ? openReview : null} onNewGame={newGame} onClose={() => setDismissedResult(gameId)} />}
+      multiplayer review={completed} analyze={analyzeResult} onReview={canReview ? openReview : null} onNewGame={newGame} onClose={() => setDismissedResult(gameId)} />}
   </section>;
 }
 

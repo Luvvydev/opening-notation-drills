@@ -14,14 +14,19 @@ function fixture(user, training = false) {
     if (name === "crypto") return require("node:crypto");
     if (name === "./trainingWorkspace") return { hasTrainingAccess, createTrainingHandler: ({ timestamp }) => () => timestamp() };
     if (name === "./weaknessHistory") return require("./weaknessHistory");
-    if (name === "./progression") return require("./progression");
+    if (name === "./progression") {
+      const actual = require("./progression");
+      return { ...actual, createProgressionService: opts => actual.createProgressionService({ ...opts, launchAtMs: null }) };
+    }
     if (name === "./progressionVision") return require("./progressionVision");
     if (name === "./progressionPractice") return require("./progressionPractice");
     if (name === "./progressionClock") return require("./progressionClock");
+    if (name === "./lichessConnection") return require("./lichessConnection");
+    if (name === "./progressionMultiplayer") return require("./progressionMultiplayer");
     if (name === "firebase-admin/firestore") return { FieldValue };
     if (name === "firebase-admin") return { initializeApp() {}, firestore };
     if (name === "firebase-functions") return { https: { HttpsError },
-      region: () => ({ https: { onCall: (fn) => fn, onRequest: (fn) => fn } }) };
+      region: () => { const region = { https: { onCall: (fn) => fn, onRequest: (fn) => fn } }; region.runWith = () => region; return region; } };
     throw new Error(name);
   } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "index.js"), "utf8"), sandbox);
@@ -58,7 +63,7 @@ test("training timestamps work without the legacy namespace FieldValue property"
 });
 
 
-test("progression callable is authenticated, read only and disabled by default", async () => {
+test("progression callable is authenticated, read only when the release flag is disabled", async () => {
   const call = fixture(undefined, "progression");
   await assert.rejects(call({}, {}), { code: "unauthenticated" });
   await assert.rejects(call({ xp: 1000 }, context), { code: "invalid-argument" });

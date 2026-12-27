@@ -165,3 +165,7 @@ export async function finishRushProgression(uid, rushSession) {
 export function submitPracticeProgression(uid, data) {
   return submit(uid, "progressionPractice", data);
 }
+
+export function submitMultiplayerProgression(uid, gameId) {
+  return submit(uid, "progressionMultiplayer", { gameId });
+}

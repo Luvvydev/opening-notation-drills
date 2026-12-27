@@ -645,3 +645,10 @@ exports.lichessConnection = functions.region(REGION).runWith({ secrets: ["LICHES
     db, HttpsError: functions.https.HttpsError, getSecret: () => process.env.LICHESS_CONNECTION_KEY
   })
 );
+
+// Online play earns a separate, server-verified lifetime game counter.
+exports.progressionMultiplayer = functions.region(REGION).runWith({ secrets: ["LICHESS_CONNECTION_KEY"] }).https.onCall(
+  require("./progressionMultiplayer").createMultiplayerProgressionHandler({
+    db, service: progression, HttpsError: functions.https.HttpsError, getSecret: () => process.env.LICHESS_CONNECTION_KEY
+  })
+);

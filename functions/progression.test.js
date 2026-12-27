@@ -390,3 +390,25 @@ test("profile recommendation requires verified daily and persisted setup, and is
   assert.equal((await f.service.claimProfileRecommendation("alice", "avatar")).duplicate, true);
   assert.equal((await f.service.claimProfileRecommendation("alice", "accounts")).awardedXp, 25);
 });
+
+test("multiplayer rewards one XP per fifteen games, independently of training", async () => {
+  const f = fixture();
+  const credentialId = "a".repeat(32);
+  f.docs.set("lichessConnections/alice", { connection: { id: credentialId, expiresAt: launch + 100000 } });
+  f.docs.set("lichessConnections/bob", { connection: { id: credentialId, expiresAt: launch + 100000 } });
+  const evidence = i => ({ gameId: String(i).padStart(8, "0"), accountId: "alice", credentialId, occurredAtMs: launch });
+  for (let i = 1; i <= 14; i++) {
+    assert.equal((await f.service.recordMultiplayerGame("alice", evidence(i))).awardedXp, 0);
+  }
+  assert.equal((await f.service.recordMultiplayerGame("bob", evidence(1))).duplicate, true);
+  const results = await Promise.all([f.service.recordMultiplayerGame("alice", evidence(15)), f.service.recordMultiplayerGame("alice", evidence(15))]);
+  assert.equal(results.filter(r => r.awardedXp === 1).length, 1);
+  assert.equal(results.filter(r => r.duplicate).length, 1);
+  assert.equal((await f.service.status("alice")).xp, 1);
+  assert.equal(f.docs.get("publicProgression/alice").xp, 1);
+  assert.equal(f.docs.get("users/alice/progression/state").multiplayerGameRemainder, 0);
+  await f.service.awardVerifiedActivity("alice", activity("position", "board"));
+  for (let i = 16; i <= 30; i++) await f.service.recordMultiplayerGame("alice", evidence(i));
+  assert.equal((await f.service.status("alice")).xp, 7);
+  assert.equal((await f.service.recordMultiplayerGame("alice", { ...evidence(31), credentialId: "b".repeat(32) })).ineligible, true);
+});

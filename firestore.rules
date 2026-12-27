@@ -311,6 +311,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Global participant receipts prevent duplicate credit across accounts.
+    match /multiplayerGameReceipts/{id} {
+      allow read, write: if false;
+    }
+
     // public profile (safe fields only)
     match /publicProfiles/{username} {
       allow read: if true;
