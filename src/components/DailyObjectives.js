@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { doc, onSnapshot } from "firebase/firestore";
-import { db } from "../firebase";
+import useVerifiedDailyProgress from "../training/useVerifiedDailyProgress";
 import { useAuth } from "../auth/AuthProvider";
 import { trainingDate, TRAINING_CLOCK_UPDATED } from "../training/trainingClock";
 import { DAILY_OBJECTIVES_UPDATED, dailyObjectives, mergeDailyObjectives, readDailyObjectives, readDailyVision, readDailyPatterns, VISION_DAILY_TARGET, PATTERN_DAILY_TARGET } from "../training/dailyObjectives";
@@ -76,43 +75,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue, b
   const [date, setDate] = useState(() => trainingDate(uid));
   const [, refresh] = useState(0);
   const [expandedObjectives, setExpandedObjectives] = useState(null);
-  const [verifiedDay, setVerifiedDay] = useState(null);
-
-  useEffect(() => {
-    if (!uid || compact || authLoading || userDocLoading) {
-      setVerifiedDay(null);
-      return;
-    }
-    let active = true;
-    let failed = false;
-    let unsubscribe;
-    let subscription = 0;
-    // Cache snapshots must never establish or erase an already verified reward.
-    // An errored listener is restored when the user returns or reconnects.
-    setVerifiedDay(previous => previous?.uid === uid ? previous : null);
-    const subscribe = () => {
-      failed = false;
-      const current = ++subscription;
-      unsubscribe = onSnapshot(doc(db, "users", uid, "progression", "state"), { includeMetadataChanges: true }, snapshot => {
-        if (!active || current !== subscription || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-        setVerifiedDay({ uid, day: snapshot.data()?.trainingDay });
-      }, () => { if (active && current === subscription) failed = true; });
-    };
-    const reconnect = () => {
-      if (!active || !failed) return;
-      if (unsubscribe) unsubscribe();
-      subscribe();
-    };
-    subscribe();
-    window.addEventListener("focus", reconnect);
-    window.addEventListener("online", reconnect);
-    return () => {
-      active = false;
-      if (unsubscribe) unsubscribe();
-      window.removeEventListener("focus", reconnect);
-      window.removeEventListener("online", reconnect);
-    };
-  }, [uid, compact, authLoading, userDocLoading]);
+  const verified = useVerifiedDailyProgress(uid, !authLoading && !userDocLoading);
 
   useEffect(() => {
     const update = () => {
@@ -139,38 +102,49 @@ export default function DailyObjectives({ compact = false, weakness, checkDue, b
   }, [uid]);
 
   if (!uid || authLoading || userDocLoading) return null;
-  const completed = mergeDailyObjectives(readDailyObjectives(uid, date), userDoc?.dailyTraining?.[date]);
-  const { count: visionCount } = readDailyVision(uid, date, userDoc?.dailyTraining?.[date]);
-  if (visionCount >= VISION_DAILY_TARGET) completed.vision = true;
-  const { count: patternCount } = readDailyPatterns(uid, date, userDoc?.dailyTraining?.[date]);
-  if (patternCount >= PATTERN_DAILY_TARGET) completed.tactics = true;
+  const localCompleted = mergeDailyObjectives(readDailyObjectives(uid, date), userDoc?.dailyTraining?.[date]);
+  const { count: localVisionCount } = readDailyVision(uid, date, userDoc?.dailyTraining?.[date]);
+  if (localVisionCount >= VISION_DAILY_TARGET) localCompleted.vision = true;
+  const { count: localPatternCount } = readDailyPatterns(uid, date, userDoc?.dailyTraining?.[date]);
+  if (localPatternCount >= PATTERN_DAILY_TARGET) localCompleted.tactics = true;
+  const confirmed = verified.date === date ? verified.day : null;
+  const serverReady = verified.ready && verified.date === date;
+  const completed = serverReady ? verified.completed : localCompleted;
+  const visionCount = serverReady ? verified.visionCount : localVisionCount;
+  const patternCount = serverReady ? verified.patternCount : localPatternCount;
   const objectives = dailyObjectives(membershipActive, completed, visionCount, patternCount);
   const count = objectives.filter(item => item.done).length;
   const next = objectives.find(item => !item.done);
-  const progress = <div className={`daily-objectives-progress${compact ? "" : " is-segmented"}${next ? "" : " is-complete"}`} role="progressbar" aria-label="Daily objectives" aria-valuemin={0} aria-valuemax={objectives.length} aria-valuenow={count}>
+  const dailyConfirmed = !next && (verified.disabled || confirmed?.dailyAwarded === true);
+  const checking = !verified.disabled && !serverReady;
+  const completionHeading = dailyConfirmed ? "Daily objectives complete" : "Checking daily progress";
+  const completionDetail = dailyConfirmed ? "All objectives completed" : "XP bonus not yet verified";
+  const progress = <div className={`daily-objectives-progress${compact ? "" : " is-segmented"}${dailyConfirmed ? " is-complete" : ""}`} role="progressbar" aria-label="Daily objectives" aria-valuemin={0} aria-valuemax={objectives.length} aria-valuenow={count}>
     {compact ? <span style={{ width: (count / objectives.length * 100) + "%" }} /> : objectives.map(item => <span key={item.key} className={item.done ? "is-filled" : ""} aria-hidden="true" />)}
   </div>;
 
   const needsAccounts = membershipActive && !hasTrainingAccounts(userDoc?.trainingAccounts);
   if (compact) {
     if (needsAccounts) return <div className="daily-objectives-resume daily-objectives-resume-setup">
-      <span className="daily-objectives-icon" aria-hidden="true">{next ? <WorkspaceIcon name="puzzles" /> : "✓"}</span>
+      <span className="daily-objectives-icon" aria-hidden="true">{dailyConfirmed ? "✓" : <WorkspaceIcon name="puzzles" />}</span>
       <div className="daily-objectives-resume-copy">
-        <strong>{next ? "Daily objectives" : "Daily objectives complete"}</strong>
+        <strong>{next ? "Daily objectives" : completionHeading}</strong>
         <Link className="daily-objectives-setup-link" to="/profile#chess-accounts">Set chess accounts to personalize training <WorkspaceIcon name="arrow" /></Link>
         {progress}
       </div>
-      <Link className="daily-objectives-resume-main" to="/training" aria-label={`Daily objectives: ${next ? next.label : "All objectives completed"}, ${count}/${objectives.length}`}>
-        <small>{next ? next.label : "All objectives completed"}</small>
+      <Link className="daily-objectives-resume-main" to="/training" aria-label={`Daily objectives: ${next ? next.label : completionDetail}, ${count}/${objectives.length}`}>
+        <small>{next ? next.label : completionDetail}</small>
+        {checking && next && <small>Verifying progress</small>}
         <span className="daily-objectives-count">{count}/{objectives.length}</span>
         <WorkspaceIcon name="arrow" />
       </Link>
     </div>;
     return <Link className="daily-objectives-resume" to="/training">
-      <span className="daily-objectives-icon" aria-hidden="true">{next ? <WorkspaceIcon name="puzzles" /> : "✓"}</span>
+      <span className="daily-objectives-icon" aria-hidden="true">{dailyConfirmed ? "✓" : <WorkspaceIcon name="puzzles" />}</span>
       <div className="daily-objectives-resume-copy">
-        <strong>{next ? "Daily objectives" : "Daily objectives complete"}</strong>
-        <small>{next ? next.label : "All objectives completed"}</small>
+        <strong>{next ? "Daily objectives" : completionHeading}</strong>
+        <small>{next ? next.label : completionDetail}</small>
+        {checking && next && <small>Verifying progress</small>}
         {progress}
       </div>
       <span className="daily-objectives-count">{count}/{objectives.length}</span>
@@ -182,9 +156,9 @@ export default function DailyObjectives({ compact = false, weakness, checkDue, b
 
   const taskList = <ul className="daily-objectives-list">
       {objectives.map(item => <li key={item.key} data-objective={item.key}>
-        <Link className={item.done ? "is-done" : ""} to={item.to}>
-          <span className="daily-objectives-check" aria-label={item.done ? "Completed" : "Not completed"}>{item.done ? "✓" : <WorkspaceIcon name={item.key === "vision" ? "vision" : item.key === "tactics" ? "patterns" : item.icon} />}</span>
-          <span className="daily-objectives-task"><strong>{item.label}</strong><small>{item.done ? "Completed" : item.detail}</small></span>
+        <Link className={item.done && !checking ? "is-done" : ""} to={item.to}>
+          <span className="daily-objectives-check" aria-label={item.done ? checking ? "Recorded, verifying" : "Completed" : "Not completed"}>{item.done && !checking ? "✓" : <WorkspaceIcon name={item.key === "vision" ? "vision" : item.key === "tactics" ? "patterns" : item.icon} />}</span>
+          <span className="daily-objectives-task"><strong>{item.label}</strong><small>{item.done ? checking ? "Verifying" : "Completed" : item.detail}</small></span>
           <WorkspaceIcon name="arrow" />
         </Link>
       </li>)}
@@ -194,19 +168,18 @@ export default function DailyObjectives({ compact = false, weakness, checkDue, b
     const completionKey = uid + ":" + date;
     const recommendationComplete = readRecommendations(uid, date).status === "complete";
     const expanded = expandedObjectives === completionKey;
-    const confirmed = verifiedDay?.uid === uid && verifiedDay.day?.day === date ? verifiedDay.day : null;
-    const recommendations = <RecommendedActivities key={completionKey} uid={uid} date={date} userDoc={userDoc} membershipActive={membershipActive} weakness={weakness} checkDue={checkDue} inlineCompletion rewardAvailable={Boolean(confirmed?.dailyAwarded && !confirmed?.recommendationAwarded)} rewardPending={!confirmed?.dailyAwarded} />;
-    if (recommendationComplete) return <DailyTrainingAchievement key={completionKey} uid={uid} date={date} objectives={objectives} confirmed={confirmed} boardSettings={boardSettings}>{recommendations}</DailyTrainingAchievement>;
+    const recommendations = dailyConfirmed ? <RecommendedActivities key={completionKey} uid={uid} date={date} userDoc={userDoc} membershipActive={membershipActive} weakness={weakness} checkDue={checkDue} inlineCompletion rewardAvailable={Boolean(confirmed?.dailyAwarded && !confirmed?.recommendationAwarded)} rewardPending={false} /> : null;
+    if (dailyConfirmed && recommendationComplete) return <DailyTrainingAchievement key={completionKey} uid={uid} date={date} objectives={objectives} confirmed={confirmed} boardSettings={boardSettings}>{recommendations}</DailyTrainingAchievement>;
     return <section className="daily-objectives daily-objectives-finished" aria-label="Daily objectives">
       <div className="daily-objectives-finished-row">
         <div className="daily-objectives-finished-summary">
           <span className="daily-objectives-finished-art" aria-hidden="true">{boardArtwork}</span>
-          <span className="daily-objectives-finished-icon" aria-hidden="true"><WorkspaceIcon name="check-circle" /></span>
+          <span className="daily-objectives-finished-icon" aria-hidden="true"><WorkspaceIcon name={dailyConfirmed ? "check-circle" : "puzzles"} /></span>
           <div className="daily-objectives-finished-copy">
             <div role="status">
-              <h2>Daily objectives complete</h2>
+              <h2>{completionHeading}</h2>
               <div className="daily-objectives-finished-meta">
-                <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
+                <span className="daily-objectives-count">{dailyConfirmed ? count + "/" + objectives.length + " complete" : completionDetail}</span>
                 {progress}
               </div>
             </div>
@@ -214,7 +187,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue, b
               {expanded ? "Hide objectives" : "View objectives"} <span className="recommendations-chevron" aria-hidden="true" />
             </button>
           </div>
-          {confirmed?.dailyAwarded && <div className="daily-objectives-earned"><strong>+50 XP</strong><small>Completion bonus</small></div>}
+          {dailyConfirmed && confirmed?.dailyAwarded && <div className="daily-objectives-earned"><strong>+50 XP</strong><small>Completion bonus</small></div>}
         </div>
         {recommendations}
       </div>
@@ -230,7 +203,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue, b
       <div>
         <h2>Daily objectives</h2>
         <div className="daily-objectives-active-meta">
-          <span className="daily-objectives-count">{count}/{objectives.length} complete</span>
+          <span className="daily-objectives-count">{count}/{objectives.length} {checking ? "recorded · verifying" : "complete"}</span>
           {progress}
         </div>
       </div>

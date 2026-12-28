@@ -1,5 +1,5 @@
 import * as ChessModule from 'chess.js';
-import { getCoachTeaching, getMoveInsight, getOverviewSummary } from './reviewCoach';
+import { describePracticeMove, getCoachTeaching, getMoveInsight, getOverviewSummary } from './reviewCoach';
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const initial = new Chess().fen();
@@ -143,4 +143,16 @@ test('overview respects losses, draws and Black perspective', () => {
 
 test('overview will not infer sustained control from a single decisive last evaluation', () => {
   expect(gameWithEvaluations([...Array(30).fill(0), 900])).toBe('You came out on top in a closely contested game.');
+});
+
+test('practice move descriptions explain a verified capture and reject illegal or missing moves', () => {
+  const fen = '7k/8/8/4q3/4R3/8/8/K7 w - - 0 1';
+  expect(describePracticeMove(fen, 'e4e5')).toContain('Captures the queen on e5');
+  expect(describePracticeMove(fen, 'e4f5')).toBe('');
+  expect(describePracticeMove(fen, null)).toBe('');
+  expect(describePracticeMove('invalid', 'e4e5')).toBe('');
+});
+
+test('practice move description recognizes a legal checkmate', () => {
+  expect(describePracticeMove('7k/5Q2/6K1/8/8/8/8/8 w - - 0 1', 'f7g7')).toMatch(/checkmate/i);
 });

@@ -17,10 +17,15 @@ jest.mock("../auth/AuthProvider", () => ({ useAuth: jest.fn() }));
 
 beforeEach(() => {
   localStorage.clear();
+  onSnapshot.mockClear();
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: false });
 });
 
 const show = (props = {}) => <MemoryRouter><DailyObjectives {...props} /></MemoryRouter>;
+const day = (overrides = {}) => ({ day: ymdLocal(), vision: 5, opening: true, tactics: true, patternCount: 5, dailyAwarded: true, ...overrides });
+const snapshot = (trainingDay, metadata = { fromCache: false, hasPendingWrites: false }) => ({ metadata, data: () => ({ trainingDay }) });
+const confirm = (overrides = {}) => act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2](snapshot(day(overrides))));
+
 
 test("free daily plan contains only accessible objectives and routes to the next task", () => {
   const view = render(show());
@@ -33,11 +38,16 @@ test("free daily plan contains only accessible objectives and routes to the next
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
   expect(view.getByRole("link", { name: "Continue daily training" }).getAttribute("href")).toBe("/openings/library");
   act(() => { recordDailyObjective("player", "opening"); });
-  expect(view.getByRole("heading", { name: "Daily objectives complete" })).toBeTruthy();
+  expect(view.getByRole("heading", { name: "Checking daily progress" })).toBeTruthy();
   expect(view.queryByRole("link", { name: "Continue daily training" })).toBeNull();
   expect(view.queryByText("Resets tomorrow")).toBeNull();
   expect(view.queryByText("+50 XP")).toBeNull();
-  act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2]({ metadata: { fromCache: false, hasPendingWrites: false }, data: () => ({ trainingDay: { day: ymdLocal(), dailyAwarded: true } }) }));
+  confirm({ vision: 4, tactics: false, patternCount: 0, dailyAwarded: false });
+  expect(view.getByText("4/5 positions")).toBeTruthy();
+  expect(view.getByRole("link", { name: "Continue daily training" }).getAttribute("href")).toBe("/training?mode=vision&daily=1");
+  expect(view.queryByRole("region", { name: "Recommended for you" })).toBeNull();
+  confirm({ tactics: false, patternCount: 0 });
+  expect(view.getByRole("heading", { name: "Daily objectives complete" })).toBeTruthy();
   expect(view.getByText("+50 XP")).toBeTruthy();
   expect(view.queryByRole("link", { name: /Board Vision/ })).toBeNull();
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
@@ -56,6 +66,7 @@ test("active and completed objectives use decorative board artwork without addin
   expect(view.queryByRole("img")).toBeNull();
   expect(view.container.querySelector(".daily-objectives-finished-art")).toBeNull();
   act(() => { ["vision", "opening"].forEach(key => recordDailyObjective("player", key)); });
+  confirm();
   expect(view.container.querySelector(".daily-objectives-active-art")).toBeNull();
   const icon = view.container.querySelector(".daily-objectives-finished-icon");
   expect(icon.getAttribute("aria-hidden")).toBe("true");
@@ -129,6 +140,7 @@ test("account setup remains available after all daily objectives are completed",
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: {}, membershipActive: true });
   ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key));
   const view = render(show({ compact: true }));
+  confirm();
   expect(view.getByText("Daily objectives complete")).toBeTruthy();
   expect(view.getByRole("link", { name: /All objectives completed/ }).getAttribute("href")).toBe("/training");
   expect(view.getByRole("link", { name: "Set chess accounts to personalize training" })).toBeTruthy();
@@ -144,6 +156,7 @@ test("premium objectives explain the tactics requirement without marking persona
   expect(view.getByText("5 puzzles today or 1 saved mistake (first try, no hints)")).toBeTruthy();
   expect(view.getByRole("link", { name: /Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
   act(() => { ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key)); });
+  confirm();
   expect(view.getByRole("status").textContent).toContain("Daily objectives complete");
   expect(view.getByText("3/3 complete")).toBeTruthy();
   expect(view.queryByRole("link", { name: /Pattern Recognition/ })).toBeNull();
@@ -156,6 +169,7 @@ test("recommendations appear only after all objectives, and not on compact home"
   const view = render(show());
   expect(view.queryByRole("region", { name: "Recommended for you" })).toBeNull();
   act(() => { ["vision", "opening"].forEach(key => recordDailyObjective("player", key)); });
+  confirm();
   const region = view.getByRole("region", { name: "Recommended for you" });
   expect(region.querySelectorAll("a")).toHaveLength(1);
   expect(view.queryByText("Choose one activity")).toBeNull();
@@ -183,11 +197,13 @@ test("recommendations appear only after all objectives, and not on compact home"
 test("selection is not completion and one completed option closes the list", () => {
   ["vision", "opening"].forEach(key => recordDailyObjective("player", key));
   const view = render(show());
+  confirm();
   fireEvent.click(view.getByRole("button", { name: "Other options (2)" }));
   fireEvent.click(view.getByRole("link", { name: /60 Second Rush/ }));
   expect(readRecommendations("player").status).toBe("selected");
   view.unmount();
   const resumed = render(show());
+  confirm();
   expect(resumed.getByRole("link", { name: /60 Second Rush.*Continue/ }).closest(".recommendations-featured")).toBeTruthy();
   act(() => { recordRecommendationActivity("player", "rush", { qualified: false }); });
   expect(resumed.queryByRole("heading", { name: "Daily training complete" })).toBeNull();
@@ -199,12 +215,15 @@ test("selection is not completion and one completed option closes the list", () 
 test("dismissal survives a remount for the same account", () => {
   ["vision", "opening"].forEach(key => recordDailyObjective("player", key));
   const view = render(show());
+  confirm();
   fireEvent.click(view.getByRole("button", { name: "Skip today" }));
   expect(view.queryByRole("region", { name: "Recommended for you" })).toBeNull();
   expect(view.queryByRole("heading", { name: "Daily training complete" })).toBeNull();
   expect(view.container.querySelector(".daily-objectives-achievement")).toBeNull();
   view.unmount();
-  expect(render(show()).queryByRole("region", { name: "Recommended for you" })).toBeNull();
+  const returned = render(show());
+  confirm();
+  expect(returned.queryByRole("region", { name: "Recommended for you" })).toBeNull();
 });
 
 
@@ -212,6 +231,8 @@ test("recommendation colors distinguish free and Premium activities for members"
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { trainingAccounts: { chesscom: "Player" } }, membershipActive: true });
   ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key));
   const view = render(show({ checkDue: () => Promise.resolve(true) }));
+  expect(view.queryByRole("region", { name: "Recommended for you" })).toBeNull();
+  confirm();
   const premium = await waitForElement(() => view.getByRole("link", { name: /Practice a missed tactic/ }));
   expect(premium.closest("li").getAttribute("data-access")).toBe("premium");
   expect(premium.closest(".recommendations-featured")).toBeTruthy();
@@ -222,6 +243,7 @@ test("recommendation colors distinguish free and Premium activities for members"
 test("other options can be collapsed without selecting or completing an activity", () => {
   ["vision", "opening"].forEach(key => recordDailyObjective("player", key));
   const view = render(show());
+  confirm();
   fireEvent.click(view.getByRole("button", { name: "Other options (2)" }));
   expect(view.getByRole("link", { name: /60 Second Rush/ })).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Hide other options" }));
@@ -233,11 +255,13 @@ test("other options can be collapsed without selecting or completing an activity
 test("completed free objectives collapse again on remount and remain hidden from guests", () => {
   ["vision", "opening"].forEach(key => recordDailyObjective("player", key));
   const view = render(show());
+  confirm();
   expect(view.getByText("2/2 complete")).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "View objectives" }));
   expect(view.getByRole("link", { name: /Board Vision/ })).toBeTruthy();
   view.unmount();
   const refreshed = render(show());
+  confirm();
   expect(refreshed.queryByRole("link", { name: /Board Vision/ })).toBeNull();
   expect(refreshed.getByRole("button", { name: "View objectives" }).getAttribute("aria-expanded")).toBe("false");
   useAuth.mockReturnValue({ user: null, membershipActive: false });
@@ -250,16 +274,18 @@ test("featured reward is beside the bonus heading and tracks verified eligibilit
   useAuth.mockReturnValue({ user: { uid: "player" }, userDoc: { trainingAccounts: { chesscom: "Player" } }, membershipActive: true });
   ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key));
   const view = render(show({ checkDue: () => Promise.resolve(true) }));
+  expect(view.queryByRole("region", { name: "Recommended for you" })).toBeNull();
+  confirm();
   const featured = await waitForElement(() => view.getByRole("link", { name: /Practice a missed tactic/ }));
   const panel = featured.querySelector(".recommendations-action-panel");
   const header = view.getByRole("heading", { name: "Bonus practice" }).closest(".recommendations-header");
-  expect(header.textContent).toContain("Up to +25 XP");
+  expect(header.textContent).toContain("+25 XP");
   expect(featured.getAttribute("aria-describedby")).toBe("bonus-practice-reward");
   expect(panel.textContent).toContain("Start practice");
   const update = onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2];
-  act(() => update({ metadata: { fromCache: false, hasPendingWrites: false }, data: () => ({ trainingDay: { day: ymdLocal(), dailyAwarded: true } }) }));
+  act(() => update(snapshot(day())));
   expect(header.querySelector(".recommendations-item-reward").textContent).toBe("+25 XP");
-  act(() => update({ metadata: { fromCache: false, hasPendingWrites: false }, data: () => ({ trainingDay: { day: ymdLocal(), dailyAwarded: true, recommendationAwarded: true } }) }));
+  act(() => update(snapshot(day({ recommendationAwarded: true }))));
   expect(header.querySelector(".recommendations-item-reward")).toBeNull();
   expect(featured.getAttribute("aria-describedby")).toBeNull();
   expect(panel.textContent).toContain("Start practice");
@@ -275,6 +301,8 @@ test.each([false, true])("full completion shows earned achievement, theme and ve
     selectRecommendation("player", "rush");
     recordRecommendationActivity("player", "rush");
   });
+  expect(view.container.querySelector(".daily-objectives-achievement")).toBeNull();
+  confirm();
   const card = view.container.querySelector(".daily-objectives-achievement");
   expect(card.classList.contains("is-celebrating")).toBe(true);
   expect(view.getByRole("heading", { name: "Daily training complete" })).toBeTruthy();
@@ -282,7 +310,7 @@ test.each([false, true])("full completion shows earned achievement, theme and ve
   expect(view.getByRole("link", { name: "Board Vision, completed" }).getAttribute("href")).toBe("/training?mode=vision");
   expect(view.getByText("Bonus practice")).toBeTruthy();
   expect(view.queryByText("+75 XP")).toBeNull();
-  expect(view.queryByText("+50 XP")).toBeNull();
+  expect(view.getByText("+50 XP")).toBeTruthy();
   expect(mockArtworkBoard.id).toBe("daily-objectives-achievement-preview");
   expect(mockArtworkBoard.position).toBe("6k1/5pQ1/5K1p/8/8/8/8/8 b - - 0 1");
   expect(mockArtworkBoard.darkSquareStyle.backgroundColor).toBe("#3A2C6E");
@@ -294,18 +322,19 @@ test.each([false, true])("full completion shows earned achievement, theme and ve
   const snapshot = (trainingDay, metadata = { fromCache: false, hasPendingWrites: false }) => ({ metadata, data: () => ({ trainingDay }) });
   act(() => update(snapshot({ day: "2000-01-01", dailyAwarded: true, recommendationAwarded: true })));
   expect(view.queryByText("+75 XP")).toBeNull();
-  act(() => update(snapshot({ day: ymdLocal(), dailyAwarded: true, recommendationAwarded: true }, { fromCache: true, hasPendingWrites: false })));
+  act(() => update(snapshot(day({ recommendationAwarded: true }), { fromCache: true, hasPendingWrites: false })));
   expect(view.queryByText("+75 XP")).toBeNull();
-  act(() => update(snapshot({ day: ymdLocal(), dailyAwarded: true, recommendationAwarded: true }, { fromCache: false, hasPendingWrites: true })));
+  act(() => update(snapshot(day({ recommendationAwarded: true }), { fromCache: false, hasPendingWrites: true })));
   expect(view.queryByText("+75 XP")).toBeNull();
-  act(() => update(snapshot({ day: ymdLocal(), dailyAwarded: true })));
+  act(() => update(snapshot(day())));
   expect(view.getByText("+50 XP")).toBeTruthy();
   expect(view.queryByText("+75 XP")).toBeNull();
-  act(() => update(snapshot({ day: ymdLocal(), dailyAwarded: true, recommendationAwarded: true })));
+  act(() => update(snapshot(day({ recommendationAwarded: true }))));
   expect(view.getByText("+75 XP")).toBeTruthy();
   expect(view.getByText("Completion bonuses")).toBeTruthy();
   view.unmount();
   const returned = render(show({ boardSettings: settings }));
+  confirm();
   expect(returned.container.querySelector(".daily-objectives-achievement").classList.contains("is-celebrating")).toBe(false);
   expect(returned.queryByText("+75 XP")).toBeNull();
   returned.rerender(show({ compact: true }));
@@ -317,14 +346,15 @@ test("verified reward survives cache snapshots and listener recovery without ext
   selectRecommendation("player", "rush");
   recordRecommendationActivity("player", "rush");
   const view = render(show());
-  const reward = view.container.querySelector(".daily-achievement-reward");
-  expect(reward.textContent).toBe("");
+  expect(view.container.querySelector(".daily-achievement-reward")).toBeNull();
+  confirm();
+  expect(view.getByText("+50 XP")).toBeTruthy();
   expect(view.container.querySelector(".daily-achievement-trophy svg linearGradient")).toBeTruthy();
   const initial = onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1];
   const snapshot = (trainingDay, metadata = { fromCache: false, hasPendingWrites: false }) => ({ metadata, data: () => ({ trainingDay }) });
-  act(() => initial[2](snapshot({ day: ymdLocal(), dailyAwarded: true })));
+  act(() => initial[2](snapshot(day())));
   expect(view.getByText("+50 XP")).toBeTruthy();
-  act(() => initial[2](snapshot({ day: ymdLocal(), dailyAwarded: true, recommendationAwarded: true }, { fromCache: true, hasPendingWrites: false })));
+  act(() => initial[2](snapshot(day({ recommendationAwarded: true }), { fromCache: true, hasPendingWrites: false })));
   expect(view.getByText("+50 XP")).toBeTruthy();
   expect(view.queryByText("+75 XP")).toBeNull();
   act(() => initial[3](new Error("unavailable")));
@@ -332,12 +362,12 @@ test("verified reward survives cache snapshots and listener recovery without ext
   fireEvent(window, new Event("online"));
   const retry = onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1];
   expect(retry).not.toBe(initial);
-  act(() => initial[2](snapshot({ day: ymdLocal(), dailyAwarded: true, recommendationAwarded: true })));
+  act(() => initial[2](snapshot(day({ recommendationAwarded: true }))));
   expect(view.queryByText("+75 XP")).toBeNull();
-  act(() => retry[2](snapshot({ day: ymdLocal(), dailyAwarded: true, recommendationAwarded: true })));
+  act(() => retry[2](snapshot(day({ recommendationAwarded: true }))));
   expect(view.getByText("+75 XP")).toBeTruthy();
   act(() => retry[2](snapshot({ day: "2000-01-01", dailyAwarded: true, recommendationAwarded: true })));
-  expect(reward.textContent).toBe("");
+  expect(view.queryByText("+75 XP")).toBeNull();
 });
 
 test("non-XP bonus practice still completes the day with only the confirmed daily bonus", () => {
@@ -347,7 +377,7 @@ test("non-XP bonus practice still completes the day with only the confirmed dail
   const view = render(show());
   act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2]({
     metadata: { fromCache: false, hasPendingWrites: false },
-    data: () => ({ trainingDay: { day: ymdLocal(), dailyAwarded: true, recommendationAwarded: false } })
+    data: () => ({ trainingDay: day({ recommendationAwarded: false }) })
   }));
   expect(view.getByText("+50 XP")).toBeTruthy();
   expect(view.queryByText("+75 XP")).toBeNull();

@@ -79,7 +79,13 @@ test("one stable board through mode selection, time controls, queue, live play a
   fireEvent.click(square("e2"));
   fireEvent.click(square("e4"));
   await wait(() => expect(ui.container.querySelector('[data-testid="wP-e4"]')).toBeTruthy());
+  const resign = ui.getByRole("button", { name: "Resign" });
+  expect(resign.disabled).toBe(true);
+  expect(resign.closest(".lp-actions").getAttribute("data-command-pending")).toBe("true");
   act(() => game({ ...state, moves: "e2e4" }));
+  expect(ui.getByRole("button", { name: "Resign" })).toBe(resign);
+  expect(resign.disabled).toBe(false);
+  expect(resign.closest(".lp-actions").hasAttribute("data-command-pending")).toBe(false);
   // Right-click marking is private and doesn't cancel a premove or submit a move.
   fireEvent.mouseDown(square("c6"), { button: 2 });
   fireEvent.mouseUp(square("c6"), { button: 2 });

@@ -471,10 +471,13 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
     expect(practice.closest('.gr-review-practice-row')).toBe(view.container.querySelector('.gr-sidebar-view-moves').lastElementChild);
     expect(practice.className).toContain('gr-button-primary');
     fireEvent.click(practice);
+    fireEvent.click(view.getByRole('button', { name: 'Options' }));
     fireEvent.click(view.getByRole('button', { name: 'Auto next: On' }));
+    fireEvent.click(view.getByRole('button', { name: 'Options' }));
     const progress = view.getByRole('group', { name: 'Puzzle progress' });
     expect(progress.textContent).toBe('');
-    const feedback = progress.nextElementSibling;
+    const feedback = view.container.querySelector('.cd-practice-coach .gr-puzzle-feedback');
+    expect(view.container.querySelector('.gr-practice-bottom .gr-puzzle-footer')).toBeTruthy();
     expect(feedback.getAttribute('role')).toBe('status');
     expect(feedback.textContent).toBe('');
     fireEvent.click(view.getByRole('button', { name: 'Hint' }));
@@ -491,7 +494,7 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
     fireEvent.click(view.getByRole('button', { name: 'Solution' }));
     expect(view.getByRole('button', { name: 'Puzzle 2: failed' }).classList.contains('is-failed')).toBe(true);
     expect(feedback.textContent).toMatch(/Best move/);
-    expect(feedback.nextElementSibling.textContent).toMatch(/Why is this better/);
+    expect(view.container.querySelector('.gr-puzzle-explain').textContent).toMatch(/Why is this better/);
     fireEvent.click(view.getByRole('button', { name: 'Options' }));
     expect(view.getByText('Position details').closest('details').open).toBe(false);
     expect(view.queryByText('Build Mistake Pack')).toBeNull(); // A PGN has no recent games to combine.

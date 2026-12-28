@@ -20,6 +20,8 @@ import { submitPracticeProgression } from "../training/progressionClient";
 import { recommendedVisionMode } from "../training/boardVision";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
+import PracticeCoach from "./PracticeCoach";
+import { describePracticeMove } from "../review/reviewCoach";
 import "./TrainingPage.css";
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
@@ -77,7 +79,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const measure = () => {
-      if (frame.current) setWidth(Math.floor(frame.current.clientWidth / 8) * 8 || 240);
+      if (frame.current) setWidth(frame.current.clientWidth || 240);
     };
     measure();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
@@ -192,7 +194,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
   useEffect(() => {
     const handler = (event) => {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName)) return;
-      if (event.code === "Space" || event.key === " ") { event.preventDefault(); toggleHint(); }
+      if (event.code === "Space" || event.key === " ") { if (event.target?.closest?.("button, summary, a")) return; event.preventDefault(); toggleHint(); }
       else if (event.key === "ArrowRight") { event.preventDefault(); if (!shortRecommendation && !busy && (!attempt || recorded)) onNext(); }
       else if (event.key === "ArrowLeft") { event.preventDefault(); if (!shortRecommendation && !busy && (!attempt || recorded) && onPrevious) onPrevious(); }
     };
@@ -223,7 +225,9 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
     });
   }
   const label = index + 1 === total ? "Finish session" : "Next puzzle";
-  return <article className="training-position">
+  const coachTone = answerShown ? "revealed" : resolved && wrongMove ? "wrong" : resolved && correct ? "correct" : hintSquare ? "hint" : "neutral";
+  const lesson = resolved && correct && lastMove ? describePracticeMove(item.fen, lastMove) : "";
+  return <article className="training-position training-position-saved">
     <div className="training-board-stage">
       <LiveEvaluationBar fen={fen} orientation={orientation} />
       <div ref={frame} className="training-board-frame">{width > 0 && <div className="training-board hint-motion-board piece-motion-board" data-hint-piece={(hintSquare && !selected && !resolved) ? hintSquare : undefined} style={{ width }}><HintPieceMotion square={hintSquare} enabled={Boolean(hintSquare && !selected && !resolved)} /><Chessboard width={width} position={fen} orientation={orientation}
@@ -244,7 +248,17 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
     <div className="training-panel">
       <div className="training-prompt">
         <h1>Personalized training</h1>
-        <h2 ref={prompt} tabIndex={-1}>{game.turn() === "w" ? "White" : "Black"} to move</h2>
+        <PracticeCoach theme={settings.coachTheme} tone={coachTone} heading={<h2 ref={prompt} tabIndex={-1}>{game.turn() === "w" ? "White" : "Black"} to move</h2>}>
+          <div className="cd-practice-coach-status" role="status">
+            {solutionSan && <strong>Best move {solutionSan}</strong>}
+            {message && !answerShown && <strong>{message}</strong>}
+            {hintSquare && <span>Try the piece on {hintSquare}.</span>}
+            {lesson && <span>{lesson}</span>}
+            {recorded === "duplicate" && <small>Already recorded</small>}
+            {busy && <small>Saving…</small>}
+            {!message && !hintSquare && !solutionSan && !busy && recorded !== "duplicate" && <span>Find the best move.</span>}
+          </div>
+        </PracticeCoach>
         {shortRecommendation ? <div className="training-puzzle-count">First try, no hints</div> : <>
           <div className="training-puzzle-count">Puzzle {index + 1} of {total}</div>
           <div className="training-session-progress" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}>
@@ -253,14 +267,7 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
         </>}
       </div>
       <div className="training-controls">
-        {(message || hintSquare || solutionSan || busy || recorded === "duplicate") && <p role="status" className={correct ? "training-correct" : undefined}>
-          {solutionSan && <strong>Best move {solutionSan}</strong>}
-          {message && !answerShown && <span>{message}</span>}
-          {hintSquare && <span>Try the piece on {hintSquare}.</span>}
-          {recorded === "duplicate" && <small>Already recorded</small>}
-          {busy && <small>Saving…</small>}
-        </p>}
-        {(recommendationEarned || objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
+        {(recommendationEarned || objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily progress recorded"} · Back to Training</Link>}
         {shortRecommendation && !recommendationEarned && (usedHint.current || (attempt && (!attempt.correct || attempt.assisted)) || recorded === "duplicate") &&
           <small role="status">{usedHint.current || attempt?.assisted ? "Hint used" : recorded === "duplicate" ? "Attempt already recorded" : "First attempt incorrect"} · Practice only</small>}
         {saveFailed && <p role="alert">Attempt could not be saved.</p>}
@@ -271,13 +278,20 @@ function SavedPosition({ item, uid, dailyTraining, onSaved, settings, playSound,
           {attempt && !recorded && !busy && <button onClick={() => save(attempt)}>Retry saving attempt</button>}
           {resolved && wrongMove && !answerShown && <button className="training-action-secondary" onClick={showSolution}>Show solution</button>}
           {resolved && (wrongMove || answerShown) && <button className="training-action-secondary" onClick={() => retryPosition()}>Try again</button>}
-          {recorded && !shortRecommendation && <button className="training-next" onClick={onNext}>{label}<WorkspaceIcon name="arrow" /></button>}
           {recorded && shortRecommendation && !recommendationEarned && canTryAnother && <button className="training-action-secondary" onClick={onNext}>Try another puzzle</button>}
         </div>
-        {!shortRecommendation && <div className="pattern-utility">
-          <button type="button" className="training-action-secondary" onClick={onPrevious} disabled={!onPrevious || busy || Boolean(attempt && !recorded)} aria-label="Previous puzzle">‹</button>
-          <button type="button" className="training-action-secondary" onClick={onNext} disabled={busy || Boolean(attempt && !recorded)} aria-label="Next puzzle">›</button>
-          <button type="button" className="training-action-secondary" aria-pressed={autoNext} onClick={toggleAutoNext}>Auto next: {autoNext ? "On" : "Off"}</button>
+        {!shortRecommendation && <div className="training-control-footer">
+          <details className="training-options">
+            <summary>Options</summary>
+            <div className="training-option-actions">
+              <button type="button" className="training-action-secondary" aria-pressed={autoNext} onClick={toggleAutoNext}>Auto next: {autoNext ? "On" : "Off"}</button>
+            </div>
+          </details>
+          <div className="training-navigation training-navigation-saved">
+            <button type="button" className="training-action-secondary" onClick={onPrevious} disabled={!onPrevious || busy || Boolean(attempt && !recorded)} aria-label="Previous puzzle">‹</button>
+            <button type="button" className="training-action-secondary" onClick={onNext} disabled={busy || Boolean(attempt && !recorded)} aria-label="Next puzzle">›</button>
+          </div>
+          {recorded && <button className="training-next training-next-wide" onClick={onNext}>{label}<WorkspaceIcon name="arrow" /></button>}
         </div>}
       </div>
     </div>
@@ -393,7 +407,7 @@ function DailyPractice({ uid, dailyTraining, trainingAccounts, shortRecommendati
       <h2 ref={nextFocus} tabIndex={-1}>{shortRecommendation ? (recommendationEarned ? "Recommendation complete" : "Recommendation not completed") : completed === queue.length ? "Session complete" : "End of puzzle queue"}</h2>
       <div className="training-finish-score" aria-hidden="true">{firstTry}<span> / {queue.length}</span></div>
       <p>{shortRecommendation && !recommendationEarned ? "Solve a saved mistake on the first try without hints to complete this recommendation." : firstTry + " of " + queue.length + " correct on the first try"}</p>
-      {!shortRecommendation && objectiveEarned && <p className="daily-objective-earned">✓ Daily objective complete</p>}
+      {!shortRecommendation && objectiveEarned && <p className="daily-objective-earned">✓ Daily progress recorded</p>}
       <div className="training-finish-results" aria-label="Puzzle results">
         {queue.map((item, i) => <span key={item.id} className={results[item.id] ? (results[item.id].correct ? "is-correct" : "is-retry") : "is-skipped"} aria-label={`Puzzle ${i + 1}: ${results[item.id] ? (results[item.id].correct ? "Correct" : "Needs practice") : "Skipped"}`}>{results[item.id] ? (results[item.id].correct ? "✓" : "↻") : "·"}</span>)}
       </div>

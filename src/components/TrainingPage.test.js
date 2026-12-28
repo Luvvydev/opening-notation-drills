@@ -1,3 +1,5 @@
+import { onSnapshot } from "firebase/firestore";
+import { trainingDate } from "../training/trainingClock";
 import React from "react";
 import { act, fireEvent, render, waitForElement, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -31,6 +33,7 @@ let mockBoard;
 let mockMistakesPreview;
 const mockPreviews = {};
 jest.mock("chessboardjsx", () => (props) => { mockBoard = props; if (props.id) mockPreviews[props.id] = props; if (props.id === "mistakes-hub-preview") mockMistakesPreview = props; return <div>Saved board</div>; });
+const confirmDaily = () => act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2]({ metadata: { fromCache: false, hasPendingWrites: false }, data: () => ({ trainingDay: { day: trainingDate("member"), vision: 5, opening: true, tactics: true, patternCount: 5, dailyAwarded: true } }) }));
 const item = { id: "a".repeat(64), fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
   bestMove: "e2e4", theme: "Missed stronger move", attempts: 0, successes: 0, dueAtMs: 1 };
 beforeEach(() => {
@@ -472,6 +475,7 @@ test("Premium members can access both training tracks after daily objective comp
   ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("member", key));
   useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: { trainingAccounts: { chesscom: "Player" } }, membershipActive: true });
   const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
+  confirmDaily();
   const premium = within(screen.getByRole("region", { name: "Premium training" }));
   expect(premium.getByText("Included with your membership")).toBeTruthy();
   expect(premium.getByRole("link", { name: "Start Pattern Recognition" }).getAttribute("href")).toBe("/training?mode=patterns");
@@ -534,6 +538,7 @@ test("short recommendation can try another due puzzle and returns to the hub wit
   useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: { trainingAccounts: { chesscom: "Player" } }, membershipActive: true });
   loadDueTraining.mockResolvedValue([item, { ...item, id: "b".repeat(64) }]);
   const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
+  confirmDaily();
   const link = await waitForElement(() => screen.getByRole("link", { name: /Practice a missed tactic/ }));
   fireEvent.click(link);
   await waitForElement(() => screen.getByRole("heading", { name: "White to move" }));
@@ -544,6 +549,7 @@ test("short recommendation can try another due puzzle and returns to the hub wit
   await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
   expect(readRecommendations("member").status).toBe("complete");
   fireEvent.click(screen.getByRole("link", { name: /Recommendation complete.*Back to Training/ }));
+  confirmDaily();
   expect(screen.getByRole("heading", { name: "Daily training complete" })).toBeTruthy();
   expect(screen.getByRole("list", { name: "Completed activities" })).toBeTruthy();
 });

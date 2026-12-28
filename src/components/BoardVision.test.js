@@ -1,3 +1,5 @@
+import { onSnapshot } from "firebase/firestore";
+import { trainingDate } from "../training/trainingClock";
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -10,6 +12,9 @@ import { visionTargets } from "../training/boardVision";
 import { submitVisionProgression } from "../training/progressionClient";
 jest.mock("../training/progressionClient", () => ({ submitVisionProgression: jest.fn(), startRushProgression: jest.fn().mockResolvedValue(null), finishRushProgression: jest.fn() }));
 
+jest.mock("../firebase", () => ({ db: {} }));
+jest.mock("firebase/firestore", () => ({ doc: jest.fn(), onSnapshot: jest.fn(() => () => {}) }));
+const confirmVision = n => act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2]({ metadata: { fromCache: false, hasPendingWrites: false }, data: () => ({ trainingDay: { day: trainingDate("member"), vision: n } }) }));
 let mockBoard;
 jest.mock("chessboardjsx", () => props => { mockBoard = props; return <div>Chess board</div>; });
 jest.mock("../data/patternPuzzles", () => ({
@@ -38,6 +43,7 @@ test("guests can select multiple pieces, receive immediate feedback and automati
   expect(view.getByRole("heading", { name: "Click hanging black pieces" })).toBeTruthy();
   expect(view.getByText("White can win material.")).toBeTruthy();
   expect(mockBoard.arePiecesDraggable).toBe(false);
+  expect(view.queryByText(/can be won in a direct exchange/)).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "a8, empty" }));
   expect(view.getByRole("status").textContent).toBe("Not a target");
   fireEvent.click(view.getByRole("button", { name: "a8, empty, wrong" }));
@@ -46,7 +52,8 @@ test("guests can select multiple pieces, receive immediate feedback and automati
   fireEvent.click(view.getByRole("button", { name: "d5, black knight, correct" }));
   expect(view.getByText("1 / 2 found")).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
-  expect(view.getByRole("status").textContent).toBe("All targets found");
+  expect(view.getByRole("status").textContent).toContain("All targets found");
+  expect(view.getByText("The black pawn on f5 can be won in a direct exchange.")).toBeTruthy();
   expect(view.getByText("67%")).toBeTruthy();
   act(() => { jest.advanceTimersByTime(220); });
   expect(mockBoard.orientation).toBe("black");
@@ -152,9 +159,10 @@ test("setup exposes all exercise and session choices", () => {
   expect(view.getByRole("radio", { name: "20 positions" }).checked).toBe(false);
 });
 
-test("daily Board Vision resumes remaining positions, credits answers shown immediately and preserves accuracy", async () => {
+test("daily Board Vision resumes verified remaining positions and does not credit revealed answers", async () => {
   ["a", "b", "c"].forEach(id => recordDailyVisionPosition("member", id));
   const view = render(<MemoryRouter><BoardVision uid="member" daily /></MemoryRouter>);
+  confirmVision(3);
   expect(view.getByText(/3\/5 positions/)).toBeTruthy();
   expect(view.queryByRole("radio", { name: "20 positions" })).toBeNull();
   await start(view);
@@ -162,14 +170,15 @@ test("daily Board Vision resumes remaining positions, credits answers shown imme
   fireEvent.click(view.getByRole("button", { name: "a8, empty" }));
   expect(readDailyVision("member").count).toBe(3);
   fireEvent.click(view.getByRole("button", { name: "Show targets" }));
-  expect(readDailyVision("member").count).toBe(4);
-  expect(view.getByText("Daily 4/5")).toBeTruthy();
+  expect(readDailyVision("member").count).toBe(3);
+  expect(view.getByText("Daily 3/5")).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Next position" }));
   fireEvent.click(view.getByRole("button", { name: "d4, white knight" }));
-  expect(readDailyObjectives("member").vision).toBe(true);
-  expect(view.getByText("Daily 5/5")).toBeTruthy();
+  expect(readDailyObjectives("member").vision).not.toBe(true);
+  confirmVision(4);
+  expect(view.getByText("Daily 4/5")).toBeTruthy();
   act(() => { jest.advanceTimersByTime(220); });
-  expect(view.getByText(/Daily objective complete/)).toBeTruthy();
+  expect(view.queryByText(/Daily objective complete/)).toBeNull();
 });
 
 test("normal practice defaults to five positions for an unfinished signed-in daily objective and saves before leaving", async () => {
@@ -177,7 +186,8 @@ test("normal practice defaults to five positions for an unfinished signed-in dai
   expect(view.getByRole("radio", { name: "5 positions" }).checked).toBe(true);
   expect(view.getByRole("radio", { name: "20 positions" })).toBeTruthy();
   await start(view);
-  fireEvent.click(view.getByRole("button", { name: "Show targets" }));
+  fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
+  fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
   view.unmount();
   expect(readDailyVision("member").count).toBe(1);
 });

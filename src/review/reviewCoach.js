@@ -248,6 +248,17 @@ function teachingFor(move, position) {
   } : null;
 }
 
+// Reuse the verified move description for completed practice positions. No
+// grading or engine claims are made here, and unavailable ideas stay silent.
+export function describePracticeMove(fen, moveUci) {
+  if (!fen || typeof moveUci !== 'string' || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(moveUci)) return '';
+  try {
+    const position = replay(fen, { from: moveUci.slice(0, 2), to: moveUci.slice(2, 4), promotion: moveUci[4] });
+    if (!position) return '';
+    return position.game.in_checkmate() ? mateExplanation(position) : sentence(movePurpose(position));
+  } catch (_) { return ''; }
+}
+
 export function getCoachTeaching(move) {
   try { return teachingFor(move, positionFor(move)); } catch (_) { return null; }
 }

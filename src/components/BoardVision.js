@@ -1,3 +1,4 @@
+import useVerifiedDailyProgress from "../training/useVerifiedDailyProgress";
 import { reportTrainingActivity } from "../utils/trainingActivity";
 import { submitVisionProgression, startRushProgression, finishRushProgression } from "../training/progressionClient";
 import { recordRecommendationActivity, readRecommendations } from "../training/recommendations";
@@ -8,6 +9,7 @@ import { Link } from "react-router-dom";
 import Chessboard from "chessboardjsx";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
+import PracticeCoach, { PracticeStats } from "./PracticeCoach";
 import { VISION_MODES, createVisionQueue, visionBoardSquares, newVisionScore, visionAccuracy, visionRushScore,
   recordVisionSelection, recordVisionSkip, readVisionProgress, saveVisionProgress } from "../training/boardVision";
 
@@ -59,7 +61,7 @@ function VisionBoard({ entry, correct, wrong, revealed, onSelect, locked, settin
   const squares = useMemo(() => visionBoardSquares(entry.fen, orientation), [entry.fen, orientation]);
   useLayoutEffect(() => {
     const measure = () => {
-      if (frame.current) setWidth(Math.floor(frame.current.clientWidth / 8) * 8 || 240);
+      if (frame.current) setWidth(frame.current.clientWidth || 240);
     };
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
@@ -121,7 +123,11 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
   const summaryHeading = useRef(null);
   const progressKey = mode + (timed ? ".rush" : ".practice");
   const previous = progress[progressKey] || {};
+  const verified = useVerifiedDailyProgress(uid);
   const dailyProgress = readDailyVision(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]);
+  const dailyCount = verified.ready ? verified.visionCount : dailyProgress.count;
+  const verifiedLabel = verified.ready || verified.disabled ? "" : " · Verifying";
+  const dailyComplete = verified.ready ? verified.completed.vision : verified.disabled && dailyProgress.count >= VISION_DAILY_TARGET;
 
   useEffect(() => {
     mounted.current = true;
@@ -149,13 +155,16 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
       const pack = (await import("../data/patternPuzzles")).default;
       if (!mounted.current) return;
       const today = readDailyVision(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]);
-      const length = daily ? VISION_DAILY_TARGET - today.count || VISION_DAILY_TARGET : timed ? RUSH_LENGTH : shortPractice ? VISION_DAILY_TARGET : PRACTICE_LENGTH;
-      const recent = (daily || shortPractice) && today.count < VISION_DAILY_TARGET ? Object.keys(today.positions) : previous.recent;
+      const count = verified.ready ? verified.visionCount : today.count;
+      const length = daily ? VISION_DAILY_TARGET - count || VISION_DAILY_TARGET : timed ? RUSH_LENGTH : shortPractice ? VISION_DAILY_TARGET : PRACTICE_LENGTH;
+      // Local flags can include older assisted positions. Exclude them only
+      // when they do not exceed the server's verified solve count.
+      const recent = (daily || shortPractice) && count < VISION_DAILY_TARGET && today.count <= count ? Object.keys(today.positions) : previous.recent;
       const queue = createVisionQueue(pack, mode, length, Math.random, recent);
       if (!queue.length) throw new Error("No eligible positions");
       const startedAt = Date.now();
       const next = { queue, mode, timed, startedAt, deadline: timed ? startedAt + RUSH_SECONDS * 1000 : 0 };
-      active.current = { ...next, index: 0, correct: [], wrong: [], score: newVisionScore(), locked: false, recent: [queue[0].id] };
+      active.current = { ...next, dailyCompleteAtStart: dailyComplete, index: 0, correct: [], wrong: [], score: newVisionScore(), locked: false, recent: [queue[0].id] };
       const choice = recommendation === "rush" && timed ? readRecommendations(uid) : null;
       if (choice?.selected === "rush" && choice.status === "selected") active.current.rushProgression = startRushProgression(uid);
       setScore(active.current.score);
@@ -184,7 +193,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     if (!current.threatRecorded && !current.timed && current.mode === "threats" && current.score.correct + current.score.wrong + current.score.missed > 0) current.recommendationEarned = recordRecommendationActivity(uid, "threats", { qualified: result.saved && current.score.solved >= 5 });
     const objectiveEarned = Boolean(current.objectiveEarned);
     setProgress(readVisionProgress(uid));
-    setSummary({ ...current.score, ...result, objectiveEarned, recommendationEarned: current.recommendationEarned, timed: current.timed, elapsed, reason: expired ? "Time is up" : reason });
+    setSummary({ ...current.score, ...result, objectiveEarned, dailyCompleteAtStart: current.dailyCompleteAtStart, recommendationEarned: current.recommendationEarned, timed: current.timed, elapsed, reason: expired ? "Time is up" : reason });
     setSession(null);
   }
   actions.current.finish = finish;
@@ -253,7 +262,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     setScore(current.score);
     if (current.timed) { advance(); return; }
     current.locked = true;
-    creditPosition(current);
+    if (uid) reportTrainingActivity("board_vision", uid);
     setRevealed(current.queue[current.index].targets.filter(square => !current.correct.includes(square)));
     setFeedback("Answers shown");
   }
@@ -262,22 +271,47 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     const entry = session.queue[session.index];
     const completed = correct.length === entry.targets.length;
     const instruction = visionInstruction(session.mode, entry.turn);
+    const coachTone = feedback === "Not a target" ? "wrong" : revealed.length ? "revealed" : feedback ? "correct" : "neutral";
+    // Describe only targets the player has found or explicitly revealed. The
+    // timed rush retains its fast feedback and never exposes other targets.
+    const explainedSquares = session.timed ? [] : revealed.length ? revealed : feedback === "Correct" || completed ? correct.slice(-1) : [];
+    const explanation = explainedSquares.map(square => {
+      const target = visionBoardSquares(entry.fen, "white").find(item => item.square === square);
+      const piece = target?.label.split(", ")[1];
+      if (!piece || piece === "empty") return "";
+      return session.mode === "undefended"
+        ? `The ${piece} on ${square} has no friendly defender.`
+        : `The ${piece} on ${square} can be won in a direct exchange.`;
+    }).filter(Boolean).join(" ");
     return <article className="training-position vision-position">
       <VisionBoard entry={entry} correct={correct} wrong={wrong} revealed={revealed} locked={completed || revealed.length > 0} onSelect={select} settings={settings} />
       <div className="training-panel">
         <header className="training-prompt">
           <h1>{VISION_MODES[session.mode].label}</h1>
-          <h2>{instruction.title}</h2>
-          <p className="vision-hint">{instruction.hint}</p>
+          <PracticeCoach theme={settings.coachTheme} tone={coachTone} heading={<h2>{instruction.title}</h2>}>
+            <p className="cd-practice-coach-body">{instruction.hint}</p>
+            <div className="cd-practice-coach-status" role="status">
+              {feedback && <strong>{feedback}</strong>}
+              {explanation && <span>{explanation}</span>}
+            </div>
+          </PracticeCoach>
+          <div className="vision-session-meta"><span className={session.timed ? `training-timer${seconds <= 10 ? " is-low" : ""}` : undefined}>{session.timed ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : `Position ${session.index + 1}/${session.queue.length}`}</span><span>{session.timed ? `${visionRushScore(score)} points` : uid ? `Daily ${dailyCount}/${VISION_DAILY_TARGET}${verifiedLabel}` : `${score.solved} solved`}</span></div>
+          {session.timed ? <div className="training-session-progress training-timed-progress" role="progressbar" aria-label="Time remaining" aria-valuemin={0} aria-valuemax={RUSH_SECONDS} aria-valuenow={seconds}><span style={{ width: `${seconds / RUSH_SECONDS * 100}%` }} /></div> :
+            <div className="training-session-progress" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={session.queue.length} aria-valuenow={session.index + Number(completed || revealed.length > 0)}><span style={{ width: `${(session.index + Number(completed || revealed.length > 0)) / session.queue.length * 100}%` }} /></div>}
           <p className="training-puzzle-count vision-found">{correct.length} / {entry.targets.length} found</p>
-          <div className="vision-session-meta"><span>{session.timed ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : `Position ${session.index + 1}/${session.queue.length}`}</span><span>{session.timed ? `${visionRushScore(score)} points` : uid ? `Daily ${dailyProgress.count}/${VISION_DAILY_TARGET}` : `${score.solved} solved`}</span></div>
-          {session.timed && <div className="training-session-progress" role="progressbar" aria-label="Time remaining" aria-valuemin={0} aria-valuemax={RUSH_SECONDS} aria-valuenow={seconds}><span style={{ width: `${seconds / RUSH_SECONDS * 100}%` }} /></div>}
+          <div className="training-target-progress" aria-label="Targets found" role="progressbar" aria-valuemin={0} aria-valuemax={entry.targets.length} aria-valuenow={correct.length}>
+            {entry.targets.map((square, i) => <span key={square} className={i < correct.length ? "is-found" : ""} />)}
+          </div>
         </header>
         <div className="training-controls vision-controls">
-          <div className="vision-stats"><div><strong>{score.correct}</strong><small>Correct</small></div><div><strong>{visionAccuracy(score)}%</strong><small>Accuracy</small></div><div><strong>{score.streak}</strong><small>Streak</small></div></div>
-          <p className="vision-feedback" role="status">{feedback}</p>
-          {(active.current?.objectiveEarned || active.current?.recommendationEarned) && <Link className="training-text-link" to="/training">✓ {active.current.recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
-          <div className="training-move-actions"><button className="training-action-secondary" type="button" disabled={completed} onClick={revealed.length ? advance : skip}>{session.timed ? "Skip position" : revealed.length ? "Next position" : "Show targets"}</button><button className="training-action-secondary" type="button" onClick={() => finish("Session finished")}>Finish session</button></div>
+          <PracticeStats values={[["Correct", score.correct], ["Accuracy", visionAccuracy(score) + "%"], ["Streak", score.streak]]} />
+          {((active.current?.objectiveEarned || (dailyComplete && !active.current?.dailyCompleteAtStart && score.solved > 0)) || active.current?.recommendationEarned) && <Link className="training-text-link" to="/training">✓ {active.current.recommendationEarned ? "Recommendation complete" : dailyComplete ? "Daily objective complete" : "Daily progress recorded"} · Back to Training</Link>}
+          <div className="training-control-footer">
+            <div className="training-move-actions">
+              <button className={revealed.length ? "training-next" : "training-action-secondary"} type="button" disabled={completed} onClick={revealed.length ? advance : skip}>{session.timed ? "Skip position" : revealed.length ? "Next position" : "Show targets"}</button>
+              <button className="training-action-secondary" type="button" onClick={() => finish("Session finished")}>Finish session</button>
+            </div>
+          </div>
         </div>
       </div>
     </article>;
@@ -289,7 +323,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
       <div className="vision-stats"><div><strong>{summary.correct}</strong><small>Correct</small></div><div><strong>{visionAccuracy(summary)}%</strong><small>Accuracy</small></div><div><strong>{summary.solved}</strong><small>Solved</small></div></div>
       <p>Streak: {summary.bestStreak} · Skipped: {summary.skipped} · Time: {Math.floor(summary.elapsed / 60)}:{String(summary.elapsed % 60).padStart(2, "0")}</p>
       {summary.timed && <p>Rush score: {visionRushScore(summary)} points · Personal best: {summary.best} points</p>}
-      {(summary.objectiveEarned || summary.recommendationEarned) && <Link className="training-text-link" to="/training">✓ {summary.recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
+      {((summary.objectiveEarned || (dailyComplete && !summary.dailyCompleteAtStart && summary.solved > 0)) || summary.recommendationEarned) && <Link className="training-text-link" to="/training">✓ {summary.recommendationEarned ? "Recommendation complete" : dailyComplete ? "Daily objective complete" : "Daily progress recorded"} · Back to Training</Link>}
       {!summary.saved && <p role="alert">Your browser could not save this session.</p>}
     </div>}
     <h1>Board Vision</h1>
@@ -306,7 +340,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
           </span>
         </label>)}
       </fieldset>
-      {daily ? <p className="vision-recommendation">Daily objective: {dailyProgress.count}/{VISION_DAILY_TARGET} positions</p> : <fieldset className="vision-session-options" disabled={loading}>
+      {daily ? <p className="vision-recommendation">Daily objective: {dailyCount}/{VISION_DAILY_TARGET} positions{verifiedLabel}</p> : <fieldset className="vision-session-options" disabled={loading}>
         <legend className="vision-sr-only">Session</legend>
         {[{ value: "short", label: "5 positions" }, { value: "practice", label: "20 positions" }, { value: "rush", label: "60 second rush" }].map(option => <label key={option.value}>
           <input type="radio" name="vision-session" value={option.value} checked={option.value === (timed ? "rush" : shortPractice ? "short" : "practice")} onChange={() => { setTimed(option.value === "rush"); setShortPractice(option.value === "short"); }} />

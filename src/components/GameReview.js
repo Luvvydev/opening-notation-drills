@@ -62,7 +62,8 @@ import { buildSavedReview, buildWeaknessScanReview, TRAINING_POSITIONS_ADDED, tr
 import { hasTrainingAccounts, isTrainingAccount, isPersonalTrainingReview } from '../training/trainingAccounts';
 import { isCriticalMove as classifyCriticalMove, getSacrificeCandidate as detectSacrificeCandidate } from '../review/tacticalClassification';
 import { annotateTrickyMoves, getDisplayClassification } from '../review/trickyClassification';
-import { getMoveInsight, getOverviewSummary } from '../review/reviewCoach';
+import { getMoveInsight, getOverviewSummary, describePracticeMove } from '../review/reviewCoach';
+import PracticeCoach from './PracticeCoach';
 
 // chess.js 0.11 exports a constructor in the browser and { Chess } in Node.
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
@@ -2633,6 +2634,7 @@ function GameReview({ active = true }) {
   const [threatAnswerState, setThreatAnswerState] = useState(null);
   const [puzzleStatus, setPuzzleStatus] = useState('idle');
   const [puzzleFeedback, setPuzzleFeedback] = useState('');
+  const [puzzleLesson, setPuzzleLesson] = useState('');
   const [puzzleResults, setPuzzleResults] = useState({});
   const [reviewedMistakes, setReviewedMistakes] = useState(loadReviewedMistakes);
   const [puzzleExplanation, setPuzzleExplanation] = useState(null);
@@ -2686,6 +2688,8 @@ function GameReview({ active = true }) {
   });
   const hasLoadedGame = Boolean(gameData && gameData.moves && gameData.moves.length);
   const hasFullReview = Boolean(gameAnalysis && gameAnalysis.positions && gameAnalysis.positions.length);
+  // These hooks are unconditional; the large component exceeds the lint rule's path-counting limit.
+  /* eslint-disable react-hooks/rules-of-hooks */
   const gameRatings = useMemo(() => hasFullReview
     ? estimateGameRatings(gameData?.moves, gameAnalysis.positions, playerSummary)
     : null, [hasFullReview, gameData, gameAnalysis, playerSummary]);
@@ -2697,8 +2701,6 @@ function GameReview({ active = true }) {
   const teachingHidden = hiddenTeachingMove === currentMove;
   const saveStatus = trainingSave && trainingSave.game === gameData ? trainingSave.message : '';
   const saveBusy = Boolean(trainingSave && trainingSave.game === gameData && trainingSave.busy);
-  // The existing component uses an explicit lint scope for its subsequent hooks.
-  /* eslint-disable react-hooks/rules-of-hooks */
   useEffect(() => {
     if (!hasFullReview || reviewTrackedRef.current) return;
     reviewTrackedRef.current = true;
@@ -2839,6 +2841,7 @@ function GameReview({ active = true }) {
     setPuzzleShowSolution(false);
     setPuzzleHintOpen(false);
     setPuzzleFeedback('');
+    setPuzzleLesson('');
     const timers = Array.from({ length: threatReplay.moves.length + 1 }, (_, index) => window.setTimeout(() => {
       setThreatReplayState({ puzzle: currentPuzzle, step: index + 1 });
     }, THREAT_REPLAY_DELAY_MS * (index + 1)));
@@ -3622,6 +3625,7 @@ function GameReview({ active = true }) {
     setPuzzleFen('start');
     setPuzzleStatus('idle');
     setPuzzleFeedback('');
+    setPuzzleLesson('');
     setPuzzleResults({});
     setPuzzleHintOpen(false);
     setPuzzleShowSolution(false);
@@ -4607,12 +4611,14 @@ function GameReview({ active = true }) {
       setPuzzleStatus('revealed');
       setPuzzleOutcome(currentPuzzle.id, 'failed');
       setPuzzleFeedback(`Solution: ${currentPuzzle.threat.captureSan}`);
+      setPuzzleLesson(describePracticeMove(currentPuzzle.beforeFen, currentPuzzle.threat.capture));
       return;
     }
     setPuzzleStatus('revealed');
     setPuzzleOutcome(currentPuzzle.id, 'failed');
     markPuzzleReviewed(currentPuzzle);
     setPuzzleFeedback(`Best move: ${currentPuzzle.bestSan}.`);
+    setPuzzleLesson(describePracticeMove(currentPuzzle.beforeFen, currentPuzzle.bestMove));
   }, [clearPuzzleSelection, currentPuzzle, markPuzzleReviewed, setPuzzleOutcome, puzzleControlsBusy, threatReplayBusy, puzzleStatus, explanationActive, commitThreatAnswer]);
 
   const handlePuzzleDrop = useCallback(async ({ sourceSquare, targetSquare, piece }) => {
@@ -4658,6 +4664,7 @@ function GameReview({ active = true }) {
         setPuzzleHintOpen(false);
         triggerPuzzleSolvedCelebration();
         setPuzzleFeedback('Correct.');
+        setPuzzleLesson(describePracticeMove(currentPuzzle.beforeFen, moveToUci(move)));
       } else {
         setPuzzleStatus('failed');
         setPuzzleOutcome(currentPuzzle.id, 'failed');
@@ -4707,6 +4714,7 @@ function GameReview({ active = true }) {
         setPuzzleOutcome(currentPuzzle.id, 'solved');
         markPuzzleReviewed(currentPuzzle);
         triggerPuzzleSolvedCelebration();
+        setPuzzleLesson(describePracticeMove(currentPuzzle.beforeFen, attemptedUci));
         setPuzzleFeedback(
           attemptedUci === currentPuzzle.bestMove
             ? `Best move found: ${attemptedSan}.`
@@ -4840,6 +4848,7 @@ function GameReview({ active = true }) {
       setPuzzleHintOpen(false);
       setPuzzleShowSolution(false);
       setPuzzleFeedback('');
+      setPuzzleLesson('');
       return;
     }
 
@@ -4858,6 +4867,7 @@ function GameReview({ active = true }) {
     setPuzzleHintOpen(false);
     setPuzzleShowSolution(false);
     setPuzzleFeedback('');
+    setPuzzleLesson('');
     explanationRequestRef.current += 1;
     setPuzzleExplanation(null);
     setExplanationLoading(false);
@@ -5128,7 +5138,7 @@ function GameReview({ active = true }) {
 
       if (isPuzzleMode) {
         if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-        if ((event.code === 'Space' || event.key === ' ') && (!isThreatTraining || tagName !== 'button')) {
+        if ((event.code === 'Space' || event.key === ' ') && !['button', 'summary', 'a'].includes(tagName)) {
           event.preventDefault();
           togglePuzzleHint();
         } else if (event.key === 'ArrowLeft') {
@@ -5554,6 +5564,9 @@ function GameReview({ active = true }) {
                     </details>
                   ) : null}
                   {isCompactPractice && (
+                    <button type="button" className="gr-button gr-button-secondary gr-puzzle-auto-next" aria-pressed={puzzleAutoNext} onClick={() => setPuzzleAutoNext((value) => !value)}>Auto next: {puzzleAutoNext ? 'On' : 'Off'}</button>
+                  )}
+                  {isCompactPractice && (
                     <details className="gr-option-disclosure">
                       <summary className="gr-option-row">Position details</summary>
                       <div className="gr-option-content">
@@ -5882,12 +5895,20 @@ function GameReview({ active = true }) {
                         </section>
                       )}
                       <section className="gr-view-section gr-puzzle-card gr-puzzle-card-primary">
-                        <div className="gr-puzzle-prompt">
-                          <div className="gr-puzzle-title">{threatReplayBusy ? 'Watch the moves' : currentPuzzle ? currentPuzzle.goalLabel : 'Find the move'}</div>
+                        <PracticeCoach theme={reviewSettings.coachTheme}
+                          tone={puzzleStatus === 'solved' ? 'correct' : puzzleStatus === 'failed' ? 'wrong' : puzzleStatus === 'revealed' ? 'revealed' : puzzleHintOpen ? 'hint' : 'neutral'}
+                          heading={<div className="gr-puzzle-title">{threatReplayBusy ? 'Watch the moves' : currentPuzzle ? currentPuzzle.goalLabel : 'Find the move'}</div>}>
                           {currentPuzzle && (!isThreatTraining || (!threatReplayBusy && !threatAnswer)) && (
-                            <span className="gr-puzzle-kicker">{isThreatTraining ? turnLabel : `${currentPuzzle.sideLabel} to move`}</span>
+                            <div className="gr-puzzle-kicker">{isThreatTraining ? turnLabel : `${currentPuzzle.sideLabel} to move`}</div>
                           )}
-                        </div>
+                          <div className="gr-puzzle-feedback cd-practice-coach-status" role="status">
+                            {puzzleStatus !== 'idle' && puzzleFeedback && <div className="gr-puzzle-copy">{puzzleFeedback}</div>}
+                            {puzzleHintOpen && currentPuzzle && (
+                              <div className="gr-puzzle-hint">{currentPuzzle.threat ? `Look at ${currentPuzzle.threat.target}.` : getPuzzleHintText(currentPuzzle)}</div>
+                            )}
+                            {(puzzleStatus === 'solved' || puzzleStatus === 'revealed') && puzzleLesson && <div className="gr-puzzle-lesson">{puzzleLesson}</div>}
+                          </div>
+                        </PracticeCoach>
                       </section>
 
                       <div className="gr-puzzle-action-row">
@@ -5900,32 +5921,6 @@ function GameReview({ active = true }) {
                           <span>Solution</span>
                         </button>
                       </div>
-                      <div className="gr-puzzle-footer">
-                        <button
-                          type="button"
-                          className="gr-button gr-puzzle-next-btn"
-                          onClick={goToPreviousPuzzle}
-                          disabled={puzzleControlsBusy || puzzleIndex <= 0}
-                          title="Previous puzzle (Left arrow)"
-                        >
-                          <FontAwesomeIcon icon={faStepBackward} />
-                          <span>Previous</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="gr-button gr-button-primary gr-puzzle-next-btn"
-                          onClick={isThreatTraining && !packBuilding && puzzleIndex === activePuzzleQueue.length - 1 && (puzzleStatus === 'solved' || puzzleStatus === 'revealed') ? () => setSidebarMode('load') : goToNextPuzzle}
-                          disabled={puzzleControlsBusy || (puzzleIndex >= activePuzzleQueue.length - 1 && !(isThreatTraining && !packBuilding && (puzzleStatus === 'solved' || puzzleStatus === 'revealed')))}
-                          title="Next puzzle (Right arrow)"
-                        >
-                          <span>{isThreatTraining && !packBuilding && puzzleIndex === activePuzzleQueue.length - 1 && (puzzleStatus === 'solved' || puzzleStatus === 'revealed') ? 'Done' : 'Next'}</span>
-                          <FontAwesomeIcon icon={faStepForward} />
-                        </button>
-                      </div>
-
-                      <button type="button" className="gr-button gr-button-secondary gr-puzzle-auto-next" aria-pressed={puzzleAutoNext} onClick={() => setPuzzleAutoNext((value) => !value)}>Auto next: {puzzleAutoNext ? 'On' : 'Off'}</button>
-
                       <div className="gr-puzzle-progress-cells" role="group" aria-label="Puzzle progress">
                         {activePuzzleQueue.map((puzzle, index) => {
                           const result = puzzleResults[puzzle.id];
@@ -5944,14 +5939,6 @@ function GameReview({ active = true }) {
                         })}
                       </div>
 
-                      <div className="gr-puzzle-feedback" role="status">
-                        {puzzleStatus !== 'idle' && puzzleFeedback && (
-                          <div className="gr-puzzle-copy">{puzzleFeedback}</div>
-                        )}
-                        {puzzleHintOpen && currentPuzzle && (
-                          <div className="gr-puzzle-hint">{currentPuzzle.threat ? `Look at ${currentPuzzle.threat.target}.` : getPuzzleHintText(currentPuzzle)}</div>
-                        )}
-                      </div>
                       {currentPuzzle && !isThreatTraining && (puzzleStatus === 'solved' || puzzleStatus === 'revealed' || currentPuzzleResult) ? (
                         <section className="gr-puzzle-explain">
                           <button type="button" className="gr-button gr-button-secondary gr-puzzle-explain-toggle" onClick={handleExplainPuzzle} disabled={explanationLoading}>
@@ -5977,6 +5964,32 @@ function GameReview({ active = true }) {
                           ) : null}
                         </section>
                       ) : null}
+                      <div className="gr-practice-bottom">
+                        <div className="gr-puzzle-footer">
+                          <button
+                            type="button"
+                            className="gr-button gr-puzzle-next-btn"
+                            onClick={goToPreviousPuzzle}
+                            disabled={puzzleControlsBusy || puzzleIndex <= 0}
+                            title="Previous puzzle (Left arrow)"
+                          >
+                            <FontAwesomeIcon icon={faStepBackward} />
+                            <span>Previous</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="gr-button gr-button-primary gr-puzzle-next-btn"
+                            onClick={isThreatTraining && !packBuilding && puzzleIndex === activePuzzleQueue.length - 1 && (puzzleStatus === 'solved' || puzzleStatus === 'revealed') ? () => setSidebarMode('load') : goToNextPuzzle}
+                            disabled={puzzleControlsBusy || (puzzleIndex >= activePuzzleQueue.length - 1 && !(isThreatTraining && !packBuilding && (puzzleStatus === 'solved' || puzzleStatus === 'revealed')))}
+                            title="Next puzzle (Right arrow)"
+                          >
+                            <span>{isThreatTraining && !packBuilding && puzzleIndex === activePuzzleQueue.length - 1 && (puzzleStatus === 'solved' || puzzleStatus === 'revealed') ? 'Done' : 'Next'}</span>
+                            <FontAwesomeIcon icon={faStepForward} />
+                          </button>
+                        </div>
+
+                      </div>
                     </>
                   )}
                   {(conversionPosition || (isThreatTraining && packPuzzles.length > 0)) && (

@@ -654,3 +654,155 @@
 @media (max-width: 640px) {
   .training-page-hub .training-track-explainer > summary { min-height: 44px; }
 }
+
+/* Active training workspaces share the review board geometry and control dock. */
+.training-page .training-position .training-prompt h1 {
+  margin: 0 0 12px;
+  color: #e7eaf0;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.training-page .training-position .training-prompt .cd-practice-coach h2 {
+  margin: 0;
+  color: #292533;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+.training-position .training-board-frame { border-radius: 0; }
+.training-position .training-controls { display: flex; flex-direction: column; gap: 12px; }
+.training-position .training-prompt .pattern-session-meta,
+.training-position .training-prompt .vision-session-meta,
+.training-position .training-prompt .training-puzzle-count { margin-top: 12px; font-size: 13px; }
+.training-position .training-session-progress { height: 6px; }
+.training-position .training-timed-progress span { background: #f4c542; }
+.training-timer {
+  padding: 4px 9px;
+  border-radius: 5px;
+  background: #242a32;
+  color: #e8ecf2;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.training-timer.is-low { background: #762c35; color: #fff1f2; }
+.training-target-progress { display: flex; gap: 4px; margin-top: 7px; }
+.training-target-progress span { flex: 1; height: 6px; border-radius: 3px; background: #333943; }
+.training-target-progress span.is-found { background: #56c482; }
+.training-position .training-move-actions { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.training-position .training-move-actions:empty { display: none; }
+.training-position .training-move-actions > button:only-child { grid-column: 1 / -1; }
+.training-position .training-move-actions > button,
+.training-position .training-navigation > button,
+.training-position .training-next-wide { min-width: 0; min-height: 40px; padding: 8px; font-size: 13px; }
+.training-page .training-position .training-action-secondary {
+  color: #e5e8ef;
+  background: #252830;
+  border-color: #3b404a;
+}
+.training-page .training-position .training-action-secondary:hover:not(:disabled) { background: #30353e; }
+.training-page .training-position .training-action-secondary[aria-pressed="true"] { color: #f4c542; border-color: #a68e45; background: #383123; }
+.training-control-footer {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+  border-top: 1px solid #2c3038;
+  padding-top: 12px;
+}
+.training-options { min-width: 0; }
+.training-options > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  min-height: 38px;
+  padding: 8px 12px;
+  background: #20242b;
+  border: 1px solid #343a43;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #e5e8ef;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.training-options > summary::-webkit-details-marker { display: none; }
+.training-options > summary::after { content: "⌄"; font-size: 15px; }
+.training-options[open] > summary::after { transform: rotate(180deg); }
+.training-option-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.training-option-actions > button { min-width: 0; padding: 8px 5px; font-size: 12px; }
+.training-option-actions > button:only-child { grid-column: 1 / -1; }
+.training-navigation { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 6px; }
+.training-navigation-saved { grid-template-columns: 1fr 1fr; }
+.training-position .training-navigation > button:not(.training-finish-session) { font-size: 24px; line-height: 1; }
+.training-position .training-next-wide { width: 100%; font-weight: 750; }
+.training-position .cd-practice-stats strong { font-size: 21px; }
+.training-position .cd-practice-stats small { font-size: 11px; }
+.vision-position .vision-square-correct::after,
+.vision-position .vision-square-wrong::after,
+.vision-position .vision-square-revealed::after {
+  width: clamp(18px, 2vw, 30px);
+  height: clamp(18px, 2vw, 30px);
+  display: grid;
+  place-items: center;
+  font-size: clamp(12px, 1.4vw, 17px);
+  line-height: 1;
+}
+@media (min-width: 1101px) {
+  .training-page.training-page-practice:has(.training-position) {
+    --training-workspace-panel: 380px;
+    --training-review-panel: var(--training-workspace-panel);
+    --training-review-stage: min(calc(100vh - 145px), calc(100vw - 490px), calc(100% - var(--training-review-panel) - 46px));
+    width: 100%;
+    max-width: none;
+    box-sizing: border-box;
+    padding: 16px 18px 24px;
+  }
+  .training-page.training-page-practice:has(.training-position) .training-mode-nav {
+    width: calc(var(--training-review-stage) + 16px + var(--training-review-panel));
+    max-width: 100%;
+    margin: 0 auto;
+    min-height: 32px;
+  }
+  .training-page.training-page-practice .training-position {
+    --training-review-panel: var(--training-workspace-panel);
+    grid-template-columns: minmax(0, var(--training-review-stage)) var(--training-review-panel);
+    gap: 16px;
+    align-items: start;
+  }
+  .training-position .training-board-stage,
+  .training-position .training-pattern-board {
+    --training-eval-width: 22px;
+    --training-eval-gap: 8px;
+    grid-template-columns: var(--training-eval-width) minmax(0, 1fr);
+    max-width: none;
+    justify-self: stretch;
+  }
+  .training-position .training-pattern-board .training-board-frame { grid-column: 2; }
+  .training-position > .training-panel {
+    background: #16191f;
+    border-color: #2d313a;
+    gap: 12px;
+    padding: 14px;
+  }
+  .training-position .training-prompt { padding-bottom: 12px; }
+  .training-position .training-controls { flex: 1 0 auto; }
+}
+@media (min-width: 1500px) {
+  .training-page.training-page-practice:has(.training-position) { --training-workspace-panel: 460px; }
+}
+@media (min-width: 1700px) {
+  .training-page.training-page-practice:has(.training-position) { --training-workspace-panel: 490px; }
+}
+@media (max-width: 1100px) {
+  .training-page.training-page-practice:has(.training-position) { max-width: 660px; padding: 8px 10px 24px; box-sizing: border-box; }
+  .training-position { grid-template-areas: "board" "prompt" "controls"; }
+  .training-position .training-board-stage,
+  .training-position .training-pattern-board { grid-template-columns: var(--training-eval-width) minmax(0,1fr); }
+  .training-position .training-pattern-board .training-board-frame { grid-column: 2; }
+  .training-position .training-move-actions > button,
+  .training-position .training-navigation > button,
+  .training-position .training-next-wide,
+  .training-options > summary,
+  .training-option-actions > button { min-height: 44px; }
+}

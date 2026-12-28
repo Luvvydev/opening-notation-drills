@@ -281,7 +281,7 @@ function GamePanel({ controller, view, onReview, onNewGame, canReview, resultOpe
       {canReview && <button className="lp-primary" onClick={onReview}>Game Review</button>}
       <button onClick={onNewGame}>New Game</button>
       <a className="lp-link" href={"https://lichess.org/" + gameId} target="_blank" rel="noopener noreferrer">View on Lichess</a>
-    </div> : <div className="lp-actions">
+    </div> : <div className="lp-actions" data-command-pending={connected && pending ? "true" : undefined}>
       {!opponentDraw ? <button disabled={!connected || pending} onClick={() => { if (window.confirm("Offer a draw?")) void controller.gameAction("draw/yes"); }}>Offer draw</button> :
         <><button disabled={!connected || pending} onClick={() => controller.gameAction("draw/yes")}>Accept draw</button>
           <button disabled={!connected || pending} onClick={() => controller.gameAction("draw/no")}>Decline draw</button></>}

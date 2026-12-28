@@ -31,6 +31,11 @@ test("a live pattern session applies the setup and opponent moves, saves clean a
   expect(mockBoard.position.split(" ")[1]).toBe("b");
   expect(mockBoard.orientation).toBe("black");
   expect(view.getByRole("button", { name: "Skip puzzle" })).toBeTruthy();
+  const options = view.getByText("Options").closest("details");
+  expect(options.open).toBe(false);
+  expect(view.getByText("Find the best move.")).toBeTruthy();
+  expect(view.queryByText(/Solution e5/)).toBeNull();
+  options.open = true;
   fireEvent.click(view.getByRole("button", { name: "Auto next: On" }));
   fireEvent.click(view.getByRole("button", { name: "Flip board" }));
   expect(mockBoard.orientation).toBe("white");
@@ -70,6 +75,7 @@ test("a reveal stays assisted even when the player finishes on a replay", async 
 test("Stockfish is optional, left of the board, and remembers the choice", async () => {
   const view = render(<MemoryRouter><PatternTraining uid="player" /></MemoryRouter>);
   await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start practice" })); });
+  view.getByText("Options").closest("details").open = true;
   const toggle = view.getByRole("button", { name: "Stockfish bar" });
   expect(view.queryByRole("progressbar", { name: "White position evaluation" })).toBeNull();
   fireEvent.click(toggle);
@@ -80,6 +86,7 @@ test("Stockfish is optional, left of the board, and remembers the choice", async
   expect(rail.getAttribute("data-orientation")).toBe("white");
   fireEvent.click(view.getByRole("button", { name: "Finish session" }));
   await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start practice" })); });
+  view.getByText("Options").closest("details").open = true;
   expect(view.getByRole("button", { name: "Stockfish bar" }).getAttribute("aria-pressed")).toBe("true");
 });
 
@@ -108,7 +115,7 @@ test("the fifth distinct daily puzzle is credited immediately without finishing 
   act(() => mockBoard.onDrop({ sourceSquare: "b8", targetSquare: "c6" }));
   expect(readDailyPatterns("player").count).toBe(5);
   expect(readDailyObjectives("player").tactics).toBe(true);
-  expect(view.getByRole("link", { name: /Daily objective complete.*Back to Training/ })).toBeTruthy();
+  expect(view.getByRole("link", { name: /Daily progress recorded.*Back to Training/ })).toBeTruthy();
   view.unmount();
   expect(readDailyPatterns("player").count).toBe(5);
 });

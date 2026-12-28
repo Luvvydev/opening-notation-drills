@@ -3,6 +3,7 @@
 export const PROGRESSION_DISPLAY_UPDATED = "chessdrills:progression-display";
 export const PROGRESSION_PREVIEW_FEEDBACK = "chessdrills:progression-preview-feedback";
 const snapshots = new Map();
+const availability = new Map();
 const DISPLAY_CACHE_KEY = "chessdrills.progressionDisplay.v1";
 const DISPLAY_CACHE_MAX_AGE = 60 * 60 * 1000;
 
@@ -29,9 +30,16 @@ export function readProgressionDisplay(uid) {
   return uid ? snapshots.get(uid) || null : null;
 }
 
-export function clearProgressionDisplay(uid) {
+export function readProgressionAvailability(uid) {
+  return uid ? availability.get(uid) : undefined;
+}
+
+export function clearProgressionDisplay(uid, disabled = false) {
   if (!uid) return;
-  let cleared = snapshots.delete(uid);
+  const previousAvailability = availability.get(uid);
+  if (disabled) availability.set(uid, false);
+  else availability.delete(uid);
+  let cleared = snapshots.delete(uid) || previousAvailability !== availability.get(uid);
   try {
     const cached = JSON.parse(localStorage.getItem(DISPLAY_CACHE_KEY));
     if (cached?.uid === uid) {
@@ -44,11 +52,12 @@ export function clearProgressionDisplay(uid) {
 
 export function publishProgressionDisplay(uid, status, claim = false) {
   if (!uid) return;
-  if (status?.enabled === false) { clearProgressionDisplay(uid); return; }
+  if (status?.enabled === false) { clearProgressionDisplay(uid, true); return; }
   if (status?.enabled !== true || !validProgression(status)) return;
   const previous = readProgressionDisplay(uid);
   if (previous && status.xp < previous.xp) return; // delayed refresh cannot roll back a recent award
   const view = { level: status.level, xp: status.xp, levelXp: status.levelXp, levelTargetXp: status.levelTargetXp };
+  availability.set(uid, true);
   snapshots.set(uid, view);
   try { localStorage.setItem(DISPLAY_CACHE_KEY, JSON.stringify({ uid, savedAt: Date.now(), view })); } catch (_) {}
   const awardedXp = claim && status.awarded === true && Number.isSafeInteger(status.awardedXp) &&

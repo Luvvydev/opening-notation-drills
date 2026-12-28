@@ -3643,3 +3643,20 @@
   border-color: rgba(80, 200, 120, 0.24);
   background: rgba(80, 200, 120, 0.08);
 }
+
+/* Share the review coach palette while retaining opening-specific feedback and links. */
+.ot-container .ot-bubble {
+  background: #e4e1eb;
+  border-color: #cbc5d8;
+  border-left: 3px solid #8974b6;
+  border-radius: 7px;
+}
+.ot-container .ot-bubble::before { background: #e4e1eb; border-color: #8974b6; }
+.ot-container .ot-bubble .ot-coach-text { color: #292533; }
+.ot-container .ot-bubble .ot-puzzle-empty-copy { color: #514b5d; }
+.ot-container .ot-bubble .ot-buddy-image { background: #29243a; border-color: #3e3554; border-radius: 8px; }
+.ot-container .ot-bubble .ot-inline-token { color: #382b52; background: #d7cce9; border-color: #b6a3d4; box-shadow: none; }
+.ot-container .ot-bubble .ot-inline-token:hover,
+.ot-container .ot-bubble .ot-inline-token.is-active { color: #261b3c; background: #c4b2e3; border-color: #8974b6; }
+.ot-container .ot-puzzle-workspace .ot-bubble.ot-puzzle-bubble-solved { background: #e0eadc; border-color: #b5c9ab; border-left-color: #639848; }
+.ot-container .ot-puzzle-workspace .ot-bubble.ot-puzzle-bubble-solved::before { background: #e0eadc; border-color: #639848; }

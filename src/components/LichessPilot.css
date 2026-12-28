@@ -88,3 +88,14 @@
 .lp-chat-compose input { min-width: 0; width: 100%; border: 1px solid #414653; border-radius: 6px; padding: 8px; background: #20232b; color: #edf0f4; font: inherit; font-size: 13px; }
 .lichess-pilot .lp-chat-compose button { padding: 8px 12px; color: #f4c542; }
 @media (max-width: 600px) { .lp-mode-panel .lp-play-options > * { min-height: 78px; padding: 12px; } .lp-mode-panel .lp-play-options strong { font-size: 17px; } }
+
+/* Live play uses review's notation styling without introducing analysis. */
+.lichess-pilot .lp-move-row { padding: 3px 9px; font-size: 13px; border-radius: 4px; }
+.lichess-pilot .lp-move-row:nth-child(odd) { background: #20252d; }
+.lichess-pilot .lp-move-row button { font-size: 13px; font-weight: 700; border-radius: 4px; }
+.lichess-pilot .lp-move-row button[aria-current="step"] { border-color: transparent; background: #3b3526; box-shadow: inset 3px 0 #f4c542; color: #f4d77c; }
+.lichess-pilot .lp-history-controls button { min-height: 36px; }
+
+/* A pending live command still locks the actions, without dimming them on each move. */
+.lichess-pilot .lp-actions[data-command-pending="true"] > button:disabled { opacity: 1; cursor: default; }
+.lichess-pilot .lp-actions[data-command-pending="true"] > button:disabled:hover { border-color: #bca6ef; background: #30333c; }

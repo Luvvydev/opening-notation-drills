@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthProvider";
-import { DAILY_OBJECTIVES_UPDATED } from "../training/dailyObjectives";
+import { DAILY_OBJECTIVES_UPDATED, dailyObjectives } from "../training/dailyObjectives";
 import { RECOMMENDATIONS_UPDATED } from "../training/recommendations";
 import { trainingDate } from "../training/trainingClock";
-import { PROGRESSION_DISPLAY_UPDATED, PROGRESSION_PREVIEW_FEEDBACK, previewProgression } from "../training/progressionPresentation";
+import { PROGRESSION_DISPLAY_UPDATED, PROGRESSION_PREVIEW_FEEDBACK, previewProgression, readProgressionAvailability } from "../training/progressionPresentation";
 import { claimCompletionNotice, dailyCompletionNotice } from "../training/completionFeedback";
+import useVerifiedDailyProgress from "../training/useVerifiedDailyProgress";
 import { loadSettings } from "./openingTrainer/otStorage";
 import { trackEvent } from "../utils/trackEvent";
 import { playProgressionSound } from "../training/progressionSound";
@@ -25,6 +26,15 @@ export default function ProgressionFeedback() {
   const current = useRef({ user, userDoc, membershipActive });
   current.current = { user, userDoc, membershipActive };
   const [notice, setNotice] = useState(null);
+  const {
+    ready: verifiedReady,
+    date: verifiedDate,
+    completed: { vision, opening, tactics },
+    day: verifiedDay
+  } = useVerifiedDailyProgress(uid);
+  const dailyAwarded = verifiedDay?.dailyAwarded === true;
+  const previousVerified = useRef(null);
+  const noticeHandler = useRef(null);
   useEffect(() => {
     setNotice(null);
     if (!uid) return undefined;
@@ -40,7 +50,11 @@ export default function ProgressionFeedback() {
       });
       playProgressionSound(settings, value.kind);
     };
+    noticeHandler.current = show;
     const daily = e => {
+      // Local completion is practice history, not proof of the server's XP bonus.
+      // Retain local notices only when progression is explicitly disabled.
+      if (readProgressionAvailability(uid) !== false) return;
       const detail = e.detail;
       if (detail?.uid !== uid || detail.date !== trainingDate(uid)) return;
       const value = dailyCompletionNotice({ ...detail, membershipActive: current.current.membershipActive, remote: current.current.userDoc?.dailyTraining?.[detail.date] });
@@ -60,6 +74,10 @@ export default function ProgressionFeedback() {
       const kind = detail.levelUp ? "level" : detail.dailyAwarded ? "daily" : detail.recommendationAwarded ? "recommendation" : null;
       trackEvent("progression_reward", { reward_kind: kind || "practice", xp: detail.awardedXp, level: detail.view.level }, current.current.user, { persist: false });
       if (!kind) return; // Ordinary XP is banked in the navigation without sound.
+      if (detail.dailyAwarded) {
+        if (!claimCompletionNotice(uid, trainingDate(uid), "verified_daily_reward")) return;
+        trackEvent("daily_objectives_complete", { membership: current.current.membershipActive ? "premium" : "free" }, current.current.user, { persist: false });
+      }
       show({ ...examples[kind], ...(kind === "level" ? { title: "Level " + detail.view.level + " reached" } : {}), xp: detail.awardedXp });
     };
     const preview = e => {
@@ -74,12 +92,35 @@ export default function ProgressionFeedback() {
     window.addEventListener(PROGRESSION_DISPLAY_UPDATED, progression);
     window.addEventListener(PROGRESSION_PREVIEW_FEEDBACK, preview);
     return () => {
+      noticeHandler.current = null;
       window.removeEventListener(DAILY_OBJECTIVES_UPDATED, daily);
       window.removeEventListener(RECOMMENDATIONS_UPDATED, recommendation);
       window.removeEventListener(PROGRESSION_DISPLAY_UPDATED, progression);
       window.removeEventListener(PROGRESSION_PREVIEW_FEEDBACK, preview);
     };
   }, [uid]);
+
+  useEffect(() => {
+    if (!uid || !verifiedReady) { previousVerified.current = null; return; }
+    const previous = previousVerified.current;
+    const next = { uid, date: verifiedDate, completed: { vision, opening, tactics }, dailyAwarded };
+    previousVerified.current = next;
+    // Loading or synchronizing an already completed day is not a new completion.
+    if (!previous || previous.uid !== uid || previous.date !== next.date) return;
+    const earnedDaily = next.dailyAwarded && !previous.dailyAwarded;
+    let latest;
+    dailyObjectives(membershipActive, next.completed).forEach(objective => {
+      if (!objective.done || previous.completed[objective.key] ||
+          !claimCompletionNotice(uid, next.date, "verified_" + objective.key)) return;
+      trackEvent("daily_objective_complete", { objective: objective.key, membership: membershipActive ? "premium" : "free" }, current.current.user, { persist: false });
+      latest = { kind: "objective", title: objective.label + " complete", detail: "Daily objective" };
+    });
+    // The callable's confirmed award is the sole source of the daily reward
+    // toast and sound. Do not replay it when the snapshot arrives or reloads.
+    if (!earnedDaily && latest && noticeHandler.current) {
+      noticeHandler.current(latest);
+    }
+  }, [uid, verifiedReady, verifiedDate, vision, opening, tactics, dailyAwarded, membershipActive]);
 
   useEffect(() => {
     if (!notice) return undefined;

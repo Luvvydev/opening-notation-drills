@@ -14,6 +14,8 @@ import { createPatternQueue, PATTERN_THEMES, patternProgress, savePatternProgres
 import { PATTERN_LEVEL_THEMES } from "../data/patternPuzzleIndex";
 import { LiveEvaluationBar } from "./EvaluationBar";
 import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
+import PracticeCoach, { PracticeStats } from "./PracticeCoach";
+import { describePracticeMove } from "../review/reviewCoach";
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 const LEVELS = Object.keys(PATTERN_LEVEL_THEMES).map(Number);
@@ -22,7 +24,7 @@ const GUIDE_VERSION = "?v=6";
 const GUIDE_POSTER = GUIDE + "-poster.jpg";
 const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal", check: "move-check", promote: "promote" };
 
-function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish, objectiveEarned, recommendationEarned }) {
+function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish, objectiveEarned, recommendationEarned, sessionResults, secondsRemaining, durationSeconds }) {
   const [id, sourceFen, moves, rating, tags] = raw;
   const puzzle = useMemo(() => preparePuzzle({ fen: sourceFen, moves: moves.split(" ") }), [sourceFen, moves]);
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
@@ -34,6 +36,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
   const [status, setStatus] = useState("playing");
   const [celebrating, setCelebrating] = useState(false);
   const [answer, setAnswer] = useState("");
+  const [lesson, setLesson] = useState("");
   const [lastMove, setLastMove] = useState(null);
   const assisted = useRef(false);
   const playedMoves = useRef([]);
@@ -45,7 +48,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
   const [width, setWidth] = useState(0);
 
   useLayoutEffect(() => {
-    const measure = () => setWidth(Math.floor(frame.current.clientWidth / 8) * 8 || 240);
+    const measure = () => setWidth(frame.current.clientWidth || 240);
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     if (observer) observer.observe(frame.current);
@@ -127,6 +130,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
       record(id, !assisted.current, playedMoves.current.slice());
       setStatus("solved");
       setFeedback("Correct");
+      setLesson(describePracticeMove(fen, played.from + played.to + (played.promotion || "")));
       return;
     }
     setStatus("reply");
@@ -150,6 +154,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
     setSelected(null);
     setFeedback("");
     setAnswer("");
+    setLesson("");
     setLastMove(null);
     setHint(withHint);
     locked.current = false;
@@ -167,6 +172,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
     playSound(initial.in_check() ? "check" : first.promotion ? "promote" : first.captured ? "capture" : "move");
     setFen(initial.fen());
     setAnswer(line.join(" "));
+    setLesson(describePracticeMove(puzzle.startFen, puzzle.solution[0]));
     setHint(false);
     setSelected(null);
     setFeedback("");
@@ -197,7 +203,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
   useEffect(() => {
     const handler = (event) => {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName)) return;
-      if (event.code === "Space" || event.key === " ") { event.preventDefault(); toggleHint(); }
+      if (event.code === "Space" || event.key === " ") { if (event.target?.closest?.("button, summary, a")) return; event.preventDefault(); toggleHint(); }
       else if (event.key === "ArrowRight" && status !== "reply") { event.preventDefault(); advance(); }
       else if (event.key === "ArrowLeft" && status !== "reply") { event.preventDefault(); if (previous) previous(); }
     };
@@ -205,7 +211,13 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
     return () => window.removeEventListener("keydown", handler);
   });
   const motif = tags.map((tag) => PATTERN_THEMES[tag]).filter(Boolean).join(", ");
-  return <article className="training-position">
+  const results = sessionResults();
+  const correctCount = results.filter(Boolean).length;
+  const accuracy = results.length ? Math.round(correctCount / results.length * 100) : 0;
+  let streak = 0;
+  for (let i = results.length - 1; i >= 0 && results[i]; i--) streak++;
+  const coachTone = status === "solved" ? "correct" : status === "revealed" ? "revealed" : status === "missed" ? "wrong" : hintSquare ? "hint" : "neutral";
+  return <article className="training-position training-position-pattern">
     {celebrating && <div className="training-celebration" aria-hidden="true">
       {Array.from({ length: 24 }, (_, index) => <i key={index} style={{
         left: (8 + (index * 17 % 84)) + "%",
@@ -236,36 +248,50 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
     <div className="training-panel">
       <header className="training-prompt">
         <h1 ref={title} tabIndex={-1}>Pattern recognition</h1>
-        <h2>{puzzle.playerColor === "w" ? "White" : "Black"} to move</h2>
+        <PracticeCoach theme={settings.coachTheme} tone={coachTone} heading={<h2>{puzzle.playerColor === "w" ? "White" : "Black"} to move</h2>}>
+          <div className="cd-practice-coach-status" role="status">
+            {feedback && <strong>{feedback}</strong>}
+            {hintSquare && <span>Try the piece on {hintSquare}.</span>}
+            {answer && <span>Solution {answer}</span>}
+            {complete && lesson && <span>{lesson}</span>}
+            {complete && <small>{motif} · {rating} puzzle rating</small>}
+            {!feedback && !hintSquare && !complete && <span>{status === "reply" ? "Watch the reply." : "Find the best move."}</span>}
+            {flipped && <small>Board flipped. Find the tactic for the side to move.</small>}
+          </div>
+        </PracticeCoach>
         <div className="pattern-session-meta">
           <span>Puzzle {index + 1}</span>
-          <span role="timer" aria-label="Session time remaining">{timeLeft}</span>
+          <span className={`training-timer${secondsRemaining <= 30 ? " is-low" : ""}`} role="timer" aria-label="Session time remaining">{timeLeft}</span>
         </div>
-        {flipped && <p>Board flipped. Find the tactic for the side to move.</p>}
+        <div className="training-session-progress training-timed-progress" role="progressbar" aria-label="Time remaining" aria-valuemin={0} aria-valuemax={durationSeconds} aria-valuenow={secondsRemaining}>
+          <span style={{ width: (secondsRemaining / durationSeconds * 100) + "%" }} />
+        </div>
       </header>
       <div className="training-controls">
-        {(feedback || hintSquare || complete) && <p role="status" className={status === "solved" ? "training-correct" : undefined}>
-          {feedback && <span>{feedback}</span>}
-          {hintSquare && <span>Try the piece on {hintSquare}.</span>}
-          {answer && <span>Solution {answer}</span>}
-          {complete && <small>{motif} · {rating} puzzle rating</small>}
-        </p>}
+        <PracticeStats values={[["First try", correctCount], ["Accuracy", accuracy + "%"], ["Streak", streak]]} />
         <div className="training-move-actions">
           {(allowed || status === "missed") && <button aria-pressed={hint} onClick={toggleHint}>Hint</button>}
           {(allowed || status === "missed") && <button className="training-action-secondary" onClick={showAnswer}>Show answer</button>}
           {(status === "missed" || status === "revealed") && <button className="training-action-secondary" onClick={() => restart()}>Try again</button>}
-          {(complete || status === "missed") && <button className="training-next" onClick={next}>Next puzzle</button>}
         </div>
-        <div className="pattern-utility">
-          <button type="button" className="training-action-secondary" onClick={previous} disabled={!previous || status === "reply"} aria-label="Previous puzzle">‹</button>
-          <button type="button" className="training-action-secondary" onClick={advance} disabled={status === "reply"} aria-label={status === "playing" ? "Skip puzzle" : "Next puzzle (arrow)"}>›</button>
-          <button type="button" className="training-action-secondary" aria-pressed={autoNext} onClick={toggleAutoNext}>Auto next: {autoNext ? "On" : "Off"}</button>
-          <button type="button" className="training-action-secondary" aria-pressed={showEval} onClick={toggleEval}>Stockfish bar</button>
-          <button className="training-action-secondary" aria-pressed={flipped} onClick={() => setFlipped(!flipped)}>Flip board</button>
-          <button className="training-action-secondary" onClick={finish}>Finish session</button>
-        </div>
-        {(recommendationEarned || objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
+        {(recommendationEarned || objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily progress recorded"} · Back to Training</Link>}
         {complete && <a className="training-text-link" href={`https://lichess.org/training/${id}`} target="_blank" rel="noopener noreferrer">Source puzzle on Lichess</a>}
+        <div className="training-control-footer">
+          <details className="training-options">
+            <summary>Options</summary>
+            <div className="training-option-actions">
+              <button type="button" className="training-action-secondary" aria-pressed={autoNext} onClick={toggleAutoNext}>Auto next: {autoNext ? "On" : "Off"}</button>
+              <button type="button" className="training-action-secondary" aria-pressed={showEval} onClick={toggleEval}>Stockfish bar</button>
+              <button className="training-action-secondary" aria-pressed={flipped} onClick={() => setFlipped(!flipped)}>Flip board</button>
+            </div>
+          </details>
+          <div className="training-navigation">
+            <button type="button" className="training-action-secondary" onClick={previous} disabled={!previous || status === "reply"} aria-label="Previous puzzle">‹</button>
+            <button type="button" className="training-action-secondary" onClick={advance} disabled={status === "reply"} aria-label={status === "playing" ? "Skip puzzle" : "Next puzzle (arrow)"}>›</button>
+            <button className="training-action-secondary training-finish-session" onClick={finish}>Finish session</button>
+          </div>
+          {(complete || status === "missed") && <button className="training-next training-next-wide" onClick={next}>Next puzzle <span aria-hidden="true">→</span></button>}
+        </div>
       </div>
     </div>
   </article>;
@@ -394,6 +420,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
         setShowEval(!showEval);
         try { window.localStorage.setItem(evalKey, String(!showEval)); } catch (_) {}
       }}
+      sessionResults={() => Object.values(actions.current)} secondsRemaining={remaining} durationSeconds={minutes * 60}
       timeLeft={remaining > 0 ? `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "Time is up"}
       record={record} finish={finish} objectiveEarned={objectiveEarned} recommendationEarned={recommendationEarned} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
       previous={session.index > 0 ? () => setSession((current) => ({ ...current, index: Math.max(0, current.index - 1) })) : null} next={() => {
@@ -407,7 +434,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
       <h2 ref={summaryHeading} tabIndex={-1}>Session complete</h2>
       <p>{summary.correct} of {summary.total} solved on the first try without a hint</p>
       {progress.level > summary.level && summary.total > 0 && <p>Next difficulty {progress.level} to {progress.level + 99}</p>}
-      {(recommendationEarned || summary.objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily objective complete"} · Back to Training</Link>}
+      {(recommendationEarned || summary.objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily progress recorded"} · Back to Training</Link>}
       {!summary.saved && <p role="alert">This browser could not save your training progress.</p>}
     </section>}
     <section className="pattern-setup" aria-labelledby="pattern-setup-title">

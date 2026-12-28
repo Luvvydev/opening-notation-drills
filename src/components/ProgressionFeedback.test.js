@@ -1,3 +1,4 @@
+import { onSnapshot } from "firebase/firestore";
 import React from "react";
 import { act, render } from "@testing-library/react";
 import ProgressionFeedback from "./ProgressionFeedback";
@@ -10,6 +11,8 @@ import { playProgressionSound } from "../training/progressionSound";
 import { publishProgressionDisplay } from "../training/progressionPresentation";
 import { SETTINGS_KEY } from "./openingTrainer/otStorage";
 
+jest.mock("../firebase", () => ({ db: {} }));
+jest.mock("firebase/firestore", () => ({ doc: jest.fn(), onSnapshot: jest.fn(() => () => {}) }));
 jest.mock("../auth/AuthProvider", () => ({ useAuth: jest.fn() }));
 jest.mock("../utils/trackEvent", () => ({ trackEvent: jest.fn() }));
 jest.mock("../training/progressionSound", () => ({ playProgressionSound: jest.fn() }));
@@ -30,6 +33,7 @@ function daily(uid, key, completed) {
 
 test("natural training shows one notice; full daily overrides a recommendation and expires automatically", () => {
   useAuth.mockReturnValue({ user: { uid: "feedback" }, userDoc: {}, membershipActive: true });
+  publishProgressionDisplay("feedback", { enabled: false });
   const view = render(<ProgressionFeedback />);
   daily("feedback", "opening", { opening: true });
   expect(view.getByText("Openings complete")).toBeTruthy();
@@ -49,6 +53,7 @@ test("reduced motion and confetti preferences are respected, and other accounts 
   useAuth.mockReturnValue({ user: { uid: "quiet" }, userDoc: {}, membershipActive: false });
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({ showConfetti: false }));
   window.matchMedia = () => ({ matches: true });
+  publishProgressionDisplay("quiet", { enabled: false });
   const view = render(<ProgressionFeedback />);
   daily("another", "opening", { opening: true, vision: true });
   expect(view.queryByRole("status")).toBeNull();
@@ -74,6 +79,7 @@ test("recommendation confirmation is nonmodal and repeated events stay silent af
 test("daily completion analytics use receipts and never invent XP", () => {
   const user = { uid: "analytics-daily" };
   useAuth.mockReturnValue({ user, userDoc: {}, membershipActive: false });
+  publishProgressionDisplay("analytics-daily", { enabled: false });
   const view = render(<ProgressionFeedback />);
   daily(user.uid, "opening", { opening: true, vision: true });
   daily(user.uid, "opening", { opening: true, vision: true });
@@ -90,12 +96,18 @@ test("only confirmed meaningful XP appears in the toast, duplicate and ordinary 
   act(() => publishProgressionDisplay(user.uid, initial));
   act(() => publishProgressionDisplay(user.uid, { ...initial, xp: 95, levelXp: 20, awarded: true, awardedXp: 5 }, true));
   expect(view.queryByRole("status")).toBeNull();
+  daily(user.uid, "opening", { opening: true, vision: true, tactics: true });
+  expect(view.queryByRole("status")).toBeNull();
+  const confirm = trainingDay => act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2]({ metadata: { fromCache: false, hasPendingWrites: false }, data: () => ({ trainingDay }) }));
+  confirm({ day: trainingDate(user.uid), vision: 5, opening: true, patternCount: 4, tactics: false, dailyAwarded: false });
   const bonus = { ...initial, xp: 150, levelXp: 75, awarded: true, awardedXp: 55, dailyAwarded: true };
   act(() => publishProgressionDisplay(user.uid, bonus, true));
   act(() => publishProgressionDisplay(user.uid, bonus, true));
   expect(view.getByText("+55 XP")).toBeTruthy();
+  confirm({ day: trainingDate(user.uid), vision: 5, opening: true, patternCount: 5, tactics: true, dailyAwarded: true });
+  expect(view.getByText("+55 XP")).toBeTruthy();
   expect(playProgressionSound).toHaveBeenCalledTimes(1);
-  expect(trackEvent).toHaveBeenCalledTimes(2);
+  expect(trackEvent).toHaveBeenCalledTimes(4);
   expect(trackEvent).toHaveBeenNthCalledWith(1, "progression_reward", { reward_kind: "practice", xp: 5, level: 2 }, user, { persist: false });
   expect(trackEvent).toHaveBeenNthCalledWith(2, "progression_reward", { reward_kind: "daily", xp: 55, level: 2 }, user, { persist: false });
 });

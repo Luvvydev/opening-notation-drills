@@ -2325,13 +2325,13 @@ onCompletedLine = () => {
 
   const prestigeWasReady = this.getOpeningPrestigeSummary().isComplete;
   const completionState = this.bumpCompletedForMode(wasClean) || {};
-  recordDailyObjective(this.props.user?.uid, "opening");
   // Record the moves actually played, not the expected course line.
   // Custom lines, assisted runs and unfinished or transposed transcripts
   // are not authoritative reward evidence in this pilot.
   const completedLine = this.getLine();
   if (this.props.user?.uid && completedLine && !this.isCurrentLineCustom() &&
       !this.state.helpUsed && !this.state.mistakeUnlocked && this.state.userHasPlayedThisLine) {
+    recordDailyObjective(this.props.user.uid, "opening");
     const moves = this.game.history({ verbose: true }).map(move => move.from + move.to + (move.promotion || ""));
     void submitPracticeProgression(this.props.user.uid, { category: "opening", id: completedLine.id,
       opening: this.state.openingKey, moves });

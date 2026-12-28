@@ -5733,3 +5733,42 @@
 }
 .gr-review-analysis-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
 .gr-review-analysis-options > .gr-button { display: flex; justify-content: center; align-items: center; gap: 6px; min-width: 0; }
+
+/* Practice Mistakes uses the same coach treatment and stable action dock as review. */
+.gr-page-refresh.gr-practice-active .gr-puzzle-card-primary {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.gr-practice-active .cd-practice-coach .gr-puzzle-title { margin: 0; color: #292533; font-size: 15px; line-height: 1.35; }
+.gr-practice-active .cd-practice-coach .gr-puzzle-kicker { margin-top: 4px; color: #514b5d; font-size: 11px; }
+.gr-practice-active .cd-practice-coach .gr-puzzle-feedback { margin-top: 5px; color: #393544; gap: 4px; }
+.gr-practice-active .cd-practice-coach .gr-puzzle-feedback:empty { display: none; position: static; }
+.gr-practice-active .cd-practice-coach .gr-puzzle-copy,
+.gr-practice-active .cd-practice-coach .gr-puzzle-hint,
+.gr-practice-active .cd-practice-coach .gr-puzzle-lesson { margin: 0; padding: 0; border: 0; background: transparent; color: #393544; font-size: 13px; line-height: 1.45; }
+.gr-practice-active .gr-puzzle-progress-cell { height: 16px; max-width: none; border-radius: 5px; }
+.gr-practice-active .gr-practice-bottom { margin-top: auto; padding-top: 10px; border-top: 1px solid #2d313a; flex-shrink: 0; }
+.gr-practice-active .gr-practice-bottom .gr-puzzle-footer { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.gr-practice-active .gr-workspace-options .gr-puzzle-auto-next { width: 100%; }
+@media (min-width: 1101px) {
+  .gr-page-refresh.gr-practice-active .gr-sidebar-body { display: flex; flex-direction: column; flex: 1 0 auto; min-height: 0; }
+  .gr-page-refresh.gr-practice-active .gr-sidebar-view-puzzles { display: flex; flex-direction: column; flex: 1 0 auto; height: auto; min-height: 0; overflow: visible; gap: 10px; }
+}
+@media (max-width: 1100px) {
+  .gr-page-refresh.gr-practice-active .gr-puzzle-card-primary { order: 4; }
+  .gr-practice-active .gr-puzzle-action-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-column: 1 / -1; order: 5; }
+  .gr-practice-active .gr-puzzle-progress-cells { order: 6; }
+  .gr-practice-active .gr-puzzle-explain { order: 7; }
+  .gr-practice-active .gr-practice-bottom { grid-column: 1 / -1; order: 8; margin: 0; padding-top: 8px; }
+  .gr-practice-active .gr-puzzle-action-row > button,
+  .gr-practice-active .gr-practice-bottom .gr-puzzle-footer > button { min-height: 44px; order: initial; }
+}
+
+/* Computer play history: same restrained row and selected move styling. */
+.gr-play-move-row { padding: 3px 9px; font-size: 13px; border-radius: 4px; }
+.gr-play-move-row:nth-child(odd) { background: #20252d; }
+.gr-play-moves button { font-size: 13px; border-radius: 4px; }
+.gr-play-moves button[aria-current="step"] { border-color: transparent; background: #3b3526; box-shadow: inset 3px 0 #f4c542; color: #f4d77c; }
+.gr-computer-history button { min-height: 36px; }
