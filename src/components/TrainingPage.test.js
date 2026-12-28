@@ -544,7 +544,8 @@ test("short recommendation can try another due puzzle and returns to the hub wit
   await act(async () => { mockBoard.onDrop({ sourceSquare: "e2", targetSquare: "e4" }); });
   expect(readRecommendations("member").status).toBe("complete");
   fireEvent.click(screen.getByRole("link", { name: /Recommendation complete.*Back to Training/ }));
-  expect(screen.getByText("Recommendation complete")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Daily training complete" })).toBeTruthy();
+  expect(screen.getByRole("list", { name: "Completed activities" })).toBeTruthy();
 });
 
 

@@ -4661,6 +4661,12 @@ function GameReview({ active = true }) {
     if (playGameRef.current.moves({ square: from, verbose: true }).some(move => move.to === to)) void handlePlayDrop({ sourceSquare: from, targetSquare: to }, true);
   }, [playPremove, playResult, playStarted, playThinking, playFen, playOrientation, playViewedPly, handlePlayDrop]);
   const cancelPlayPremove = useCallback(() => { setPlayPremove(null); clearPlaySelection(); }, [clearPlaySelection]);
+  const navigatePlayHistory = useCallback((ply) => {
+    if (playThinking || !playMoveHistory.length) return;
+    const nextPly = Math.max(0, Math.min(playMoveHistory.length, ply));
+    if (nextPly < playMoveHistory.length) cancelPlayPremove();
+    setPlayViewedPly(nextPly === playMoveHistory.length ? null : nextPly);
+  }, [cancelPlayPremove, playMoveHistory.length, playThinking]);
   useEffect(() => {
     if (!active || !isPlayMode || !playStarted) return undefined;
     const cancel = event => { if (event.key === 'Escape' && !['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName)) cancelPlayPremove(); };
@@ -5171,6 +5177,20 @@ function GameReview({ active = true }) {
         return;
       }
 
+      if (isPlayMode) {
+        if (!playStarted || playThinking || (playResult && !playResultDismissed) ||
+            event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+            event.target?.closest?.('[contenteditable]:not([contenteditable="false"])')) return;
+        const ply = playViewedPly ?? playMoveHistory.length;
+        if (event.key === 'ArrowLeft') navigatePlayHistory(ply - 1);
+        else if (event.key === 'ArrowRight') navigatePlayHistory(ply + 1);
+        else if (event.key === 'Home') navigatePlayHistory(0);
+        else if (event.key === 'End') navigatePlayHistory(playMoveHistory.length);
+        else return;
+        event.preventDefault();
+        return;
+      }
+
       const totalMoves = gameData && gameData.moves ? gameData.moves.length : 0;
       if (reviewVariation && !isPlayMode && !isPuzzleMode) {
         if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -5198,7 +5218,7 @@ function GameReview({ active = true }) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gameData, active, reviewVariation, isPlayMode, isPuzzleMode, isThreatTraining, exitReviewVariation, togglePuzzleHint, goToPreviousPuzzle, goToNextPuzzle, isConversionMode, toggleConversionHint]);
+  }, [gameData, active, reviewVariation, isPlayMode, isPuzzleMode, isThreatTraining, exitReviewVariation, togglePuzzleHint, goToPreviousPuzzle, goToNextPuzzle, isConversionMode, toggleConversionHint, playStarted, playThinking, playResult, playResultDismissed, playViewedPly, playMoveHistory.length, navigatePlayHistory]);
 
   useEffect(() => {
     const headers = gameData && gameData.headers ? gameData.headers : null;
@@ -5660,12 +5680,12 @@ function GameReview({ active = true }) {
                           <button type="button" className="gr-button" onClick={closeEngineBoard}>End game</button>
                         </div>
                         <ComputerMoveList moves={playMoveHistory} startFen={playStartFen} viewedPly={playViewedPly} thinking={playThinking}
-                          onNavigate={(ply) => { cancelPlayPremove(); setPlayViewedPly(ply); }} />
+                          onNavigate={navigatePlayHistory} />
                         <div className="gr-computer-history">
-                          <button type="button" aria-label="First position" disabled={playThinking || !playMoveHistory.length} onClick={() => { cancelPlayPremove(); setPlayViewedPly(0); }}><FontAwesomeIcon icon={faFastBackward} /></button>
-                          <button type="button" aria-label="Previous move" disabled={playThinking || (playViewedPly ?? playMoveHistory.length) === 0} onClick={() => { cancelPlayPremove(); setPlayViewedPly(Math.max(0, (playViewedPly ?? playMoveHistory.length) - 1)); }}><FontAwesomeIcon icon={faStepBackward} /></button>
-                          <button type="button" aria-label="Next move" disabled={playThinking || playViewedPly === null || playViewedPly >= playMoveHistory.length} onClick={() => setPlayViewedPly(playViewedPly + 1)}><FontAwesomeIcon icon={faStepForward} /></button>
-                          <button type="button" disabled={playViewedPly === null} onClick={() => setPlayViewedPly(null)}>Live</button>
+                          <button type="button" aria-label="First position" disabled={playThinking || !playMoveHistory.length} onClick={() => navigatePlayHistory(0)}><FontAwesomeIcon icon={faFastBackward} /></button>
+                          <button type="button" aria-label="Previous move" disabled={playThinking || (playViewedPly ?? playMoveHistory.length) === 0} onClick={() => navigatePlayHistory((playViewedPly ?? playMoveHistory.length) - 1)}><FontAwesomeIcon icon={faStepBackward} /></button>
+                          <button type="button" aria-label="Next move" disabled={playThinking || playViewedPly === null || playViewedPly >= playMoveHistory.length} onClick={() => navigatePlayHistory(playViewedPly + 1)}><FontAwesomeIcon icon={faStepForward} /></button>
+                          <button type="button" disabled={playViewedPly === null} onClick={() => navigatePlayHistory(playMoveHistory.length)}>Live</button>
                         </div>
                         {playViewedPly !== null && <small>Viewing previous moves. Return to Live to play.</small>}
                         {playPremove && <button type="button" className="gr-button" onClick={cancelPlayPremove}>Cancel premove</button>}
