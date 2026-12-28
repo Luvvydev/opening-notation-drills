@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import Chessboard from 'chessboardjsx';
 import * as ChessModule from 'chess.js';
 import { londonLines } from '../openings/londonLines';
-import { BOARD_THEMES, DEFAULT_THEME } from '../theme/boardThemes';
+import { BOARD_THEMES, PIECE_THEMES } from '../theme/boardThemes';
+import useBoardPreviewSettings from '../theme/useBoardPreviewSettings';
 import { trackEvent } from '../utils/trackEvent';
 
 // chess.js 0.11 exports a constructor in the browser and { Chess } in Node.
@@ -19,6 +20,7 @@ export function createHomeDemoGame() {
 }
 
 export default function HomeOpeningDemo({ boardTheme }) {
+  const appearance = useBoardPreviewSettings();
   const game = useRef(null);
   if (!game.current) game.current = createHomeDemoGame();
   const frame = useRef(null);
@@ -133,7 +135,7 @@ export default function HomeOpeningDemo({ boardTheme }) {
 
   return <section className="home-demo" aria-label="Interactive London opening demo">
     <div className="home-demo-board" ref={frame}>
-      <Chessboard id="homepage-london-demo" width={width} position={fen} orientation="white" showNotation transitionDuration={0} allowDrag={({ piece }) => !busy && !complete && piece.startsWith('w')} draggable={!busy && !complete} onDrop={({ sourceSquare, targetSquare }) => play({ from: sourceSquare, to: targetSquare, promotion: 'q' })} onSquareClick={selectSquare} squareStyles={styles} {...(BOARD_THEMES[boardTheme] || BOARD_THEMES[DEFAULT_THEME])} />
+      <Chessboard id="homepage-london-demo" width={width} position={fen} orientation="white" showNotation transitionDuration={0} allowDrag={({ piece }) => !busy && !complete && piece.startsWith('w')} draggable={!busy && !complete} onDrop={({ sourceSquare, targetSquare }) => play({ from: sourceSquare, to: targetSquare, promotion: 'q' })} onSquareClick={selectSquare} squareStyles={styles} {...(BOARD_THEMES[boardTheme] || BOARD_THEMES[appearance.boardTheme])} pieceTheme={PIECE_THEMES[appearance.pieceTheme] || undefined} />
     </div>
     <div className="home-demo-copy">
       <h2>Try a London line</h2>

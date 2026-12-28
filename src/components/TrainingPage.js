@@ -12,6 +12,8 @@ import { LiveEvaluationBar } from "./EvaluationBar";
 import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
 import WorkspaceIcon from "./WorkspaceIcon";
 import DailyObjectives from "./DailyObjectives";
+import TrainingPatternPreview from "./TrainingPatternPreview";
+import useBoardPreviewSettings from "../theme/useBoardPreviewSettings";
 import { recordDailyObjective, recordDailyMistakePosition } from "../training/dailyObjectives";
 import { trainingDate } from "../training/trainingClock";
 import { submitPracticeProgression } from "../training/progressionClient";
@@ -427,6 +429,32 @@ function TrainingPlaceholder({ title = "Personalized training" }) {
   </div>;
 }
 
+// Preserve the example position and move arrows while using the selected board appearance.
+function MistakesPreview({ accessible, settings }) {
+  const frame = useRef(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (frame.current) setWidth(Math.floor(frame.current.clientWidth / 8) * 8 || 96);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (observer && frame.current) observer.observe(frame.current);
+    window.addEventListener("resize", measure);
+    return () => { if (observer) observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
+  return <div className="mistakes-hub-board" ref={frame} role={accessible ? "img" : undefined}
+    aria-label={accessible ? "Example Game Review position with the missed move marked." : undefined}>
+    {width > 0 && <div className="mistakes-hub-board-inner" style={{ width }} aria-hidden="true">
+      <Chessboard id="mistakes-hub-preview" width={width}
+        position="r3k2r/ppq2Nbp/n1p1pnp1/3p4/3P1B2/2P1P2P/PP3PP1/RN1QKB1R w KQkq - 0 1"
+        orientation="white" {...BOARD_THEMES[settings.boardTheme]} pieceTheme={PIECE_THEMES[settings.pieceTheme] || undefined} transitionDuration={0} arePiecesDraggable={false} />
+      <MoveArrow move="e5f7" orientation="white" id="mistakes-preview-correct" correct />
+      <MoveArrow move="a2a3" orientation="white" id="mistakes-preview-missed" correct={false} />
+    </div>}
+  </div>;
+}
+
 function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts }) {
   const [, refresh] = useState(0);
   useEffect(() => {
@@ -437,11 +465,10 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
   const recommendationFocus = uid ? dailyWeaknessPriorities(null, uid, trainingAccounts)[0] : null;
   const focus = !preview ? recommendationFocus : null;
   const needsAccounts = !preview && Boolean(uid) && !hasTrainingAccounts(trainingAccounts);
-  const media = (process.env.PUBLIC_URL || "") + "/media/";
-  const [visionSettings] = useState(() => loadSettings(DEFAULT_THEME));
+  const visionSettings = useBoardPreviewSettings();
   return <>
     <h1 className="training-hub-title">Training</h1>
-    {signedIn || uid ? <DailyObjectives weakness={recommendationFocus} checkDue={hasDueTraining} /> : <section className="daily-objectives" aria-labelledby="guest-objectives-title">
+    {signedIn || uid ? <DailyObjectives weakness={recommendationFocus} checkDue={hasDueTraining} boardSettings={visionSettings} /> : <section className="daily-objectives" aria-labelledby="guest-objectives-title">
       <div className="daily-objectives-header">
         <div>
           <h2 id="guest-objectives-title">Daily objectives</h2>
@@ -494,7 +521,7 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
               </div> : <Link className="training-action" to="/training?mode=patterns">Start Pattern Recognition <WorkspaceIcon name="arrow" /></Link>}
             </div>
             <div className="training-track-preview" aria-hidden="true">
-              <img src={media + "training-pattern-preview.webp"} alt="" width="384" height="384" />
+              <TrainingPatternPreview id="pattern-hub-preview" settings={visionSettings} />
             </div>
           </section>
           <section className="training-track training-track-mistakes">
@@ -515,7 +542,7 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
                 </div> : <Link className="training-action" to="/training?mode=mistakes">Start Personalized Training <WorkspaceIcon name="arrow" /></Link>}
             </div>
             <div className="training-track-preview" aria-hidden={preview ? undefined : true}>
-              <img src={media + "training-mistakes-preview.webp"} alt={preview ? "Example Game Review position with the missed move marked." : ""} width="384" height="384" />
+              <MistakesPreview accessible={preview} settings={visionSettings} />
             </div>
           </section>
         </div>

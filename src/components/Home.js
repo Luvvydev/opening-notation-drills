@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import Chessboard from "chessboardjsx";
 import * as ChessModule from "chess.js";
 import { OPENING_CATALOG } from "../openings/openingCatalog";
-import { BOARD_THEMES, DEFAULT_THEME } from "../theme/boardThemes";
+import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES, getPublicBoardAppearance } from "../theme/boardThemes";
 import SEO from "./SEO";
 import { useAuth } from "../auth/AuthProvider";
 import { trackEvent } from "../utils/trackEvent";
@@ -20,7 +20,7 @@ const OPENINGS = OPENING_CATALOG;
 const _previewFenCache = new Map();
 const PREVIEW_PLIES = 6;
 
-const OpeningThumbnail = React.memo(function OpeningThumbnail({ opening, boardTheme }) {
+const OpeningThumbnail = React.memo(function OpeningThumbnail({ opening, boardTheme, pieceTheme }) {
   const frame = React.useRef(null);
   const [visible, setVisible] = React.useState(() => typeof window.IntersectionObserver !== "function");
 
@@ -34,7 +34,7 @@ const OpeningThumbnail = React.memo(function OpeningThumbnail({ opening, boardTh
   }, []);
 
   return <div className="home-opening-thumb" ref={frame} aria-hidden="true">
-    {visible && <Chessboard width={160} position={opening.position && opening.position !== "start" ? opening.position : _getPreviewFenForOpening(opening)} orientation={opening.orientation || "white"} showNotation={false} draggable={false} {...(BOARD_THEMES[boardTheme] || BOARD_THEMES[DEFAULT_THEME])} />}
+    {visible && <Chessboard width={160} position={opening.position && opening.position !== "start" ? opening.position : _getPreviewFenForOpening(opening)} orientation={opening.orientation || "white"} showNotation={false} draggable={false} {...(BOARD_THEMES[boardTheme] || BOARD_THEMES[DEFAULT_THEME])} pieceTheme={PIECE_THEMES[pieceTheme] || undefined} />}
   </div>;
 });
 
@@ -181,7 +181,8 @@ function _loadSettings() {
   const defaults = {
     showConfetti: true,
     playSounds: true,
-    boardTheme: DEFAULT_THEME
+    boardTheme: DEFAULT_THEME,
+    pieceTheme: "default"
   };
   try {
     const raw = window.localStorage.getItem("notation_trainer_opening_settings_v1");
@@ -191,7 +192,8 @@ function _loadSettings() {
     return {
       showConfetti: parsed.showConfetti !== false,
       playSounds: parsed.playSounds !== false,
-      boardTheme: parsed.boardTheme || DEFAULT_THEME
+      boardTheme: parsed.boardTheme || DEFAULT_THEME,
+      pieceTheme: parsed.pieceTheme || "default"
     };
   } catch (_) {
     return defaults;
@@ -270,19 +272,19 @@ class Home extends Component {
     this.state = {
       search: "", progress, learnProgress,
       ...this.buildProgressSummary(progress, learnProgress),
-      boardTheme: _loadSettings().boardTheme || DEFAULT_THEME,
+      ...getPublicBoardAppearance(_loadSettings()),
       filtersOpen: false,
       filters: { color: { white: false, black: false }, progress: { new: false, inProgress: false, completed: false } }
     };
   }
 
   componentDidMount() {
-    ["progress:updated", "learnprogress:updated", "storage", "account:synced"].forEach((name) => window.addEventListener(name, this.refreshProgressState));
+    ["progress:updated", "learnprogress:updated", "storage", "account:synced", "focus"].forEach((name) => window.addEventListener(name, this.refreshProgressState));
     this.refreshProgressState();
   }
 
   componentWillUnmount() {
-    ["progress:updated", "learnprogress:updated", "storage", "account:synced"].forEach((name) => window.removeEventListener(name, this.refreshProgressState));
+    ["progress:updated", "learnprogress:updated", "storage", "account:synced", "focus"].forEach((name) => window.removeEventListener(name, this.refreshProgressState));
   }
   buildProgressSummary = (progress, learnProgress) => {
     const perOpening = {};
@@ -309,7 +311,8 @@ class Home extends Component {
       learnProgress,
       perOpening: summary.perOpening,
       totalCompleted: summary.totalCompleted,
-      totalLines: summary.totalLines
+      totalLines: summary.totalLines,
+      ...getPublicBoardAppearance(_loadSettings())
     });
   };
 
@@ -328,7 +331,7 @@ class Home extends Component {
     const prestige = _getOpeningPrestigeCount(this.state.progress, opening.key);
     const side = opening.orientation === "black" ? "Black" : "White";
     return <Link className="home-opening-card" key={opening.key} to={`/openings?opening=${encodeURIComponent(opening.key)}`}>
-      <OpeningThumbnail opening={opening} boardTheme={this.state.boardTheme} />
+      <OpeningThumbnail opening={opening} boardTheme={this.state.boardTheme} pieceTheme={this.state.pieceTheme} />
       <div className="home-opening-copy"><h3>{opening.title}</h3><p>{opening.description}</p><span className="home-opening-side">{side}</span>
         <div className="home-opening-progress"><span>{stats.completed}/{stats.total} learned</span><div><i style={{ width: `${Math.min(100, stats.completed / stats.total * 100)}%` }} /></div></div>
         {prestige > 0 && <span className="home-opening-prestige">Prestige {_toRomanNumeral(prestige)}</span>}

@@ -10,6 +10,8 @@ import LandingOpeningShowcase from './LandingOpeningShowcase';
 import logo from '../assets/chessdrillslogo.png';
 import './LandingPage.css';
 import { LANDING_TACTICS } from './landingTactics';
+import { BOARD_THEMES, PIECE_THEMES } from '../theme/boardThemes';
+import useBoardPreviewSettings from '../theme/useBoardPreviewSettings';
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
 function Arrow() {
@@ -19,6 +21,7 @@ function Arrow() {
 const openingLibrary = '/openings/library';
 
 function ReviewPreview() {
+  const appearance = useBoardPreviewSettings();
   const frame = useRef(null);
   const game = useRef(null);
   const advanceTimer = useRef(null);
@@ -135,7 +138,7 @@ function ReviewPreview() {
   return <div className="landing-preview">
     <div className="landing-preview-bar"><span><i /> TRY A TACTIC</span><span>Position {index + 1} of {LANDING_TACTICS.length}</span></div>
     <div className="landing-board" ref={frame}>
-      <Chessboard id="landing-review-preview" width={width} position={fen} draggable={!outcome} allowDrag={({ piece }) => !locked.current && piece.startsWith('w')} onDrop={({ sourceSquare, targetSquare }) => play(sourceSquare, targetSquare)} onSquareClick={selectSquare} transitionDuration={180} lightSquareStyle={{ backgroundColor: '#e6e8d5' }} darkSquareStyle={{ backgroundColor: '#71836a' }} squareStyles={squareStyles} />
+      <Chessboard id="landing-review-preview" width={width} position={fen} draggable={!outcome} allowDrag={({ piece }) => !locked.current && piece.startsWith('w')} onDrop={({ sourceSquare, targetSquare }) => play(sourceSquare, targetSquare)} onSquareClick={selectSquare} transitionDuration={180} {...BOARD_THEMES[appearance.boardTheme]} pieceTheme={PIECE_THEMES[appearance.pieceTheme] || undefined} squareStyles={squareStyles} />
       {outcome === 'correct' && <div className="landing-confetti" aria-hidden="true">{Array.from({ length: 36 }, (_, i) => <span key={i} style={{ left: `${10 + (i * 17) % 80}%`, backgroundColor: ['#ff2da3', '#f4c542', '#b9dbab', '#ffffff'][i % 4], '--drift': `${(i % 2 ? 1 : -1) * (25 + i % 7 * 12)}px`, animationDelay: `${i % 6 * 35}ms` }} />)}</div>}
     </div>
     <p className="landing-preview-help">Drag a piece, or tap it and its destination.</p>

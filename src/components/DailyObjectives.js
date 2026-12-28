@@ -6,12 +6,13 @@ import { useAuth } from "../auth/AuthProvider";
 import { trainingDate, TRAINING_CLOCK_UPDATED } from "../training/trainingClock";
 import { DAILY_OBJECTIVES_UPDATED, dailyObjectives, mergeDailyObjectives, readDailyObjectives, readDailyVision, readDailyPatterns, VISION_DAILY_TARGET, PATTERN_DAILY_TARGET } from "../training/dailyObjectives";
 import WorkspaceIcon from "./WorkspaceIcon";
+import TrainingPatternPreview from "./TrainingPatternPreview";
 import { hasTrainingAccounts } from "../training/trainingAccounts";
 import "./DailyObjectives.css";
 import RecommendedActivities from "./RecommendedActivities";
 import { RECOMMENDATIONS_UPDATED, readRecommendations } from "../training/recommendations";
 
-export default function DailyObjectives({ compact = false, weakness, checkDue }) {
+export default function DailyObjectives({ compact = false, weakness, checkDue, boardSettings }) {
   const { user, userDoc, membershipActive, authLoading, userDocLoading } = useAuth();
   const uid = user?.uid;
   const [date, setDate] = useState(() => trainingDate(uid));
@@ -91,6 +92,8 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
     </Link>;
   }
 
+  const boardArtwork = <span className="daily-objectives-art-board"><TrainingPatternPreview id="daily-objectives-art-preview" settings={boardSettings} /></span>;
+
   const taskList = <ul className="daily-objectives-list">
       {objectives.map(item => <li key={item.key} data-objective={item.key}>
         <Link className={item.done ? "is-done" : ""} to={item.to}>
@@ -109,7 +112,8 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
     return <section className="daily-objectives daily-objectives-finished" aria-label="Daily objectives">
       <div className="daily-objectives-finished-row">
         <div className="daily-objectives-finished-summary">
-          <span className="daily-objectives-finished-icon" aria-hidden="true">✓</span>
+          <span className="daily-objectives-finished-art" aria-hidden="true">{boardArtwork}</span>
+          <span className="daily-objectives-finished-icon" aria-hidden="true"><WorkspaceIcon name="check-circle" /></span>
           <div className="daily-objectives-finished-copy">
             <div role="status">
               <h2>{recommendationComplete ? "Daily training complete" : "Daily objectives complete"}</h2>
@@ -134,6 +138,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
   }
 
   return <section className="daily-objectives daily-objectives-active" aria-label="Daily objectives">
+    <span className="daily-objectives-active-art" aria-hidden="true">{boardArtwork}</span>
     <div className="daily-objectives-header">
       <div>
         <h2>Daily objectives</h2>
@@ -147,8 +152,14 @@ export default function DailyObjectives({ compact = false, weakness, checkDue })
       {taskList}
       <div className="daily-objectives-action">
         {/* Display estimate only: verified positions earn 5 XP and daily completion earns 50 XP. */}
-        <span className="daily-objectives-reward" title="Includes the 50 XP completion bonus and eligible training positions. Actual XP depends on eligibility and duplicate protection.">Up to {50 + 5 * (VISION_DAILY_TARGET + 1 + (membershipActive ? PATTERN_DAILY_TARGET : 0))} XP</span>
-        <Link className="daily-objectives-continue" to={next.to}>{count ? "Continue" : "Start"} <WorkspaceIcon name="arrow" /></Link>
+        <div className="daily-objectives-reward-summary">
+          <span className="daily-objectives-reward-icon" aria-hidden="true"><WorkspaceIcon name="trophy" /></span>
+          <div className="daily-objectives-reward-copy">
+            <small>Daily XP reward</small>
+            <span className="daily-objectives-reward" title="Includes the 50 XP completion bonus and eligible training positions. Actual XP depends on eligibility and duplicate protection.">Up to {50 + 5 * (VISION_DAILY_TARGET + 1 + (membershipActive ? PATTERN_DAILY_TARGET : 0))} XP</span>
+          </div>
+        </div>
+        <Link className="daily-objectives-continue" to={next.to}>{count ? "Continue daily training" : "Start daily training"} <WorkspaceIcon name="arrow" /></Link>
       </div>
     </div>
   </section>;

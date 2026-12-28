@@ -28,7 +28,9 @@ jest.mock("../review/stockfishWorker", () => ({
   sendCommandsToWorker: jest.fn()
 }));
 let mockBoard;
-jest.mock("chessboardjsx", () => (props) => { mockBoard = props; return <div>Saved board</div>; });
+let mockMistakesPreview;
+const mockPreviews = {};
+jest.mock("chessboardjsx", () => (props) => { mockBoard = props; if (props.id) mockPreviews[props.id] = props; if (props.id === "mistakes-hub-preview") mockMistakesPreview = props; return <div>Saved board</div>; });
 const item = { id: "a".repeat(64), fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
   bestMove: "e2e4", theme: "Missed stronger move", attempts: 0, successes: 0, dueAtMs: 1 };
 beforeEach(() => {
@@ -56,11 +58,35 @@ test("guests see the paid offer while review stays available without signup", ()
   expect(screen.getByRole("link", { name: "Review a game free" }).getAttribute("href")).toBe("/my-games");
   expect(screen.queryByRole("button", { name: "Try a puzzle" })).toBeNull();
   expect(screen.getByRole("link", { name: "See Premium plans" }).getAttribute("href")).toBe("/about");
-  expect(screen.container.querySelector('.training-track-patterns img').getAttribute('src')).toContain('training-pattern-preview.webp');
+  expect(screen.container.querySelector('.training-track-patterns .training-pattern-preview')).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Example Game Review position with the missed move marked." })).toBeTruthy();
+  expect(mockMistakesPreview.lightSquareStyle.backgroundColor).toBe("#EEEED2");
+  expect(mockMistakesPreview.darkSquareStyle.backgroundColor).toBe("#769656");
+  expect(mockMistakesPreview.arePiecesDraggable).toBe(false);
   expect(loadDueTraining).not.toHaveBeenCalled();
   expect(loadTrainingHistory).not.toHaveBeenCalled();
   expect(trainingRequest).not.toHaveBeenCalled();
 });
+test.each([false, true])("all training previews follow saved appearance and account sync (premium %j)", async membershipActive => {
+  useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: {}, membershipActive });
+  localStorage.setItem("notation_trainer_opening_settings_v1", JSON.stringify({ boardTheme: "purpleblack", pieceTheme: "alpha" }));
+  const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
+  await waitForElement(() => screen.container.querySelector(".vision-hub-preview .vision-preview"));
+  const ids = ["vision-hub-preview", "pattern-hub-preview", "mistakes-hub-preview", "daily-objectives-art-preview"];
+  ids.forEach(id => {
+    expect(mockPreviews[id].darkSquareStyle.backgroundColor).toBe("#3A2C6E");
+    expect(mockPreviews[id].pieceTheme).toContain("alpha");
+  });
+  act(() => {
+    localStorage.setItem("notation_trainer_opening_settings_v1", JSON.stringify({ boardTheme: "darkblue", pieceTheme: "default" }));
+    window.dispatchEvent(new Event("account:synced"));
+  });
+  ids.forEach(id => {
+    expect(mockPreviews[id].darkSquareStyle.backgroundColor).toBe("#3a6ea5");
+    expect(mockPreviews[id].pieceTheme).toBeUndefined();
+  });
+});
+
 test.each([null, { uid: "free" }])("visitors without Premium can watch the guide but cannot start practice (%j)", async (user) => {
   useAuth.mockReturnValue({ user, membershipActive: false });
   const screen = render(<MemoryRouter initialEntries={["/training?mode=patterns"]}><TrainingPage /></MemoryRouter>);

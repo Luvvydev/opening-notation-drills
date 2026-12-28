@@ -12,6 +12,13 @@ jest.mock('chessboardjsx', () => (props) => { mockBoardProps = props; return <di
 
 beforeEach(() => { jest.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve()); jest.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(() => {}); localStorage.clear(); useAuth.mockReturnValue({ user: null }); });
 
+test('the opening demo follows saved board and piece preferences', () => {
+  localStorage.setItem('notation_trainer_opening_settings_v1', JSON.stringify({ boardTheme: 'purpleblack', pieceTheme: 'alpha' }));
+  render(<MemoryRouter><HomeOpeningDemo /></MemoryRouter>);
+  expect(mockBoardProps.darkSquareStyle.backgroundColor).toBe('#3A2C6E');
+  expect(mockBoardProps.pieceTheme).toContain('alpha');
+});
+
 test('homepage demo rejects illegal and off-line moves, completes its London line, and resets', () => {
   jest.useFakeTimers();
   const screen = render(<MemoryRouter><HomeOpeningDemo /></MemoryRouter>);

@@ -10,7 +10,8 @@ jest.mock('../auth/AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('../utils/trackEvent', () => ({ trackEvent: jest.fn() }));
 jest.mock('./HomeOpeningDemo', () => () => <div>Opening demo</div>);
 let mockPreviewProps;
-jest.mock('chessboardjsx', () => (props) => { if (props.id === 'landing-review-preview') mockPreviewProps = props; return <div data-testid={props.id === 'landing-review-preview' ? 'preview-board' : props.id} data-fen={props.position} />; });
+const mockShowcaseBoards = {};
+jest.mock('chessboardjsx', () => (props) => { if (props.id === 'landing-review-preview') mockPreviewProps = props; if (props.id?.startsWith('landing-showcase-')) mockShowcaseBoards[props.id] = props; return <div data-testid={props.id === 'landing-review-preview' ? 'preview-board' : props.id} data-fen={props.position} />; });
 jest.mock('./TopNav', () => () => <div>Training navigation</div>);
 
 beforeEach(() => {
@@ -22,6 +23,17 @@ beforeEach(() => {
 });
 
 afterEach(() => { cleanup(); jest.clearAllTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
+
+test('landing board examples follow saved viewer appearance', () => {
+  localStorage.setItem('notation_trainer_opening_settings_v1', JSON.stringify({ boardTheme: 'darkblue', pieceTheme: 'alpha' }));
+  render(<MemoryRouter><LandingPage /></MemoryRouter>);
+  [mockPreviewProps, ...Object.values(mockShowcaseBoards)].forEach(board => {
+    expect(board.darkSquareStyle.backgroundColor).toBe('#3a6ea5');
+    expect(board.pieceTheme).toContain('alpha');
+  });
+  expect(Object.keys(mockShowcaseBoards)).toHaveLength(3);
+  localStorage.removeItem('notation_trainer_opening_settings_v1');
+});
 
 test('visitor can reveal a legal fork and reset the example', () => {
   const screen = render(<MemoryRouter><LandingPage /></MemoryRouter>);
