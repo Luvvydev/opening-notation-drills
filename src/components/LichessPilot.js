@@ -269,7 +269,7 @@ function GamePanel({ controller, view, onReview, onNewGame, canReview, resultOpe
   const opponentDraw = color === "white" ? game.state.bdraw : game.state.wdraw;
   return <div className="lp-game-panel">
     <div className="lp-game-heading"><strong>{game.rated ? "Rated" : "Casual"} · {game.clock ? Math.round(game.clock.initial / 60000) + "+" + Math.round(game.clock.increment / 1000) : game.perf?.name}</strong>
-      <small role="status">{phase === "finished" ? resultReason(game, color) : !connected ? "Reconnecting…" : pending ? "Confirming move…" : position.chess.turn() === color[0] ? "Your turn" : "Opponent's turn"}</small></div>
+      <small role="status">{phase === "finished" ? resultReason(game, color) : !connected ? phase === "recover" && !view.reconnecting ? "Reconnect required" : "Reconnecting…" : pending ? "Confirming move…" : position.chess.turn() === color[0] ? "Your turn" : "Opponent's turn"}</small></div>
     {phase === "finished" && !resultOpen && <div className="lp-result-card" role="status">
       <strong>{resultLabel(game, color)}</strong>
       <span>{game.state.winner === "white" ? "1–0" : game.state.winner === "black" ? "0–1" : terminalGameResult(game.state) === "1/2-1/2" ? "½–½" : ""}</span>
@@ -480,7 +480,7 @@ function PlayWorkspace({ session, user, userDoc, onReauthorize, busy, error, ini
           {idle && online && <button className="lp-back" onClick={() => { setOnline(false); setExpanded(false); }}><FontAwesomeIcon icon={faChevronLeft} /> Back</button>}
         </div>
         <div className="lp-panel-content">
-          {(error || message || view.error) && <p className="lp-notice" role="alert">{message || error || (cooldown ? "Matchmaking temporarily unavailable. Try again in " + cooldown + "s." : view.error)}</p>}
+          {(error || message || view.error) && <p className="lp-notice" role="alert">{message || error || (cooldown ? (view.gameId ? "Lichess temporarily unavailable. Reconnect in " : "Matchmaking temporarily unavailable. Try again in ") + cooldown + "s." : view.error)}</p>}
           {showGame && <GamePanel controller={controller} view={view} onReview={openReview} onNewGame={newGame} canReview={canReview} resultOpen={resultOpen} viewedPly={viewedPly} onNavigate={navigate} onLive={goLive} ownName={accountName} playAudio={playAudio} />}
           {idle && !online && <div className="lp-play-options">
             <button onClick={() => setOnline(true)}><span className="lp-mode-icon lp-online-icon" aria-hidden="true"><FontAwesomeIcon icon={faBolt} /></span><span><strong>Play Online</strong><small>Find a real opponent</small></span><FontAwesomeIcon className="lp-mode-chevron" icon={faChevronRight} /></button>

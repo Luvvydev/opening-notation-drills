@@ -24,6 +24,7 @@ function setup() {
   const fetchImpl = async (url, opts) => {
     calls.push({ url, opts });
     assert.equal(opts.redirect, "error");
+    assert.equal(opts.headers["User-Agent"], "ChessDrills (https://chessdrills.net)");
     if (url.endsWith("/api/token") && opts.method === "POST") {
       assert.equal(opts.body.get("code_verifier"), connect.verifier);
       assert.equal(opts.body.get("redirect_uri"), connect.redirectUri);

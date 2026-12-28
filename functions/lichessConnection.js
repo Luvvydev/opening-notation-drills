@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const COLLECTION = "lichessConnections";
 const ROOT = "https://lichess.org";
+const LICHESS_USER_AGENT = "ChessDrills (https://chessdrills.net)";
 const TOKEN = /^[A-Za-z0-9_]{1,512}$/;
 const ID = /^[a-f0-9]{32}$/;
 const PROFILE = /^[a-z0-9_-]{2,40}$/i;
@@ -45,7 +46,7 @@ function createLichessConnectionHandler({ db, HttpsError, getSecret, fetchImpl =
   const error = (code, message) => new HttpsError(code, message);
   async function request(path, options = {}, allowUnauthorized = false) {
     let response;
-    try { response = await fetchImpl(ROOT + path, { ...options, redirect: "error", signal: AbortSignal.timeout(12000) }); }
+    try { response = await fetchImpl(ROOT + path, { ...options, headers: { ...options.headers, "User-Agent": LICHESS_USER_AGENT }, redirect: "error", signal: AbortSignal.timeout(12000) }); }
     catch (_) { throw error("unavailable", "Lichess is temporarily unavailable. Try again."); }
     if (response.status === 429) throw error("resource-exhausted", "Lichess rate limit reached. Wait at least 60 seconds before retrying.");
     if (response.status === 401 && allowUnauthorized) return response;
@@ -151,4 +152,4 @@ async function readLichessCredential(db, uid, secret, now) {
   return unseal(record, uid, keyBytes(secret));
 }
 
-module.exports = { createLichessConnectionHandler, allowedCallback, readLichessCredential };
+module.exports = { createLichessConnectionHandler, allowedCallback, readLichessCredential, LICHESS_USER_AGENT };

@@ -4397,6 +4397,8 @@
 .gr-page-refresh .gr-sidebar-view-moves:has(.gr-variation-line) .gr-move-list { min-height: 0; overflow-y: auto; }
 .gr-page-refresh .gr-sidebar-view-moves .gr-moves-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin: 0; }
 .gr-page-refresh .gr-variation-return { font-size: 11px; padding: 4px 7px; white-space: nowrap; }
+.gr-page-refresh .gr-review-moment-toggle[aria-pressed="true"] { color: var(--cd-gold); border-color: var(--cd-gold); background: rgba(244, 202, 66, .10); }
+.gr-page-refresh .gr-review-moment-toggle:focus-visible { outline: 2px solid var(--cd-gold); outline-offset: 2px; }
 .gr-page-refresh .gr-variation-line { flex-wrap: nowrap; overflow-x: auto; min-width: 0; padding: 2px 0 4px; gap: 4px; scrollbar-width: thin; }
 .gr-page-refresh .gr-variation-line > span { flex: 0 0 auto; font-size: 10px; }
 .gr-page-refresh .gr-variation-line button { white-space: nowrap; flex: 0 0 auto; font-size: 11px; padding: 4px 5px; }

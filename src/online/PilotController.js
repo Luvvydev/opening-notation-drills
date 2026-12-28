@@ -8,6 +8,9 @@ const isRealtimeStandard = game => game?.variant?.key === "standard" &&
 // A browser can close its reader before Lichess releases the server-side seek.
 // This conservative pilot interval is not a server acknowledgement.
 export const SEEK_RELEASE_GRACE_MS = 10000;
+export const LIVE_RECONNECT_DELAYS_MS = [1000, 3000, 7000];
+const LIVE_STABLE_MS = 30000;
+export const LIVE_CONNECT_TIMEOUT_MS = 12000;
 
 export class PilotController {
   constructor(session, onChange, isOwner = () => true) {
@@ -19,6 +22,8 @@ export class PilotController {
     this.alive = true;
     this.chatSequence = 0;
     this.controllers = new Set();
+    this.liveReconnectAttempts = 0;
+    this.liveConnectedAt = null;
   }
 
   current() { return this.alive && this.isOwner(); }
@@ -42,11 +47,48 @@ export class PilotController {
     return lichessRequest(path, { ...options, token: this.session.token });
   }
 
-  fail(error) {
+  fail(error, reconnecting = false) {
     if (!this.current()) return;
     this.update({ phase: "recover", connected: false, pending: false, optimistic: null, premove: null,
-      cancelingSeek: false, queuedSearch: null, coolingDown: false, needsAuthorization: error?.status === 401,
+      cancelingSeek: false, queuedSearch: null, coolingDown: false, reconnecting, chatSending: false, needsAuthorization: error?.status === 401,
       error: error?.message || "Online connection was interrupted. Reconnect before continuing." });
+  }
+
+  clearLiveReconnect() {
+    clearTimeout(this.liveReconnectTimer);
+    this.liveReconnectTimer = null;
+  }
+
+  failLiveGame(error) {
+    const id = this.state.gameId;
+    if (!this.current() || !validGameId(id) || this.state.phase === "finished") return;
+    // Discard unconfirmed local moves and commands. Recovery only opens a new
+    // stream and never resubmits a move, resignation or draw action.
+    this.clearLiveReconnect();
+    this.clearCommandTimer();
+    if (this.gameStream) this.gameStream.abort();
+    if (this.command) this.command.ctrl.abort();
+    this.command = null;
+    if (this.chatRequest) this.chatRequest.abort();
+    this.chatRequest = null;
+    if (this.liveConnectedAt !== null && Date.now() - this.liveConnectedAt >= LIVE_STABLE_MS) {
+      this.liveReconnectAttempts = 0;
+    }
+    this.liveConnectedAt = null;
+    const status = error?.status;
+    const retryable = error?.retryable !== false && (status == null || status === 429 || status >= 500);
+    const retryDelay = retryable ? LIVE_RECONNECT_DELAYS_MS[this.liveReconnectAttempts] : undefined;
+    if (retryDelay !== undefined) {
+      this.liveReconnectAttempts += 1;
+      const delay = Math.max(retryDelay, getPilotCooldownMs(), status === 429 ? 60000 : 0);
+      this.liveReconnectTimer = setTimeout(() => {
+        this.liveReconnectTimer = null;
+        if (this.current() && this.state.phase === "recover" && this.state.gameId === id) void this.openGame(id, true);
+      }, delay);
+      this.fail({ status, message: status === 429 ? "Lichess rate limit reached. Reconnecting after the cooldown." : "Connection interrupted. Reconnecting automatically…" }, true);
+    } else {
+      this.fail(error);
+    }
   }
 
   async start() {
@@ -265,14 +307,20 @@ export class PilotController {
     if (!queue.posted && !this.eventStream?.opened) this.closeEventStream();
   }
 
-  async openGame(id) {
+  async openGame(id, automatic = false) {
     if (!this.current() || !validGameId(id)) return;
+    this.clearLiveReconnect();
+    if (!automatic || this.state.gameId !== id) this.liveReconnectAttempts = 0;
+    this.liveConnectedAt = null;
     this.closeEventStream();
     if (this.ongoingCheck) this.ongoingCheck.abort();
     if (this.gameStream) this.gameStream.abort();
     const ctrl = this.controller();
     this.gameStream = ctrl;
     const active = () => this.current() && this.gameStream === ctrl && !ctrl.signal.aborted;
+    let handshakeTimer;
+    const clearHandshake = () => clearTimeout(handshakeTimer);
+    ctrl.signal.addEventListener("abort", clearHandshake, { once: true });
     this.clearCommandTimer();
     if (this.command) this.command.ctrl.abort();
     this.command = null;
@@ -286,7 +334,7 @@ export class PilotController {
         const key = JSON.stringify([line.username, line.text]);
         replay.set(key, (replay.get(key) || 0) + 1);
       }
-      this.update({ phase: "opening", gameId: id, ...(sameGame ? {} : { game: null, position: null, color: null, chat: [] }), chatSending: false, chatError: "",
+      this.update({ phase: "opening", gameId: id, reconnecting: false, needsAuthorization: false, ...(sameGame ? {} : { game: null, position: null, color: null, chat: [] }), chatSending: false, chatError: "",
         connected: false, pending: false, optimistic: null, premove: null, error: "", cancelingSeek: false, queuedSearch: null, coolingDown: false });
       while (active() && getPilotCooldownMs() > 0) {
         await new Promise(resolve => {
@@ -300,15 +348,25 @@ export class PilotController {
         });
       }
       if (!active()) return;
+      handshakeTimer = setTimeout(() => {
+        if (active()) this.failLiveGame(new Error("Lichess did not return the initial game state. Reconnect to try again."));
+      }, LIVE_CONNECT_TIMEOUT_MS);
       const response = await this.request("/api/board/game/stream/" + id, {
         signal: ctrl.signal, accept: "application/x-ndjson"
       });
+      if (!active()) return;
+      let receivedFull = false;
       await readNdjson(response, event => {
         if (!active()) return;
         if (event.type === "gameFull") {
           const color = playerColor(event, this.session.account.id);
-          if (!color || event.id !== id || !isRealtimeStandard(event)) throw new Error("This game is outside the supported pilot format. Finish it on Lichess.");
+          if (!color || event.id !== id || !isRealtimeStandard(event)) {
+            throw Object.assign(new Error("This game is outside the supported pilot format. Finish it on Lichess."), { retryable: false });
+          }
+          receivedFull = true;
+          clearHandshake();
           this.applyGame(event, color);
+          if (this.state.phase === "playing" && this.liveConnectedAt === null) this.liveConnectedAt = Date.now();
           if (this.state.phase === "finished") ctrl.abort();
         } else if (event.type === "chatLine" && event.room === "player") {
           if (typeof event.username !== "string" || typeof event.text !== "string" || !event.text.trim()) return;
@@ -317,15 +375,17 @@ export class PilotController {
           this.update({ chat: [...(this.state.chat || []), { id: ++this.chatSequence, username: event.username.slice(0, 80), text: event.text.slice(0, 1000) }].slice(-200) });
         } else if (event.type === "gameState") {
           replay.clear();
-          if (!this.state.game) throw new Error("Missing initial game state. Reconnect.");
+          if (!receivedFull || !this.state.game) throw new Error("Missing initial game state. Reconnect.");
           this.applyGame({ ...this.state.game, state: event }, this.state.color);
           if (this.state.phase === "finished") ctrl.abort();
         }
       }, ctrl.signal);
-      if (active() && this.state.phase !== "finished") this.fail(new Error("Game stream closed. Reconnect to recover the authoritative position."));
+      if (active() && this.state.phase !== "finished") this.failLiveGame(new Error("Game stream closed. Reconnect to recover the authoritative position."));
     } catch (error) {
-      if (active()) this.fail(error);
+      if (active()) this.failLiveGame(error);
     } finally {
+      clearHandshake();
+      ctrl.signal.removeEventListener("abort", clearHandshake);
       if (this.gameStream === ctrl) this.gameStream = null;
       this.release(ctrl);
     }
@@ -452,14 +512,13 @@ export class PilotController {
       } else {
         this.commandTimer = setTimeout(() => {
           if (!this.current() || this.command !== command) return;
-          this.fail(new Error("Awaiting Lichess confirmation. Reconnect to check the game; no move will be resent."));
-          if (this.gameStream) this.gameStream.abort();
+          this.failLiveGame(new Error("Awaiting Lichess confirmation. Reconnect to check the game; no move will be resent."));
         }, 10000);
       }
     } catch (error) {
       if (this.current() && this.command === command) {
         if (command.confirmed) { this.command = null; this.update({ pending: false }); this.tryPremove(); }
-        else { if (this.gameStream) this.gameStream.abort(); this.fail(error); }
+        else this.failLiveGame(error);
       }
     } finally { this.release(ctrl); }
   }
@@ -484,6 +543,7 @@ export class PilotController {
 
   stop() {
     this.alive = false;
+    this.clearLiveReconnect();
     if (this.queue?.finishWait) this.queue.finishWait();
     this.closeEventStream();
     this.clearCommandTimer();

@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { Link, MemoryRouter } from 'react-router-dom';
 import GameReview from './GameReview';
 import { httpsCallable } from 'firebase/functions';
@@ -10,7 +10,8 @@ jest.mock('../firebase', () => ({ auth: { currentUser: { uid: 'test-user' } }, f
 jest.mock('firebase/functions', () => ({ httpsCallable: jest.fn() }));
 
 jest.mock('./TopNav', () => () => null);
-jest.mock('chessboardjsx', () => () => <div>Chessboard</div>);
+let mockReviewBoard;
+jest.mock('chessboardjsx', () => props => { mockReviewBoard = props; return <div>Chessboard</div>; });
 jest.mock('../utils/trackEvent', () => ({ trackEvent: jest.fn(), getExperimentVariant: () => 'control' }));
 
 const originalFetch = window.fetch;
@@ -122,4 +123,31 @@ test.each([null, { uid: 'test-user' }])('pack creation is gated for nonmembers %
   expect(searches).not.toHaveBeenCalled();
   expect(view.getByText('View Premium').getAttribute('href')).toBe('/about');
   view.unmount();
+});
+
+
+test('computer play treats same-square and off-board drops as cancellations without suppressing illegal move audio', async () => {
+  const played = [];
+  jest.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(function () {
+    played.push(this.src);
+    return Promise.resolve();
+  });
+  const screen = render(<MemoryRouter initialEntries={['/my-games?mode=play']}><GameReview /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Play White' }));
+  await screen.findByRole('button', { name: 'Resign' });
+  expect(typeof mockReviewBoard.onDrop).toBe('function');
+  played.length = 0;
+  const position = mockReviewBoard.position;
+  act(() => { void mockReviewBoard.onDrop({ sourceSquare: 'e2', targetSquare: 'e2', piece: 'wP' }); });
+  act(() => { void mockReviewBoard.onDrop({ sourceSquare: 'e2', targetSquare: null, piece: 'wP' }); });
+  act(() => { void mockReviewBoard.onDrop({ sourceSquare: 'e2', targetSquare: 'offboard', piece: 'wP' }); });
+  act(() => mockReviewBoard.onSquareClick('e2'));
+  act(() => mockReviewBoard.onSquareClick('e2'));
+  expect(played).toEqual([]);
+  expect(mockReviewBoard.position).toBe(position);
+  act(() => { void mockReviewBoard.onDrop({ sourceSquare: 'e2', targetSquare: 'e5', piece: 'wP' }); });
+  expect(played).toHaveLength(1);
+  expect(played[0]).toMatch(/illegal\.mp3$/);
+  expect(mockReviewBoard.position).toBe(position);
+  expect(searches).not.toHaveBeenCalled();
 });

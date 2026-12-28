@@ -1,4 +1,4 @@
-const { readLichessCredential } = require("./lichessConnection");
+const { readLichessCredential, LICHESS_USER_AGENT } = require("./lichessConnection");
 
 const GAME_ID = /^[A-Za-z0-9]{8}$/;
 const RELEASE_AT = Date.UTC(2026, 11, 27);
@@ -40,7 +40,7 @@ function createMultiplayerProgressionHandler({ db, service, HttpsError, getSecre
     let response;
     try {
       response = await fetchImpl("https://lichess.org/game/export/" + data.gameId + "?clocks=false&evals=false&opening=false", {
-        headers: { Accept: "application/json", Authorization: "Bearer " + credential.token },
+        headers: { Accept: "application/json", Authorization: "Bearer " + credential.token, "User-Agent": LICHESS_USER_AGENT },
         redirect: "error", signal: AbortSignal.timeout(12000)
       });
     } catch (_) { throw new HttpsError("unavailable", "Game verification unavailable."); }

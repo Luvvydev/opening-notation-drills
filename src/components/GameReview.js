@@ -38,6 +38,7 @@ import { withCheckHighlight } from './liveGameFeedback';
 import { BoardAnnotations, useBoardAnnotations, withAnnotationHighlights } from './OnlineBoardAnnotations';
 import { premoveChoices } from '../online/lichessPosition';
 import { getReviewTeaching, getReviewSkills, reviewColors } from '../review/reviewTeaching';
+import { getKeyReviewPlies, stepReviewPly } from '../review/reviewNavigation';
 import { estimateGameRatings } from '../review/gameRating';
 import { buildThreatSession, findMateInOne } from '../review/threatTraining';
 import { getConversionPosition, markWeaknessPractice, saveWeaknessHistory, weaknessCategories } from '../review/weaknessInsights';
@@ -2675,6 +2676,7 @@ function GameReview({ active = true }) {
   const reviewTrackedRef = useRef(false);
   const puzzleTrackedRef = useRef(false);
   const [currentPly, setCurrentPly] = useState(0);
+  const [guidedReview, setGuidedReview] = useState(false);
   const onlineReviewStartPendingRef = useRef(false);
   // A variation never modifies the imported game or its classified moves.
   const [reviewVariation, setReviewVariation] = useState(null);
@@ -3727,6 +3729,7 @@ function GameReview({ active = true }) {
     setGameProgress(0);
     onlineReviewStartPendingRef.current = false;
     setCurrentPly(0);
+    setGuidedReview(false);
     exitReviewVariation();
     setSidebarMode('overview');
     const resolvedOrientation = nextOrientation || parsed.orientation || 'white';
@@ -4583,6 +4586,12 @@ function GameReview({ active = true }) {
 
   const handlePlayDrop = useCallback(async ({ sourceSquare, targetSquare }, fromClick = false) => {
     if (playResult || playViewedPly !== null) return;
+    // Returning a piece or releasing it outside the board cancels the drag.
+    if (!sourceSquare || sourceSquare === targetSquare || typeof targetSquare !== 'string' || !/^[a-h][1-8]$/.test(targetSquare)) {
+      clearPlaySelection();
+      clearPlayDragState();
+      return;
+    }
     const displayed = playFen === 'start' ? new Chess() : new Chess(playFen);
     const color = playOrientation[0];
     if (displayed.turn() !== color) {
@@ -5144,6 +5153,12 @@ function GameReview({ active = true }) {
 
   useReviewBoardWidth({ boardFrameRef, workspaceRef, active, hasLoadedGame, isCompactPractice, showPlayEvaluation, sidebarMode, setBoardWidth });
 
+  const keyReviewPlies = useMemo(() => hasFullReview && !isFullReviewProgressActive
+    ? getKeyReviewPlies(gameData?.moves) : [], [hasFullReview, isFullReviewProgressActive, gameData]);
+  const guidedReviewActive = guidedReview && sidebarMode === 'moves' && !isReviewVariation && keyReviewPlies.length > 0;
+  const stepReview = useCallback((ply, direction) => stepReviewPly(ply, direction, gameData?.moves?.length || 0,
+    guidedReviewActive ? keyReviewPlies : null), [gameData, guidedReviewActive, keyReviewPlies]);
+
   useEffect(() => {
     if (!active) return undefined;
     const onKeyDown = (event) => {
@@ -5203,10 +5218,10 @@ function GameReview({ active = true }) {
       }
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        setCurrentPly((value) => Math.max(0, value - 1));
+        setCurrentPly((value) => stepReview(value, -1));
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
-        setCurrentPly((value) => Math.min(totalMoves, value + 1));
+        setCurrentPly((value) => stepReview(value, 1));
       } else if (event.key === 'Home') {
         event.preventDefault();
         setCurrentPly(0);
@@ -5218,7 +5233,7 @@ function GameReview({ active = true }) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gameData, active, reviewVariation, isPlayMode, isPuzzleMode, isThreatTraining, exitReviewVariation, togglePuzzleHint, goToPreviousPuzzle, goToNextPuzzle, isConversionMode, toggleConversionHint, playStarted, playThinking, playResult, playResultDismissed, playViewedPly, playMoveHistory.length, navigatePlayHistory]);
+  }, [gameData, active, reviewVariation, isPlayMode, isPuzzleMode, isThreatTraining, exitReviewVariation, togglePuzzleHint, goToPreviousPuzzle, goToNextPuzzle, isConversionMode, toggleConversionHint, playStarted, playThinking, playResult, playResultDismissed, playViewedPly, playMoveHistory.length, navigatePlayHistory, stepReview]);
 
   useEffect(() => {
     const headers = gameData && gameData.headers ? gameData.headers : null;
@@ -6153,14 +6168,20 @@ function GameReview({ active = true }) {
                       <button type="button" className="gr-variation-return" onClick={exitReviewVariation}>
                         ↩ Game
                       </button>
-                    ) : <span>{currentPly === 0 ? 'Start' : `${currentPly}/${moveCount}`}</span>}
+                    ) : (
+                      <>
+                        {keyReviewPlies.length > 0 && <button type="button" className="gr-variation-return gr-review-moment-toggle" aria-label="Key moments" aria-pressed={guidedReviewActive}
+                          title="Skip routine moves using the completed game analysis" onClick={() => setGuidedReview(enabled => !enabled)}>Key moments</button>}
+                        <span>{currentPly === 0 ? 'Start' : `${currentPly}/${moveCount}`}</span>
+                      </>
+                    )}
                   </div>
 
                   <div className="gr-control-dock">
                     <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { if (isReviewVariation) exitReviewVariation(); setCurrentPly(0); }} aria-label="Jump to the first move" data-tooltip="Jump to first move">
                       <FontAwesomeIcon icon={faFastBackward} />
                     </button>
-                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { const origin = isReviewVariation ? reviewVariation.originPly : currentPly; if (isReviewVariation) exitReviewVariation(); setCurrentPly(Math.max(0, origin - 1)); }} aria-label="Review the previous move" data-tooltip="Previous move">
+                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { const origin = isReviewVariation ? reviewVariation.originPly : currentPly; if (isReviewVariation) exitReviewVariation(); setCurrentPly(stepReview(origin, -1)); }} aria-label={guidedReviewActive ? "Review the previous key moment" : "Review the previous move"} data-tooltip={guidedReviewActive ? "Previous key moment" : "Previous move"}>
                       <FontAwesomeIcon icon={faStepBackward} />
                     </button>
                     {!isReviewVariation && <button type="button" className="gr-dock-btn gr-dock-btn-primary gr-tooltip-anchor" onClick={() => { if (showPositionLines) setShowPositionLines(false); else { setShowPositionLines(true); analyzeCurrentPosition(); } }} aria-label={showPositionLines ? "Hide engine lines" : "Show engine lines for this position"} aria-pressed={showPositionLines} data-tooltip={showPositionLines ? "Hide engine lines" : "Show engine lines"}>
@@ -6169,7 +6190,7 @@ function GameReview({ active = true }) {
                     {!isReviewVariation && <button type="button" className="gr-dock-btn gr-dock-btn-primary gr-tooltip-anchor" onClick={() => { setShowPositionLines(false); analyzeWholeGame(); }} disabled={engineState === 'analyzing-game'} aria-label="Reanalyze full game" data-tooltip="Reanalyze game">
                       {engineState === 'analyzing-game' ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faChartLine} />}
                     </button>}
-                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { const origin = isReviewVariation ? reviewVariation.originPly : currentPly; if (isReviewVariation) exitReviewVariation(); setCurrentPly(Math.min(moveCount, origin + 1)); }} aria-label="Review the next move" data-tooltip="Next move">
+                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { const origin = isReviewVariation ? reviewVariation.originPly : currentPly; if (isReviewVariation) exitReviewVariation(); setCurrentPly(stepReview(origin, 1)); }} aria-label={guidedReviewActive ? "Review the next key moment" : "Review the next move"} data-tooltip={guidedReviewActive ? "Next key moment" : "Next move"}>
                       <FontAwesomeIcon icon={faStepForward} />
                     </button>
                     <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { if (isReviewVariation) exitReviewVariation(); setCurrentPly(moveCount); }} aria-label="Jump to the final move" data-tooltip="Final move">

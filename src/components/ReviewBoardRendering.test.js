@@ -681,6 +681,20 @@ test('verified Tricky move appears in the overview, board destination badge, mov
     expect(view.getByLabelText('Move 7: Qh5, Tricky').querySelector('.gr-move-badge-tricky').textContent).toBe('!?');
     expect(view.getByText(/If Nf6, Qxf7#/)).toBeTruthy();
     expect(view.container.querySelector('[data-squareid="h5"] [data-testid="wQ-h5"]')).toBeTruthy();
+    const toggle = view.getByRole('button', { name: 'Key moments' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(document.body, { key: 'Home' });
+    fireEvent.click(view.getByRole('button', { name: 'Review the next key moment' }));
+    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('7/9');
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('Start');
+    fireEvent.click(toggle);
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('1/9');
+    fireEvent.click(view.getByLabelText('Move 7: Qh5, Tricky'));
+    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('7/9');
   } finally { view.unmount(); }
 });
 

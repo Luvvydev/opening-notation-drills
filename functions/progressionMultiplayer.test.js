@@ -25,7 +25,7 @@ test("callable ignores client reward claims and checks authoritative export", as
     service: { recordMultiplayerGame: async (uid, evidence) => { recorded++; assert.equal(uid, "uid"); assert.equal(evidence.gameId, game.id); assert.equal(evidence.accountId, "alice"); return { counted: true }; } },
     HttpsError, getSecret: () => "secret", now: () => now,
     readCredential: async () => ({ token: "token", account: { id: "alice" }, credentialId: "a".repeat(32) }),
-    fetchImpl: async (url, opts) => { fetched++; assert.match(url, /\/game\/export\/abcd1234\?/); assert.equal(opts.headers.Authorization, "Bearer token"); return { ok: true, json: async () => game }; }
+    fetchImpl: async (url, opts) => { fetched++; assert.match(url, /\/game\/export\/abcd1234\?/); assert.equal(opts.headers.Authorization, "Bearer token"); assert.equal(opts.headers["User-Agent"], "ChessDrills (https://chessdrills.net)"); return { ok: true, json: async () => game }; }
   });
   const context = { auth: { uid: "uid" } };
   await assert.rejects(handler({ gameId: game.id }, {}), { code: "unauthenticated" });

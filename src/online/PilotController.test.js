@@ -1,4 +1,4 @@
-import { PilotController, SEEK_RELEASE_GRACE_MS } from "./PilotController";
+import { PilotController, SEEK_RELEASE_GRACE_MS, LIVE_RECONNECT_DELAYS_MS, LIVE_CONNECT_TIMEOUT_MS } from "./PilotController";
 import { lichessRequest, readNdjson, drainSeek, readPilotActivity } from "./lichessPilot";
 
 jest.mock("./lichessPilot", () => ({
@@ -247,6 +247,122 @@ test("when a move fails the board locks and reconnect resynchronizes without res
   gameHandler({ ...full, state: { ...state, moves: "e2e4" } });
   expect(controller.state.position.ply).toBe(1);
   expect(lichessRequest.mock.calls.filter(call => call[0].includes("/move/"))).toHaveLength(1);
+});
+
+test("a closed game stream automatically reconnects to the same game without unlocking the old board", async () => {
+  jest.useFakeTimers();
+  let closeStream;
+  readNdjson.mockImplementationOnce((_, receive) => {
+    gameHandler = receive;
+    return new Promise(resolve => { closeStream = resolve; });
+  });
+  const opening = controller.openGame(gameId);
+  await flush();
+  gameHandler({ ...full, state: { ...state, moves: "e2e4 e7e5" } });
+  expect(controller.canMove()).toBe(true);
+  closeStream();
+  await opening;
+  expect(controller.state.phase).toBe("recover");
+  expect(controller.state.reconnecting).toBe(true);
+  expect(controller.canMove()).toBe(false);
+  expect(controller.state.position.ply).toBe(2);
+  jest.advanceTimersByTime(LIVE_RECONNECT_DELAYS_MS[0]);
+  await flush();
+  expect(controller.state.phase).toBe("opening");
+  expect(controller.canMove()).toBe(false);
+  gameHandler({ ...full, state: { ...state, moves: "e2e4 e7e5 g1f3" } });
+  expect(controller.state.phase).toBe("playing");
+  expect(controller.state.position.ply).toBe(3);
+  expect(lichessRequest.mock.calls.map(call => call[0])).toEqual([
+    "/api/board/game/stream/" + gameId, "/api/board/game/stream/" + gameId
+  ]);
+});
+
+test("uncertain move recovery only fetches the game and never resubmits the move", async () => {
+  jest.useFakeTimers();
+  void controller.openGame(gameId);
+  await flush();
+  gameHandler(full);
+  lichessRequest.mockRejectedValueOnce(new Error("Network error"));
+  await controller.move("e2e4");
+  expect(controller.state.phase).toBe("recover");
+  expect(controller.state.optimistic).toBeNull();
+  expect(controller.canMove()).toBe(false);
+  jest.advanceTimersByTime(LIVE_RECONNECT_DELAYS_MS[0]);
+  await flush();
+  expect(controller.canMove()).toBe(false);
+  gameHandler({ ...full, state: { ...state, moves: "e2e4" } });
+  expect(controller.state.position.ply).toBe(1);
+  expect(lichessRequest.mock.calls.filter(call => call[0].includes("/move/"))).toHaveLength(1);
+});
+
+test("live reconnects are bounded and a missing initial gameFull cannot unlock a cached state", async () => {
+  jest.useFakeTimers();
+  void controller.openGame(gameId);
+  await flush();
+  gameHandler(full);
+  lichessRequest.mockRejectedValueOnce(new Error("Network error"));
+  await controller.move("e2e4");
+  readNdjson.mockImplementationOnce(async (_, receive) => receive({ ...state, moves: "e2e4" }));
+  jest.advanceTimersByTime(LIVE_RECONNECT_DELAYS_MS[0]);
+  await flush();
+  expect(controller.state.phase).toBe("recover");
+  expect(controller.state.position.ply).toBe(0);
+  expect(controller.canMove()).toBe(false);
+  lichessRequest.mockRejectedValue(Object.assign(new Error("Service unavailable"), { status: 503 }));
+  for (const delay of LIVE_RECONNECT_DELAYS_MS.slice(1)) {
+    jest.advanceTimersByTime(delay);
+    await flush();
+  }
+  expect(controller.state.phase).toBe("recover");
+  expect(controller.state.reconnecting).toBe(false);
+  const calls = lichessRequest.mock.calls.length;
+  jest.advanceTimersByTime(120000);
+  await flush();
+  expect(lichessRequest.mock.calls).toHaveLength(calls);
+});
+
+test("the live stream handshake times out and manual reconnect cancels the scheduled retry", async () => {
+  jest.useFakeTimers();
+  void controller.openGame(gameId);
+  await flush();
+  expect(controller.state.phase).toBe("opening");
+  jest.advanceTimersByTime(LIVE_CONNECT_TIMEOUT_MS);
+  await flush();
+  expect(controller.state.phase).toBe("recover");
+  expect(controller.state.reconnecting).toBe(true);
+  void controller.reconnect();
+  await flush();
+  gameHandler(full);
+  jest.advanceTimersByTime(LIVE_RECONNECT_DELAYS_MS[0]);
+  await flush();
+  expect(controller.state.phase).toBe("playing");
+  expect(lichessRequest.mock.calls.filter(call => call[0].includes("/stream/"))).toHaveLength(2);
+});
+
+test("live recovery honors rate limits and stops retrying on authorization errors or controller teardown", async () => {
+  jest.useFakeTimers();
+  lichessRequest.mockRejectedValueOnce(Object.assign(new Error("Rate limit"), { status: 429 }));
+  await controller.openGame(gameId);
+  expect(controller.state.reconnecting).toBe(true);
+  jest.advanceTimersByTime(59999);
+  await flush();
+  expect(lichessRequest.mock.calls).toHaveLength(1);
+  lichessRequest.mockRejectedValueOnce(Object.assign(new Error("Unauthorized"), { status: 401 }));
+  jest.advanceTimersByTime(1);
+  await flush();
+  expect(controller.state.needsAuthorization).toBe(true);
+  expect(controller.state.reconnecting).toBe(false);
+  jest.advanceTimersByTime(120000);
+  await flush();
+  expect(lichessRequest.mock.calls).toHaveLength(2);
+  lichessRequest.mockRejectedValueOnce(new Error("Network error"));
+  await controller.reconnect();
+  expect(controller.state.reconnecting).toBe(true);
+  controller.stop();
+  jest.advanceTimersByTime(120000);
+  await flush();
+  expect(lichessRequest.mock.calls).toHaveLength(3);
 });
 
 test("premove is displayed locally, waits for opponent, revalidates and sends once", async () => {
