@@ -26,6 +26,10 @@ import {
   faTrophy,
   faUpload,
   faArrowLeft,
+  faArrowRight,
+  faLightbulb,
+  faStar,
+  faPause,
   faUser,
 } from '@fortawesome/free-solid-svg-icons';
 import TopNav from './TopNav';
@@ -38,7 +42,7 @@ import { withCheckHighlight } from './liveGameFeedback';
 import { BoardAnnotations, useBoardAnnotations, withAnnotationHighlights } from './OnlineBoardAnnotations';
 import { premoveChoices } from '../online/lichessPosition';
 import { getReviewTeaching, getReviewSkills, reviewColors } from '../review/reviewTeaching';
-import { getKeyReviewPlies, stepReviewPly } from '../review/reviewNavigation';
+import { getKeyReviewPlies, stepReviewPly, GUIDED_REVIEW_STEP_MS, getReviewAlternative, getReviewContinuation } from '../review/reviewNavigation';
 import { estimateGameRatings } from '../review/gameRating';
 import { buildThreatSession, findMateInOne } from '../review/threatTraining';
 import { getConversionPosition, markWeaknessPractice, saveWeaknessHistory, weaknessCategories } from '../review/weaknessInsights';
@@ -1729,8 +1733,10 @@ function BoardOverlay({ move, orientation, classification, boardSize, hideTeachi
     : getArrowPath(bestFrom, bestTo);
   const displayClassification = getDisplayClassification(move);
   const isTricky = displayClassification === 'tricky';
-  const badgeLeft = isTricky ? clamp(playedBadge.x, 14, boardSize - 14) : playedBadge.left;
-  const badgeTop = isTricky ? clamp(playedBadge.y, 14, boardSize - 14) : playedBadge.top;
+  const badgeSize = clamp(cellSize * 0.34, 22, 36);
+  const badgeInset = badgeSize / 2 + 2;
+  const badgeLeft = clamp(playedBadge.x, badgeInset, boardSize - badgeInset);
+  const badgeTop = clamp(playedBadge.y, badgeInset, boardSize - badgeInset);
   const calloutInset = clamp(cellSize * 0.53, 32, 50);
   const calloutLeft = isTricky ? clamp(playedTo.x, calloutInset, boardSize - calloutInset) : playedTo.x;
   const badgeText = displayClassification === 'tricky' ? '!?' : move.classification === 'miss' ? '×' : move.classification === 'good' ? '✓' : move.classification === 'book'
@@ -1784,7 +1790,7 @@ function BoardOverlay({ move, orientation, classification, boardSize, hideTeachi
         </svg>
       ) : null}
       {classification ? (
-        <div key={`${move.ply}-${displayClassification}`} className={`gr-board-corner-badge gr-board-corner-badge-${className}`} style={{ left: badgeLeft, top: badgeTop }}>
+        <div key={`${move.ply}-${displayClassification}`} className={`gr-board-corner-badge gr-board-corner-badge-${className}`} style={{ left: badgeLeft, top: badgeTop, width: badgeSize, minWidth: badgeSize, height: badgeSize, padding: 0, fontSize: badgeSize * 0.43 }}>
           {badgeText}
         </div>
       ) : null}
@@ -1968,17 +1974,22 @@ function takeFinishedPreview(pgn, color, uid) {
   return preview?.pgn === pgn && preview.color === color && preview.uid === uid ? preview : null;
 }
 
-function OverviewEvaluationGraph({ positions, moves }) {
+function OverviewEvaluationGraph({ positions, moves, selectedPly, onNavigate }) {
   if (!positions?.length || positions.some(p => !p?.lines?.length)) return null;
   const points = positions.map((p,i) => [i * 320 / Math.max(1, positions.length-1), 76 * (1-getPositionWinPercentage(p)/100)]);
   const path = points.map(p => p.join(',')).join(' ');
-  return <div className="gr-overview-graph">
+  const selected = Number.isInteger(selectedPly) ? points[clamp(selectedPly, 0, points.length - 1)] : null;
+  return <div className={`gr-overview-graph${onNavigate ? ' gr-review-timeline' : ''}`}>
     <svg viewBox="0 0 320 76" preserveAspectRatio="none" role="img" aria-label="Evaluation throughout the game, White advantage above the midpoint and Black below">
       <polygon points={`0,76 ${path} 320,76`} fill="#d5d9de" />
       <line x1="0" x2="320" y1="38" y2="38" stroke="#858b94" />
       <polyline points={path} fill="none" stroke="#fff" strokeWidth="1.3" />
       {moves.map((m,i) => ['blunder','mistake','miss','brilliant','critical','tricky'].includes(getDisplayClassification(m)) && points[i+1] ? <circle key={i} cx={points[i+1][0]} cy={points[i+1][1]} r="2.5" fill={reviewColors[getDisplayClassification(m)] || '#e5b64e'} /> : null)}
+      {selected && <g className="gr-review-timeline-marker" aria-hidden="true"><line x1={selected[0]} x2={selected[0]} y1="0" y2="76" stroke="#f4c542" strokeWidth="2" /><circle cx={selected[0]} cy={clamp(selected[1], 4, 72)} r="4" fill="#f4c542" stroke="#211f24" strokeWidth="1" /></g>}
     </svg>
+    {onNavigate && <input type="range" min="0" max={positions.length - 1} step="1" value={clamp(selectedPly || 0, 0, positions.length - 1)}
+      aria-label="Navigate game evaluation timeline" aria-valuetext={selectedPly ? `Move ${selectedPly} of ${positions.length - 1}` : 'Starting position'}
+      onChange={event => onNavigate(Number(event.target.value))} />}
   </div>;
 }
 
@@ -2533,7 +2544,15 @@ function GameReview({ active = true }) {
   const reviewTrackedRef = useRef(false);
   const puzzleTrackedRef = useRef(false);
   const [currentPly, setCurrentPly] = useState(0);
-  const [guidedReview, setGuidedReview] = useState(false);
+  const [guidedPlayback, setGuidedPlayback] = useState(null);
+  const guidedPlaybackRef = useRef(null);
+  const reviewMoveListRef = useRef(null);
+  const [explainedMove, setExplainedMove] = useState(null);
+  const stopGuidedPlayback = useCallback(() => {
+    if (!guidedPlaybackRef.current) return;
+    guidedPlaybackRef.current = null;
+    setGuidedPlayback(null);
+  }, []);
   const onlineReviewStartPendingRef = useRef(false);
   // A variation never modifies the imported game or its classified moves.
   const [reviewVariation, setReviewVariation] = useState(null);
@@ -3211,6 +3230,7 @@ function GameReview({ active = true }) {
   }, []);
 
   const handleReviewMove = useCallback(({ sourceSquare, targetSquare }) => {
+    stopGuidedPlayback();
     if (!gameData || !gameData.positions || isPlayMode || isPuzzleMode || engineState === 'analyzing-game') return;
     const startingFen = reviewVariation ? variationFen : gameData.positions[currentPly]?.fen;
     if (!startingFen) return;
@@ -3241,9 +3261,10 @@ function GameReview({ active = true }) {
       });
     }
     playSfx(/[+#]$/.test(move.san || '') ? 'check' : move.promotion ? 'promote' : isCaptureLike(move) ? 'capture' : 'moveSelf', true);
-  }, [currentPly, engineState, gameData, isPlayMode, isPuzzleMode, playSfx, reviewVariation, variationFen]);
+  }, [currentPly, engineState, gameData, isPlayMode, isPuzzleMode, playSfx, reviewVariation, variationFen, stopGuidedPlayback]);
 
   const handleReviewSquareClick = useCallback((square) => {
+    stopGuidedPlayback();
     if (!gameData || isPlayMode || isPuzzleMode) return;
     const fen = variationFen || gameData.positions?.[currentPly]?.fen;
     if (!fen) return;
@@ -3256,7 +3277,7 @@ function GameReview({ active = true }) {
     if (!variationSelectedSquare) return;
     handleReviewMove({ sourceSquare: variationSelectedSquare, targetSquare: square });
     setVariationSelectedSquare(null);
-  }, [currentPly, gameData, handleReviewMove, isPlayMode, isPuzzleMode, variationFen, variationSelectedSquare]);
+  }, [currentPly, gameData, handleReviewMove, isPlayMode, isPuzzleMode, variationFen, variationSelectedSquare, stopGuidedPlayback]);
 
   // Analyze the position before the selected branch move first. This lets us
   // report the engine's preferred alternative, not its reply to the move played.
@@ -3584,7 +3605,8 @@ function GameReview({ active = true }) {
     setGameProgress(0);
     onlineReviewStartPendingRef.current = false;
     setCurrentPly(0);
-    setGuidedReview(false);
+    stopGuidedPlayback();
+    setExplainedMove(null);
     exitReviewVariation();
     setSidebarMode('overview');
     const resolvedOrientation = nextOrientation || parsed.orientation || 'white';
@@ -3604,7 +3626,7 @@ function GameReview({ active = true }) {
     setPuzzleHintOpen(false);
     setPuzzleShowSolution(false);
     setStatusMessage('Game loaded.');
-  }, [exitReviewVariation, stopPoolSearches]);
+  }, [exitReviewVariation, stopPoolSearches, stopGuidedPlayback]);
 
   const saveToTraining = useCallback(async (game, puzzles, analysis, uid, automatic = false) => {
     const requests = saveRequestsRef.current;
@@ -5010,9 +5032,90 @@ function GameReview({ active = true }) {
 
   const keyReviewPlies = useMemo(() => hasFullReview && !isFullReviewProgressActive
     ? getKeyReviewPlies(gameData?.moves) : [], [hasFullReview, isFullReviewProgressActive, gameData]);
-  const guidedReviewActive = guidedReview && sidebarMode === 'moves' && !isReviewVariation && keyReviewPlies.length > 0;
-  const stepReview = useCallback((ply, direction) => stepReviewPly(ply, direction, gameData?.moves?.length || 0,
-    guidedReviewActive ? keyReviewPlies : null), [gameData, guidedReviewActive, keyReviewPlies]);
+  const reviewMoveCount = gameData?.moves?.length || 0;
+  const alternative = useMemo(() => getReviewAlternative(currentMove, currentPly - 1), [currentMove, currentPly]);
+  const explanationLine = useMemo(() => getReviewContinuation(currentMove?.afterFen, currentMove?.evaluationAfter), [currentMove]);
+  const explanationOpen = Boolean(currentMove && explainedMove === currentMove);
+  const reviewEvaluation = isReviewVariation
+    ? (variationFeedback?.cursor === reviewVariation.cursor ? variationFeedback.evaluationAfter : variationEval)
+    : gameAnalysis?.positions?.[currentPly] || currentMove?.evaluationAfter;
+  const reviewScore = reviewEvaluation?.lines?.[0];
+  const reviewScoreLabel = Number.isFinite(reviewScore?.mate) ? `${reviewScore.mate < 0 ? '-' : '+'}M${Math.abs(reviewScore.mate)}`
+    : Number.isFinite(reviewScore?.cp) ? `${reviewScore.cp > 0 ? '+' : ''}${(reviewScore.cp / 100).toFixed(2)}` : '';
+
+  const navigateReviewTo = useCallback((ply) => {
+    stopGuidedPlayback();
+    exitReviewVariation();
+    setVariationSelectedSquare(null);
+    setCurrentPly(clamp(ply, 0, reviewMoveCount));
+  }, [stopGuidedPlayback, exitReviewVariation, reviewMoveCount]);
+
+  const navigateReviewStep = useCallback((direction) => {
+    stopGuidedPlayback();
+    if (reviewVariation) {
+      exitReviewVariation();
+      setCurrentPly(stepReviewPly(reviewVariation.originPly, direction, reviewMoveCount));
+    } else {
+      setVariationSelectedSquare(null);
+      setCurrentPly(ply => stepReviewPly(ply, direction, reviewMoveCount));
+    }
+  }, [stopGuidedPlayback, reviewVariation, exitReviewVariation, reviewMoveCount]);
+
+  const playNextReviewMoment = useCallback(() => {
+    if (guidedPlaybackRef.current) {
+      stopGuidedPlayback();
+      return;
+    }
+    if (!active || sidebarMode !== 'moves' || !hasFullReview || isFullReviewProgressActive || currentPly >= reviewMoveCount) return;
+    const target = keyReviewPlies.find(ply => ply > currentPly) ?? reviewMoveCount;
+    if (target <= currentPly) return;
+    exitReviewVariation();
+    setOptionsOpen(false);
+    setExplainedMove(null);
+    const playback = { game: gameData, target };
+    guidedPlaybackRef.current = playback;
+    setGuidedPlayback(playback);
+  }, [active, sidebarMode, hasFullReview, isFullReviewProgressActive, currentPly, reviewMoveCount, keyReviewPlies, gameData, exitReviewVariation, stopGuidedPlayback]);
+
+  // Schedule from each COMMITTED board position, not a precomputed interval.
+  // This makes every intervening move visible even on slower devices.
+  useLayoutEffect(() => {
+    if (!guidedPlayback) return undefined;
+    if (!active || sidebarMode !== 'moves' || optionsOpen || isReviewVariation ||
+        !hasFullReview || isFullReviewProgressActive || gameData !== guidedPlayback.game || currentPly >= guidedPlayback.target) {
+      stopGuidedPlayback();
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      if (guidedPlaybackRef.current === guidedPlayback) setCurrentPly(currentPly + 1);
+    }, GUIDED_REVIEW_STEP_MS);
+    return () => window.clearTimeout(timer);
+  }, [guidedPlayback, active, sidebarMode, optionsOpen, isReviewVariation, hasFullReview, isFullReviewProgressActive, gameData, currentPly, stopGuidedPlayback]);
+
+  useEffect(() => {
+    const onVisibility = () => { if (document.hidden) stopGuidedPlayback(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => { document.removeEventListener('visibilitychange', onVisibility); guidedPlaybackRef.current = null; };
+  }, [stopGuidedPlayback]);
+
+  useLayoutEffect(() => {
+    const list = reviewMoveListRef.current;
+    const selected = list?.querySelector('.gr-move-cell.is-active, .gr-inline-variation button.is-active');
+    if (!selected) return;
+    const frame = list.getBoundingClientRect();
+    const row = selected.getBoundingClientRect();
+    if (row.top < frame.top) list.scrollTop -= frame.top - row.top;
+    else if (row.bottom > frame.bottom) list.scrollTop += row.bottom - frame.bottom;
+  }, [currentPly, reviewVariation, sidebarMode]);
+
+  const showBestReviewMove = () => {
+    if (!alternative || isReviewVariation) return;
+    stopGuidedPlayback();
+    exitReviewVariation();
+    setExplainedMove(null);
+    setReviewVariation(alternative);
+  };
+
 
   useEffect(() => {
     if (!active) return undefined;
@@ -5061,34 +5164,28 @@ function GameReview({ active = true }) {
         return;
       }
 
-      const totalMoves = gameData && gameData.moves ? gameData.moves.length : 0;
-      if (reviewVariation && !isPlayMode && !isPuzzleMode) {
-        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
-          event.preventDefault();
-          const origin = reviewVariation.originPly;
-          exitReviewVariation();
-          setCurrentPly(event.key === 'Home' ? 0 : event.key === 'End' ? totalMoves : Math.max(0, Math.min(totalMoves, origin + (event.key === 'ArrowLeft' ? -1 : 1))));
-        }
-        return;
-      }
-      if (event.key === 'ArrowLeft') {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (event.key === 'Escape' && guidedPlaybackRef.current) {
         event.preventDefault();
-        setCurrentPly((value) => stepReview(value, -1));
+        stopGuidedPlayback();
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        navigateReviewStep(-1);
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
-        setCurrentPly((value) => stepReview(value, 1));
+        navigateReviewStep(1);
       } else if (event.key === 'Home') {
         event.preventDefault();
-        setCurrentPly(0);
+        navigateReviewTo(0);
       } else if (event.key === 'End') {
         event.preventDefault();
-        setCurrentPly(totalMoves);
+        navigateReviewTo(reviewMoveCount);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gameData, active, reviewVariation, isPlayMode, isPuzzleMode, isThreatTraining, exitReviewVariation, togglePuzzleHint, goToPreviousPuzzle, goToNextPuzzle, isConversionMode, toggleConversionHint, playStarted, playThinking, playResult, playResultDismissed, playViewedPly, playMoveHistory.length, navigatePlayHistory, stepReview]);
+  }, [gameData, active, reviewVariation, isPlayMode, isPuzzleMode, isThreatTraining, exitReviewVariation, togglePuzzleHint, goToPreviousPuzzle, goToNextPuzzle, isConversionMode, toggleConversionHint, playStarted, playThinking, playResult, playResultDismissed, playViewedPly, playMoveHistory.length, navigatePlayHistory, navigateReviewStep, navigateReviewTo, reviewMoveCount, stopGuidedPlayback]);
 
   useEffect(() => {
     const headers = gameData && gameData.headers ? gameData.headers : null;
@@ -5140,6 +5237,7 @@ function GameReview({ active = true }) {
       setCurrentPly(Math.min(1, moveCount));
     }
     onlineReviewStartPendingRef.current = false;
+    setOptionsOpen(false);
     setSidebarMode('moves');
   };
   const reviewBoardFen = isReviewVariation && variationFen ? variationFen : isPlayMode && playStarted ? (playHistoryPosition?.fen() || playFen) : isPuzzleMode && currentPuzzle
@@ -5321,7 +5419,7 @@ function GameReview({ active = true }) {
                 {(hasLoadedGame || isMultiGameTraining) && sidebarMode !== 'load' && sidebarMode !== 'play' && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title={(isPuzzleMode || sidebarMode === 'moves') && canOpenSingleGameViews ? 'Back to overview' : 'Import another game'} aria-label={(isPuzzleMode || sidebarMode === 'moves') && canOpenSingleGameViews ? 'Back to overview' : 'Import another game'} onClick={() => { setSidebarMode((isPuzzleMode || sidebarMode === 'moves') && canOpenSingleGameViews ? 'overview' : 'load'); setOptionsOpen(false); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
                 {isPlayMode && !isConversionMode && user?.uid && lichessPilotEnabled() && <Link className="gr-button gr-options-toggle gr-import-shortcut" title="Back to Play Chess" aria-label="Back to Play Chess" to={ONLINE_PATH}><FontAwesomeIcon icon={faArrowLeft} /></Link>}
                 {isConversionMode && <button type="button" className="gr-button gr-options-toggle gr-import-shortcut" title="Back to mistake training" aria-label="Back to mistake training" onClick={() => { closeEngineBoard(); setSidebarMode('puzzles'); }}><FontAwesomeIcon icon={faArrowLeft} /></button>}
-                <button type="button" className="gr-button gr-options-toggle" onClick={() => setOptionsOpen((value) => !value)} aria-expanded={optionsOpen} aria-controls="gr-workspace-options">Options</button>
+                <button type="button" className="gr-button gr-options-toggle" onClick={() => { stopGuidedPlayback(); setOptionsOpen((value) => !value); }} aria-expanded={optionsOpen} aria-controls="gr-workspace-options">Options</button>
               </div>
             </div>
             {sidebarMode !== 'play' && (
@@ -5393,6 +5491,18 @@ function GameReview({ active = true }) {
                   </button>
                 </div>
 
+                {sidebarMode === 'moves' && hasLoadedGame && !isReviewVariation && (
+                  <div className="gr-review-analysis-options" aria-label="Review analysis tools">
+                    <button type="button" className="gr-button" aria-label={showPositionLines ? "Hide engine lines" : "Show engine lines for this position"} aria-pressed={showPositionLines}
+                      onClick={() => { setOptionsOpen(false); if (showPositionLines) setShowPositionLines(false); else { setShowPositionLines(true); analyzeCurrentPosition(); } }}>
+                      <FontAwesomeIcon icon={engineState === 'analyzing-position' ? faSpinner : faSearch} spin={engineState === 'analyzing-position'} />{showPositionLines ? 'Hide engine lines' : 'Engine lines'}
+                    </button>
+                    <button type="button" className="gr-button" disabled={engineState === 'analyzing-game'} aria-label="Reanalyze full game"
+                      onClick={() => { setOptionsOpen(false); setShowPositionLines(false); analyzeWholeGame(); }}>
+                      <FontAwesomeIcon icon={engineState === 'analyzing-game' ? faSpinner : faChartLine} spin={engineState === 'analyzing-game'} /> Reanalyze
+                    </button>
+                  </div>
+                )}
                 {isPlayMode && (
                   <label className="gr-play-eval-toggle">
                     <input type="checkbox" checked={playShowEvaluation} onChange={(event) => {
@@ -6017,51 +6127,19 @@ function GameReview({ active = true }) {
                 </div>
               ) : (
                 <div className={`gr-sidebar-view gr-sidebar-view-moves${hasFullReview && !isMultiGameTraining && puzzleQueue.length ? ' gr-has-practice-footer' : ''}`}>
-                  <div className="gr-moves-head">
-                    <span>Review</span>
-                    {isReviewVariation ? (
-                      <button type="button" className="gr-variation-return" onClick={exitReviewVariation}>
-                        ↩ Game
-                      </button>
-                    ) : (
-                      <>
-                        {keyReviewPlies.length > 0 && <button type="button" className="gr-variation-return gr-review-moment-toggle" aria-label="Key moments" aria-pressed={guidedReviewActive}
-                          title="Skip routine moves using the completed game analysis" onClick={() => setGuidedReview(enabled => !enabled)}>Key moments</button>}
-                        <span>{currentPly === 0 ? 'Start' : `${currentPly}/${moveCount}`}</span>
-                      </>
-                    )}
-                  </div>
-
-                  <div className="gr-control-dock">
-                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { if (isReviewVariation) exitReviewVariation(); setCurrentPly(0); }} aria-label="Jump to the first move" data-tooltip="Jump to first move">
-                      <FontAwesomeIcon icon={faFastBackward} />
-                    </button>
-                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { const origin = isReviewVariation ? reviewVariation.originPly : currentPly; if (isReviewVariation) exitReviewVariation(); setCurrentPly(stepReview(origin, -1)); }} aria-label={guidedReviewActive ? "Review the previous key moment" : "Review the previous move"} data-tooltip={guidedReviewActive ? "Previous key moment" : "Previous move"}>
-                      <FontAwesomeIcon icon={faStepBackward} />
-                    </button>
-                    {!isReviewVariation && <button type="button" className="gr-dock-btn gr-dock-btn-primary gr-tooltip-anchor" onClick={() => { if (showPositionLines) setShowPositionLines(false); else { setShowPositionLines(true); analyzeCurrentPosition(); } }} aria-label={showPositionLines ? "Hide engine lines" : "Show engine lines for this position"} aria-pressed={showPositionLines} data-tooltip={showPositionLines ? "Hide engine lines" : "Show engine lines"}>
-                      {engineState === 'analyzing-position' ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faSearch} />}
-                    </button>}
-                    {!isReviewVariation && <button type="button" className="gr-dock-btn gr-dock-btn-primary gr-tooltip-anchor" onClick={() => { setShowPositionLines(false); analyzeWholeGame(); }} disabled={engineState === 'analyzing-game'} aria-label="Reanalyze full game" data-tooltip="Reanalyze game">
-                      {engineState === 'analyzing-game' ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faChartLine} />}
-                    </button>}
-                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { const origin = isReviewVariation ? reviewVariation.originPly : currentPly; if (isReviewVariation) exitReviewVariation(); setCurrentPly(stepReview(origin, 1)); }} aria-label={guidedReviewActive ? "Review the next key moment" : "Review the next move"} data-tooltip={guidedReviewActive ? "Next key moment" : "Next move"}>
-                      <FontAwesomeIcon icon={faStepForward} />
-                    </button>
-                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => { if (isReviewVariation) exitReviewVariation(); setCurrentPly(moveCount); }} aria-label="Jump to the final move" data-tooltip="Final move">
-                      <FontAwesomeIcon icon={faFastForward} />
-                    </button>
-                  </div>
-
                   <div className="gr-move-summary">
                     {isReviewVariation ? (
                       <div className="gr-coach-message" role="status" aria-live="polite">
                         <img className="gr-coach-avatar" src={`/coaches/${reviewSettings.coachTheme === 'princess' ? 'princess-coach' : 'learn-coach'}.svg`} alt="ChessDrills coach" />
                         <div className={`gr-insight-bubble gr-insight-bubble-${variationFeedback && variationFeedback.cursor === reviewVariation.cursor ? variationFeedback.move.classification : 'neutral'}`}>
-                          <div className="gr-insight-title">
+                          <div className="gr-review-coach-heading">
+                            {variationFeedback?.cursor === reviewVariation.cursor && <span className={`gr-coach-grade gr-move-badge-${variationFeedback.move.classification}`} aria-hidden="true">{({ best: '★', brilliant: '!!', critical: '!', tricky: '!?', excellent: '!', good: '✓', forced: '→', book: '▣', inaccuracy: '?!', mistake: '?', miss: '×', blunder: '??' })[variationFeedback.move.classification] || '·'}</span>}
+                            <div className="gr-insight-title">
                             {reviewVariation.cursor === 0 ? 'Try a different move' : variationFeedback && variationFeedback.cursor === reviewVariation.cursor
                               ? variationInsight.title
                               : `Analyzing ${reviewVariation.moves[reviewVariation.cursor - 1]}…`}
+                            </div>
+                            {reviewScoreLabel && <span className="gr-coach-evaluation" title="Evaluation from White's perspective">{reviewScoreLabel}</span>}
                           </div>
                           <div className="gr-insight-body">
                             {reviewVariation.cursor === 0 ? 'Play either side to explore a different continuation.' : variationFeedback && variationFeedback.cursor === reviewVariation.cursor
@@ -6074,9 +6152,25 @@ function GameReview({ active = true }) {
                       <div className="gr-coach-message">
                         <img className="gr-coach-avatar" src={`/coaches/${reviewSettings.coachTheme === 'princess' ? 'princess-coach' : 'learn-coach'}.svg`} alt="ChessDrills coach" />
                         <div className={`gr-insight-bubble gr-insight-bubble-${currentInsight.tone || 'neutral'}`}>
-                          <div className="gr-insight-title">{currentInsight.title}</div>
+                          <div className="gr-review-coach-heading">
+                            {currentClassification && <span className={`gr-coach-grade gr-move-badge-${currentClassification.className}`} aria-hidden="true">{({ best: '★', brilliant: '!!', critical: '!', tricky: '!?', excellent: '!', good: '✓', forced: '→', book: '▣', inaccuracy: '?!', mistake: '?', miss: '×', blunder: '??' })[currentClassification.className] || '·'}</span>}
+                            <div className="gr-insight-title">{currentInsight.title}</div>
+                            {reviewScoreLabel && <span className="gr-coach-evaluation" title="Evaluation from White's perspective">{reviewScoreLabel}</span>}
+                          </div>
                           <div className="gr-insight-body">{currentInsight.body}</div>
-                          {reviewTeaching && <div className="gr-teaching-note">{!currentInsight.teachingIncluded && reviewTeaching.text}<button type="button" className="gr-teaching-action" aria-pressed={!teachingHidden} onClick={() => setHiddenTeachingMove(teachingHidden ? null : currentMove)}>{teachingHidden ? `Show ${reviewTeaching.action || 'idea'}` : `Hide ${reviewTeaching.action || 'idea'}`}</button></div>}
+                          {explanationOpen && <div className="gr-review-detail" id="gr-review-explanation">
+                            {reviewTeaching && !currentInsight.teachingIncluded && <div className="gr-teaching-note">{reviewTeaching.text}</div>}
+                            {explanationLine.length > 0 && <div className="gr-review-continuation"><strong>Possible continuation</strong><span>{explanationLine.join(' ')}</span></div>}
+                            {reviewTeaching && <button type="button" className="gr-teaching-action" aria-pressed={!teachingHidden} onClick={() => setHiddenTeachingMove(teachingHidden ? null : currentMove)}>{teachingHidden ? `Show ${reviewTeaching.action || 'idea'}` : `Hide ${reviewTeaching.action || 'idea'}`}</button>}
+                          </div>}
+                        </div>
+                      </div>
+                    ) : hasLoadedGame ? (
+                      <div className="gr-coach-message">
+                        <img className="gr-coach-avatar" src={`/coaches/${reviewSettings.coachTheme === 'princess' ? 'princess-coach' : 'learn-coach'}.svg`} alt="ChessDrills coach" />
+                        <div className="gr-insight-bubble gr-insight-bubble-neutral">
+                          <div className="gr-review-coach-heading"><div className="gr-insight-title">Starting position</div>{reviewScoreLabel && <span className="gr-coach-evaluation" title="Evaluation from White's perspective">{reviewScoreLabel}</span>}</div>
+                          <div className="gr-insight-body">Choose a move or go to the next key moment.</div>
                         </div>
                       </div>
                     ) : null}
@@ -6090,7 +6184,21 @@ function GameReview({ active = true }) {
                     {engineError ? <div className="gr-error">{engineError}</div> : null}
                   </div>
 
-                  <div className="gr-move-list">
+                  <div className="gr-review-coach-actions" aria-label="Coach actions">
+                    <button type="button" className="gr-coach-action" aria-expanded={explanationOpen && !isReviewVariation} aria-controls={explanationOpen && !isReviewVariation ? 'gr-review-explanation' : undefined}
+                      disabled={isReviewVariation || !currentMove || (!reviewTeaching && !explanationLine.length)}
+                      onClick={() => { stopGuidedPlayback(); if (!explanationOpen) setHiddenTeachingMove(null); setExplainedMove(explanationOpen ? null : currentMove); }}><FontAwesomeIcon icon={faLightbulb} /><span>Explain</span></button>
+                    <button type="button" className="gr-coach-action" aria-label="Best" disabled={!alternative || isReviewVariation || isFullReviewProgressActive}
+                      title={!alternative ? 'No different legal best move available' : 'Explore the stronger move'} onClick={showBestReviewMove}><FontAwesomeIcon icon={faStar} /><span>Best</span></button>
+                    <button type="button" className="gr-coach-action gr-coach-next" aria-label={guidedPlayback ? 'Pause guided review' : 'Review the next key moment'} disabled={!hasFullReview || isFullReviewProgressActive || currentPly >= moveCount}
+                      onClick={playNextReviewMoment}><span>{guidedPlayback ? 'Pause' : 'Next'}</span><FontAwesomeIcon icon={guidedPlayback ? faPause : faArrowRight} /></button>
+                  </div>
+                  <div className="gr-moves-head">
+                    <span>Moves</span>
+                    {isReviewVariation ? <button type="button" className="gr-variation-return" onClick={exitReviewVariation}>↩ Game</button>
+                      : <span>{currentPly === 0 ? 'Start' : `${currentPly}/${moveCount}`}</span>}
+                  </div>
+                  <div className="gr-move-list" ref={reviewMoveListRef}>
                     {isReviewVariation && reviewVariation.originPly === 0 ? (
                       <div className="gr-inline-variation" aria-label="Alternative moves from the starting position">
                         <div className="gr-inline-variation-trunk"><span className="gr-inline-variation-label">Alternative from start</span></div>
@@ -6105,7 +6213,7 @@ function GameReview({ active = true }) {
                         const branch = isReviewVariation && Math.floor((reviewVariation.originPly - 1) / 2) === rowIndex && reviewVariation.originPly > 0;
                         return (
                           <React.Fragment key={rowIndex}>
-                          <div className="gr-move-row">
+                          <div className={`gr-move-row${rowIndex % 2 === 0 ? ' gr-move-row-alt' : ''}`}>
                             <div className="gr-move-number">{rowIndex + 1}</div>
                             {[whiteMove, blackMove].map((move) => {
                               if (!move) {
@@ -6129,7 +6237,8 @@ function GameReview({ active = true }) {
                                   title={`${move.san}: ${meta ? meta.label : 'Not analysed'}`}
                                   data-tooltip={`${move.san}: ${meta ? meta.label : 'Not classified'}`}
                                   aria-label={`Move ${move.ply}: ${move.san}, ${meta ? meta.label : 'not classified'}`}
-                                  onClick={() => { exitReviewVariation(); setCurrentPly(move.ply); }}
+                                  aria-current={isActive ? 'step' : undefined}
+                                  onClick={() => navigateReviewTo(move.ply)}
                                 >
                                   <span className="gr-move-san">{move.san}</span>
                                   {meta && ['brilliant', 'critical', 'tricky', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(displayClassification) ? <span className={`gr-move-badge gr-move-badge-${meta.className}`}>{badge}</span> : null}
@@ -6167,9 +6276,18 @@ function GameReview({ active = true }) {
                       <button type="button" onClick={() => setShowPositionLines(false)} aria-label="Hide engine lines" title="Hide engine lines">×</button>
                       {positionEval && positionEval.lines && positionEval.lines.length ? positionEval.lines.map((line, i) => (
                         <div key={i}><strong>{getPositionLabel({ lines: [line] })}</strong> {line.pv.slice(0, 6).join(' ')}</div>
-                      )) : <span>{engineState === 'analyzing-position' ? 'Analyzing…' : 'Choose the magnifying glass to analyze this position.'}</span>}
+                      )) : <span>{engineState === 'analyzing-position' ? 'Analyzing…' : 'Choose Engine lines in Options to analyze this position.'}</span>}
                     </div>
                   )}
+                  {hasFullReview && !isFullReviewProgressActive && <div className="gr-review-graph-area">
+                    <OverviewEvaluationGraph positions={gameAnalysis.positions} moves={gameData.moves} selectedPly={currentPly} onNavigate={navigateReviewTo} />
+                  </div>}
+                  <div className="gr-control-dock gr-review-navigation" aria-label="Move navigation">
+                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => navigateReviewTo(0)} aria-label="Jump to the first move" data-tooltip="Jump to first move"><FontAwesomeIcon icon={faFastBackward} /></button>
+                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => navigateReviewStep(-1)} aria-label="Review the previous move" data-tooltip="Previous move"><FontAwesomeIcon icon={faStepBackward} /></button>
+                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => navigateReviewStep(1)} aria-label="Review the next move" data-tooltip="Next move"><FontAwesomeIcon icon={faStepForward} /></button>
+                    <button type="button" className="gr-dock-btn gr-tooltip-anchor" onClick={() => navigateReviewTo(moveCount)} aria-label="Jump to the final move" data-tooltip="Final move"><FontAwesomeIcon icon={faFastForward} /></button>
+                  </div>
                   {hasFullReview && !isMultiGameTraining && puzzleQueue.length ? (
                     <div className="gr-review-practice-row">
                       <button

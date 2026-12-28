@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, waitForElement, wait } from '@testing-library/react';
+import { act, fireEvent, render, waitForElement, wait } from '@testing-library/react';
 import { Link, MemoryRouter } from 'react-router-dom';
 import ReviewWorkspace from './ReviewWorkspace';
 import * as ChessModule from 'chess.js';
@@ -8,6 +8,7 @@ import { trainingRequest, TRAINING_POSITIONS_ADDED } from '../training/workspace
 import { trackEvent } from '../utils/trackEvent';
 import { getAggressiveRepertoireReply } from '../data/aggressionTraining';
 import * as fairPlayModule from '../review/fairPlayIndicator';
+import { GUIDED_REVIEW_STEP_MS } from '../review/reviewNavigation';
 
 jest.mock('../auth/AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('../training/workspace', () => ({
@@ -461,7 +462,9 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
     expect(view.queryByText('Load a game to review it')).toBeNull();
     const reviewDock = view.container.querySelector('.gr-control-dock');
     const reviewSummary = view.container.querySelector('.gr-move-summary');
-    expect(reviewDock.nextElementSibling).toBe(reviewSummary);
+    expect(reviewSummary.nextElementSibling.className).toBe('gr-review-coach-actions');
+    expect(reviewDock.previousElementSibling.className).toBe('gr-review-graph-area');
+    expect(reviewDock.querySelectorAll('button')).toHaveLength(4);
     expect(view.queryByText(/Saved to Personalized Training|positions added to Personalized Training|Could not save this review/i)).toBeNull();
     const practice = view.getByRole('button', { name: 'Practice missed moves from this game' });
     expect(reviewSummary.contains(practice)).toBe(false);
@@ -681,20 +684,83 @@ test('verified Tricky move appears in the overview, board destination badge, mov
     expect(view.getByLabelText('Move 7: Qh5, Tricky').querySelector('.gr-move-badge-tricky').textContent).toBe('!?');
     expect(view.getByText(/If Nf6, Qxf7#/)).toBeTruthy();
     expect(view.container.querySelector('[data-squareid="h5"] [data-testid="wQ-h5"]')).toBeTruthy();
-    const toggle = view.getByRole('button', { name: 'Key moments' });
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    const moveCount = () => view.container.querySelector('.gr-moves-head').textContent;
+    const timeline = view.getByLabelText('Navigate game evaluation timeline');
+    const next = () => view.getByRole('button', { name: 'Review the next key moment' });
+    const tick = () => act(() => { jest.advanceTimersByTime(GUIDED_REVIEW_STEP_MS); });
+    expect(view.queryByRole('button', { name: 'Key moments' })).toBeNull();
+    expect(timeline.value).toBe('7');
+    expect(view.getByLabelText('Move 7: Qh5, Tricky').getAttribute('aria-current')).toBe('step');
+    fireEvent.click(view.getByRole('button', { name: 'Explain' }));
+    expect(view.getByText('Possible continuation')).toBeTruthy();
+    expect(view.getByText('Possible continuation').nextElementSibling.textContent).toBe('g6');
+    fireEvent.click(view.getByRole('button', { name: 'Explain' }));
+    expect(view.queryByText('Possible continuation')).toBeNull();
+
+    // A guided review must visit every intermediate board position. Each
+    // ordinary key/button press remains a single-ply step.
     fireEvent.keyDown(document.body, { key: 'Home' });
-    fireEvent.click(view.getByRole('button', { name: 'Review the next key moment' }));
-    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('7/9');
-    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
-    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('Start');
-    fireEvent.click(toggle);
-    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
-    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('1/9');
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(next());
+      expect(moveCount()).toContain('Start');
+      expect(view.getByRole('button', { name: 'Pause guided review' })).toBeTruthy();
+      const expectedPieces = [['a3','wP'], ['a6','bP'], ['e4','wP'], ['e5','bP'], ['c4','wB'], ['c6','bN'], ['h5','wQ']];
+      expectedPieces.forEach(([square, piece], index) => {
+        tick();
+        expect(moveCount()).toContain(`${index + 1}/9`);
+        expect(timeline.value).toBe(String(index + 1));
+        expect(view.container.querySelector(`[data-squareid="${square}"] [data-testid="${piece}-${square}"]`)).toBeTruthy();
+      });
+      expect(next()).toBeTruthy();
+      fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+      expect(moveCount()).toContain('6/9');
+      fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+      expect(moveCount()).toContain('7/9');
+      fireEvent.click(view.getByRole('button', { name: 'Review the previous move' }));
+      expect(moveCount()).toContain('6/9');
+      fireEvent.click(view.getByRole('button', { name: 'Review the next move' }));
+      expect(moveCount()).toContain('7/9');
+
+      fireEvent.keyDown(document.body, { key: 'Home' });
+      fireEvent.click(next());
+      tick();
+      fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+      expect(moveCount()).toContain('2/9');
+      act(() => { jest.advanceTimersByTime(2000); });
+      expect(moveCount()).toContain('2/9');
+
+      fireEvent.click(next());
+      fireEvent.click(view.getByRole('button', { name: 'Pause guided review' }));
+      act(() => { jest.advanceTimersByTime(2000); });
+      expect(moveCount()).toContain('2/9');
+
+      fireEvent.click(next());
+      tick();
+      fireEvent.change(timeline, { target: { value: '7' } });
+      act(() => { jest.advanceTimersByTime(2000); });
+      expect(moveCount()).toContain('7/9');
+      expect(timeline.value).toBe('7');
+
+      fireEvent.click(next());
+      tick();
+      expect(moveCount()).toContain('8/9');
+      // If move 8 is itself a key moment, start the next segment to finish.
+      if (!view.queryByRole('button', { name: 'Pause guided review' })) fireEvent.click(next());
+      tick();
+      expect(moveCount()).toContain('9/9');
+      expect(next().disabled).toBe(true);
+    } finally { jest.useRealTimers(); }
+
     fireEvent.click(view.getByLabelText('Move 7: Qh5, Tricky'));
-    expect(view.container.querySelector('.gr-moves-head').textContent).toContain('7/9');
+    expect(moveCount()).toContain('7/9');
+    fireEvent.click(view.getByRole('button', { name: 'Best' }));
+    expect(view.container.querySelector('[data-squareid="f3"] [data-testid="wN-f3"]')).toBeTruthy();
+    expect(view.container.querySelector('[data-squareid="d1"] [data-testid="wQ-d1"]')).toBeTruthy();
+    expect(view.getByLabelText('Move 7: Qh5, Tricky')).toBeTruthy();
+    fireEvent.click(view.getByText('↩ Game'));
+    expect(moveCount()).toContain('7/9');
+    expect(view.container.querySelector('[data-squareid="h5"] [data-testid="wQ-h5"]')).toBeTruthy();
   } finally { view.unmount(); }
 });
 
