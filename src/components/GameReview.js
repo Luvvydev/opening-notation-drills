@@ -31,6 +31,11 @@ import {
   faStar,
   faPause,
   faUser,
+  faBolt,
+  faRocket,
+  faClock,
+  faHourglassHalf,
+  faCalendarAlt,
 } from '@fortawesome/free-solid-svg-icons';
 import TopNav from './TopNav';
 import { OPENING_CATALOG } from '../openings/openingCatalog';
@@ -981,6 +986,7 @@ function formatChessComGames(games, limit = Infinity) {
         isRated: typeof game.rated === 'boolean' ? game.rated : null,
         rated: game.rated === true && (game.rules === 'chess' || !game.rules) && game.time_class !== 'daily',
         movesNb: movesNb ? movesNb * 2 : 0,
+        accuracy: { white: game.accuracies?.white, black: game.accuracies?.black },
         white: {
           name: game.white && game.white.username ? game.white.username : 'White',
           rating: game.white && game.white.rating ? game.white.rating : 0,
@@ -1056,6 +1062,7 @@ async function getLichessUserRecentGames(username, signal, fairPlay = false) {
       isRated: typeof game.rated === 'boolean' ? game.rated : null,
       rated: game.rated === true && game.variant === 'standard' && game.speed !== 'correspondence',
       movesNb: game.moves ? game.moves.split(' ').length : 0,
+      accuracy: { white: game.players?.white?.analysis?.accuracy, black: game.players?.black?.analysis?.accuracy },
       white: {
         name: game.players && game.players.white && game.players.white.user ? game.players.white.user.name : 'White',
         rating: game.players && game.players.white ? game.players.white.rating : 0,
@@ -2005,7 +2012,34 @@ function OverviewAvatar({ name, avatarUrl, searched, won }) {
   );
 }
 
-function RemoteGameList({ games, selectedId, onSelect, loading, openingId, error, emptyMessage, focusUsername }) {
+const historyTimeTypes = {
+  ultrabullet: { icon: faRocket, label: 'UltraBullet', tone: 'bullet' },
+  bullet: { icon: faRocket, label: 'Bullet', tone: 'bullet' },
+  blitz: { icon: faBolt, label: 'Blitz', tone: 'blitz' },
+  rapid: { icon: faClock, label: 'Rapid', tone: 'rapid' },
+  classical: { icon: faHourglassHalf, label: 'Classical', tone: 'classical' },
+  daily: { icon: faCalendarAlt, label: 'Daily', tone: 'daily' },
+  correspondence: { icon: faCalendarAlt, label: 'Correspondence', tone: 'daily' },
+};
+
+function formatHistoryAccuracy(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 100 ? value.toFixed(1) : '—';
+}
+
+function useRemoteReviewAccuracy(gameData, gameAnalysis) {
+  const [reviewedAccuracy, setRemoteReviewAccuracy] = useState({});
+  useEffect(() => {
+    const imported = gameData?.fairPlayImport;
+    if (!imported?.sourceType || !imported.id || !gameAnalysis?.accuracy) return;
+    const key = imported.sourceType + ':' + imported.id;
+    // Keep scores tied to the exact imported game for the current workspace session.
+    setRemoteReviewAccuracy(previous => previous[key] === gameAnalysis.accuracy
+      ? previous : { ...previous, [key]: gameAnalysis.accuracy });
+  }, [gameData, gameAnalysis]);
+  return reviewedAccuracy;
+}
+
+function RemoteGameList({ games, selectedId, onSelect, loading, openingId, error, emptyMessage, focusUsername, reviewedAccuracy }) {
   if (loading) {
     return (
       <div className="gr-remote-state" role="status" aria-live="polite">
@@ -2026,9 +2060,19 @@ function RemoteGameList({ games, selectedId, onSelect, loading, openingId, error
   return (
     <div className="gr-remote-list">
       {error && <div className="gr-error" role="status">{error} Showing available games.</div>}
-      {games.map((game) => {
+      <div className="gr-history-heading" aria-hidden="true">
+        <span>Time</span><span>Players</span><span>Result</span><span>Acc.</span><span>Moves</span><span>Date</span>
+      </div>
+      {games.map((game, index) => {
         const isActive = selectedId === game.id;
         const perspective = getPerspectiveResult(game.result, game, focusUsername);
+        const timeType = historyTimeTypes[String(game.speedClass || '').toLowerCase()] || { icon: faClock, label: 'Game', tone: 'other' };
+        const localAccuracy = reviewedAccuracy[game.sourceType + ':' + game.id];
+        const result = game.result === '1/2-1/2' ? '½–½' : game.result === '1-0' ? '1–0' : game.result === '0-1' ? '0–1' : '—';
+        // Internal counts remain in half moves for Fair Play and training filters.
+        const moveCount = Number.isFinite(game.movesNb) && game.movesNb > 0 ? Math.ceil(game.movesNb / 2) : '—';
+        const descriptionId = 'gr-history-description-' + index;
+        const accuracyFor = side => formatHistoryAccuracy(localAccuracy?.[side] ?? game.accuracy?.[side]);
 
         return (
           <button
@@ -2038,26 +2082,40 @@ function RemoteGameList({ games, selectedId, onSelect, loading, openingId, error
             onClick={() => onSelect(game)}
             disabled={Boolean(openingId)}
             aria-busy={openingId === game.id}
+            aria-pressed={isActive}
             aria-label={`Review ${game.white.name} versus ${game.black.name}`}
+            aria-describedby={descriptionId}
           >
-            <div className="gr-remote-avatars">
-              <PlayerAvatar name={game.white.name} className="gr-remote-avatar" />
-              <PlayerAvatar name={game.black.name} className="gr-remote-avatar gr-remote-avatar-stack" />
-            </div>
-            <div className="gr-remote-copy">
-              <div className="gr-remote-topline">
-                <span className="gr-remote-player">{game.white.name}</span>
-                <span className="gr-remote-vs">vs</span>
-                <span className="gr-remote-player">{game.black.name}</span>
-                <span className={`gr-remote-result gr-remote-result-${perspective.className}`}>{perspective.label}</span>
-              </div>
-              <div className="gr-remote-meta">
-                {openingId === game.id ? <span><FontAwesomeIcon icon={faSpinner} spin /> Opening review…</span> : null}
-                <span>{game.timeControl}</span>
-                <span>{game.movesNb || 0} plies</span>
-                <span>{game.date}</span>
-              </div>
-            </div>
+            <span className="gr-history-time" title={`${timeType.label} · ${game.timeControl}`}>
+              <span className={`gr-history-time-icon gr-history-time-${timeType.tone}`} aria-hidden="true">
+                <FontAwesomeIcon icon={openingId === game.id ? faSpinner : timeType.icon} spin={openingId === game.id} />
+              </span>
+              <span>{game.timeControl}</span>
+            </span>
+            <span className="gr-history-players">
+              {['white', 'black'].map(side => {
+                const player = game[side];
+                const searched = player.name.trim().toLowerCase() === String(focusUsername || '').trim().toLowerCase();
+                return <span key={side} className={`gr-history-player${searched ? ' is-searched' : ''}`} title={`${side === 'white' ? 'White' : 'Black'}: ${player.name}${player.rating > 0 ? ' (' + player.rating + ')' : ''}`}>
+                  <span className={`gr-history-piece gr-history-piece-${side}`} aria-hidden="true" />
+                  <span className="gr-remote-player">{player.name}</span>
+                  {player.rating > 0 && <span className="gr-history-rating">{player.rating}</span>}
+                </span>;
+              })}
+            </span>
+            <span className="gr-history-result">
+              <span className="gr-history-score">{result}</span>
+              {perspective.className !== 'neutral' && <span className={`gr-remote-result gr-remote-result-${perspective.className}`} title={perspective.className === 'win' ? 'Win' : perspective.className === 'loss' ? 'Loss' : 'Draw'}>{perspective.label}</span>}
+            </span>
+            <span className="gr-history-accuracy" title={localAccuracy ? 'ChessDrills review accuracy' : 'Source accuracy, when available'}>
+              <span>{accuracyFor('white')}</span>
+              <span>{accuracyFor('black')}</span>
+            </span>
+            <span className="gr-history-moves">{moveCount}</span>
+            <span className="gr-history-date" title={game.date}>{game.date || '—'}</span>
+            <span className="gr-history-sr-only" id={descriptionId}>
+              {timeType.label}, {game.timeControl}. White {game.white.name} {game.white.rating > 0 ? game.white.rating : 'unrated or rating unavailable'}, accuracy {accuracyFor('white')}. Black {game.black.name} {game.black.rating > 0 ? game.black.rating : 'unrated or rating unavailable'}, accuracy {accuracyFor('black')}. Result {result}, {perspective.className === 'neutral' ? '' : perspective.className + ', '}{moveCount} moves, {game.date || 'date unavailable'}.
+            </span>
           </button>
         );
       })}
@@ -2567,6 +2625,7 @@ function GameReview({ active = true }) {
   const [multiPv, setMultiPv] = useState(DEFAULT_MULTI_PV);
   const [positionEval, setPositionEval] = useState(null);
   const [gameAnalysis, setGameAnalysis] = useState(null);
+  const remoteReviewAccuracy = useRemoteReviewAccuracy(gameData, gameAnalysis);
   const [fairPlay, setFairPlay] = useState(null);
   const [fairPlayReportOpen, setFairPlayReportOpen] = useState(false);
   const [gameProgress, setGameProgress] = useState(0);
@@ -5779,6 +5838,7 @@ function GameReview({ active = true }) {
                           error={remoteError}
                           emptyMessage=""
                           focusUsername={remoteUsername}
+                          reviewedAccuracy={remoteReviewAccuracy}
                         />
 
                         <details className="gr-option-disclosure gr-advanced-training" open={packBuilderOpen} onToggle={(event) => setPackBuilderOpen(event.currentTarget.open)}>

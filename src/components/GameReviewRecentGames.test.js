@@ -187,6 +187,59 @@ test.each([
   }
 });
 
+test('game history displays time, both rated players, result, accuracy, standard moves and date', async () => {
+  const entry = {
+    ...game('opponent', 300),
+    time_class: 'blitz', time_control: '300', rated: true,
+    white: { username: player, rating: 326 },
+    black: { username: 'opponent', rating: 305 },
+    pgn: '[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 1-0',
+    accuracies: { white: 87.1, black: 0 },
+  };
+  global.fetch = jest.fn(async url => url === base + monthPath(0)
+    ? response({ games: [entry] }) : response({ archives: [] }));
+  const view = loadGames();
+  const row = await waitForElement(() => view.getByRole('button', { name: `Review ${player} versus opponent` }));
+  expect(view.container.querySelector('.gr-history-heading').textContent).toBe('TimePlayersResultAcc.MovesDate');
+  expect(row.querySelector('.gr-history-time').getAttribute('title')).toBe('Blitz · 5m');
+  expect(row.querySelector('.gr-history-time-blitz')).toBeTruthy();
+  expect(row.querySelector('.gr-history-piece-white')).toBeTruthy();
+  expect(row.querySelector('.gr-history-piece-black')).toBeTruthy();
+  expect(row.querySelector('.gr-history-player.is-searched').textContent).toContain(player);
+  expect(Array.from(row.querySelectorAll('.gr-history-rating'), el => el.textContent)).toEqual(['326', '305']);
+  expect(row.querySelector('.gr-history-score').textContent).toBe('1–0');
+  expect(row.querySelector('.gr-remote-result-win').textContent).toBe('W');
+  expect(Array.from(row.querySelectorAll('.gr-history-accuracy > span'), el => el.textContent)).toEqual(['87.1', '0.0']);
+  expect(row.querySelector('.gr-history-moves').textContent).toBe('3');
+  expect(row.querySelector('.gr-history-date').textContent).toBe(new Date(300000).toLocaleDateString());
+  expect(row.querySelector('.gr-remote-avatars')).toBeNull();
+  expect(row.textContent).not.toContain('plies');
+});
+
+test('Lichess history keeps odd half moves rounded up, unknown accuracy blank and draw status', async () => {
+  const entry = {
+    id: 'lichess-test', pgn: '[Result "1/2-1/2"]\n\n1. e4 e5 2. Nf3 1/2-1/2',
+    status: 'draw', moves: 'e4 e5 Nf3', createdAt: 300000,
+    clock: { initial: 600, increment: 5 }, speed: 'rapid',
+    players: { white: { user: { name: 'opponent' }, rating: 800 },
+      black: { user: { name: player }, rating: 900 } },
+  };
+  global.fetch = jest.fn(async url => url.startsWith('https://lichess.org/api/games/user/')
+    ? { ok: true, status: 200, text: async () => JSON.stringify(entry) } : response({ archives: [] }));
+  const view = render(<MemoryRouter><GameReview /></MemoryRouter>);
+  fireEvent.click(view.getByLabelText('Load recent Lichess games'));
+  const field = view.getByPlaceholderText('Enter a Lichess username');
+  fireEvent.change(field, { target: { value: player } });
+  fireEvent.submit(field.closest('form'));
+  const row = await waitForElement(() => view.getByRole('button', { name: `Review opponent versus ${player}` }));
+  expect(row.querySelector('.gr-history-time-rapid')).toBeTruthy();
+  expect(row.querySelector('.gr-history-player.is-searched .gr-history-piece-black')).toBeTruthy();
+  expect(row.querySelector('.gr-history-score').textContent).toBe('½–½');
+  expect(row.querySelector('.gr-remote-result-draw')).toBeTruthy();
+  expect(row.querySelector('.gr-history-moves').textContent).toBe('2');
+  expect(Array.from(row.querySelectorAll('.gr-history-accuracy > span'), el => el.textContent)).toEqual(['—', '—']);
+});
+
 test('invalid pasted PGN reports a visible, accessible error and clears on edit', () => {
   const view = render(<MemoryRouter><GameReview /></MemoryRouter>);
   fireEvent.click(view.getByLabelText('Paste or upload PGN'));

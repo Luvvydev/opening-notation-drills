@@ -5772,3 +5772,114 @@
 .gr-play-moves button { font-size: 13px; border-radius: 4px; }
 .gr-play-moves button[aria-current="step"] { border-color: transparent; background: #3b3526; box-shadow: inset 3px 0 #f4c542; color: #f4d77c; }
 .gr-computer-history button { min-height: 36px; }
+
+/* Compact game history: the existing scroll area and surrounding workspace stay intact. */
+.gr-remote-list {
+  --gr-history-columns: 36px minmax(0, 1fr) 36px 44px 32px 58px;
+  gap: 0;
+  padding-right: 2px;
+  overflow-x: hidden;
+}
+.gr-remote-list .gr-history-heading,
+.gr-remote-list .gr-remote-item {
+  display: grid;
+  grid-template-columns: var(--gr-history-columns);
+  align-items: center;
+  column-gap: 5px;
+  padding: 7px 5px;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: center;
+  flex-shrink: 0;
+}
+.gr-history-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #161a20;
+  border-bottom: 1px solid #363c46;
+  color: #aeb5c0;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+.gr-history-heading > :nth-child(2) { text-align: left; }
+.gr-remote-list .gr-remote-item {
+  position: relative;
+  min-height: 54px;
+  border: 0;
+  border-bottom: 1px solid #2b3038;
+  border-radius: 0;
+  background: #191e25;
+  color: #e5e9ef;
+  font: inherit;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.gr-remote-list .gr-remote-item:nth-of-type(even) { background: #151a20; }
+.gr-remote-list .gr-remote-item:hover:not(:disabled) { background: #282d36; }
+.gr-remote-list .gr-remote-item.is-active { background: #302942; box-shadow: inset 3px 0 #ad92f0; }
+.gr-remote-list .gr-remote-item:focus-visible { outline: 2px solid #f4c542; outline-offset: -2px; }
+.gr-remote-list .gr-remote-item:active { transform: none; }
+.gr-remote-list .gr-remote-item:disabled { cursor: default; }
+.gr-history-time, .gr-history-result, .gr-history-players, .gr-history-accuracy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+.gr-history-time { align-items: center; font-size: 0.66rem; color: #c6ccd5; line-height: 1.1; }
+.gr-history-time-icon { font-size: 1rem; color: #aaa3ce; line-height: 1.15; }
+.gr-history-time-bullet { color: #e6a76b; }
+.gr-history-time-blitz { color: #f4c542; }
+.gr-history-time-rapid { color: #85c8ba; }
+.gr-history-time-classical, .gr-history-time-daily { color: #8fafd9; }
+.gr-history-player {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 18px;
+  text-align: left;
+}
+.gr-history-piece {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  border: 1px solid #929ba6;
+  box-sizing: border-box;
+}
+.gr-history-piece-white { background: #eef1f5; }
+.gr-history-piece-black { background: #292d34; }
+.gr-history-player.is-searched .gr-history-piece { border-color: #f4c542; box-shadow: 0 0 0 1px #f4c54244; }
+.gr-history-player .gr-remote-player {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.gr-history-player.is-searched .gr-remote-player { color: #f0d78b; font-weight: 700; }
+.gr-history-rating { flex-shrink: 0; color: #b1b7c2; font-size: 0.65rem; }
+.gr-history-result { align-items: center; gap: 3px; }
+.gr-history-score { font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
+.gr-history-result .gr-remote-result { margin: 0; padding: 1px 5px; border-radius: 4px; line-height: 1.15; font-size: 0.63rem; }
+.gr-history-accuracy { font-size: 0.74rem; font-weight: 600; }
+.gr-history-accuracy > span { height: 18px; line-height: 18px; }
+.gr-history-moves { font-size: 0.75rem; }
+.gr-history-date { color: #b1b7c2; font-size: 0.65rem; line-height: 1.25; overflow-wrap: anywhere; }
+.gr-history-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0,0,0,0);
+  white-space: nowrap;
+}
+@media (max-width: 400px) {
+  .gr-remote-list { --gr-history-columns: 30px minmax(0, 1fr) 32px 36px 28px 48px; }
+  .gr-remote-list .gr-history-heading, .gr-remote-list .gr-remote-item { column-gap: 3px; padding-left: 3px; padding-right: 3px; }
+  .gr-history-player { gap: 3px; }
+}
