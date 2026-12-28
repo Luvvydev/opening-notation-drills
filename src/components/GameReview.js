@@ -57,7 +57,8 @@ import { reportTrainingActivity } from '../utils/trainingActivity';
 import { buildSavedReview, buildWeaknessScanReview, TRAINING_POSITIONS_ADDED, trainingRequest } from '../training/workspace';
 import { hasTrainingAccounts, isTrainingAccount, isPersonalTrainingReview } from '../training/trainingAccounts';
 import { isCriticalMove as classifyCriticalMove, getSacrificeCandidate as detectSacrificeCandidate } from '../review/tacticalClassification';
-import { annotateTrickyMoves, getDisplayClassification, trickyMotifLabels } from '../review/trickyClassification';
+import { annotateTrickyMoves, getDisplayClassification } from '../review/trickyClassification';
+import { getMoveInsight, getOverviewSummary } from '../review/reviewCoach';
 
 // chess.js 0.11 exports a constructor in the browser and { Chess } in Node.
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
@@ -1547,103 +1548,6 @@ function getBestMoveSan(fen, bestMove) {
   }
 }
 
-function getMoveInsight(move, classification, match) {
-  if (!move) {
-    return {
-      title: 'Load a game to review it',
-      body: 'Pull recent games from Chess.com or Lichess, or paste a PGN.',
-      tone: 'idle',
-      bestSan: '',
-    };
-  }
-
-  const bestSan = getBestMoveSan(move.beforeFen, move.bestMove);
-  const san = move.san || 'This move';
-
-  switch (getDisplayClassification(move)) {
-    case 'tricky':
-      return {
-        title: `${san} is tricky`,
-        body: `Threat: ${trickyMotifLabels[move.tricky.kind] || 'a tactic'}. If ${move.tricky.reply}, ${move.tricky.punishment}. Best defense: ${move.tricky.defense}.`,
-        tone: 'tricky',
-        bestSan,
-      };
-    case 'book':
-      return {
-        title: `${san} is a book move`,
-        body: san === 'Nf3' && move.ply === 1
-          ? 'Develops a knight and controls e5 and d4. This is a standard opening move.'
-          : san === 'd4' && move.ply === 1
-            ? 'Claims central space and opens lines for the queen and bishop.'
-            : san === 'e4' && move.ply === 1
-              ? 'Claims the center and opens lines for the bishop and queen.'
-              : match && match.lineName
-                ? `Still inside ${match.lineName}.`
-                : 'A recognized opening move. The game is still in its opening phase.',
-        tone: 'book',
-        bestSan: '',
-      };
-    case 'brilliant':
-      return {
-        title: `${san} is a brilliant sacrifice`,
-        body: `You offered your ${({ n: 'knight', b: 'bishop', r: 'rook', q: 'queen' })[move.sacrificedPiece] || 'piece'} on ${move.sacrificedSquare}. The engine confirmed this move remains strong after deeper analysis. Check the variation to see the continuation.`,
-        tone: 'brilliant',
-        bestSan,
-      };
-    case 'critical':
-      return {
-        title: `${san} is a great move`,
-        body: 'The engine rates the next-best option significantly worse here. This move preserved your chances.',
-        tone: 'critical',
-        bestSan,
-      };
-    case 'best':
-      return {
-        title: `${san} is best`,
-        body: bestSan && bestSan !== san ? `It matches the engine pick. ${bestSan} was the top continuation.` : 'It matches the engine top line.',
-        tone: 'best',
-        bestSan,
-      };
-    case 'excellent':
-      return {
-        title: `${san} keeps the edge`,
-        body: bestSan && bestSan !== san ? `The top engine move was ${bestSan}. Your move stayed very close.` : 'Very little was lost here.',
-        tone: 'excellent',
-        bestSan,
-      };
-    case 'inaccuracy':
-      return {
-        title: `${san} is an inaccuracy`,
-        body: bestSan ? `Stronger was ${bestSan}. This gave away some control.` : 'This slipped a little without losing the game immediately.',
-        tone: 'inaccuracy',
-        bestSan,
-      };
-    case 'mistake':
-      return {
-        title: `${san} is a mistake`,
-        body: bestSan ? `Best was ${bestSan}. This changed the evaluation in a real way.` : 'This dropped a chunk of the evaluation.',
-        tone: 'mistake',
-        bestSan,
-      };
-    case 'miss':
-      return { title: `${san} misses an opportunity`, body: bestSan ? `The engine preferred ${bestSan}. Green shows the alternative from the position before your move.` : 'A chance to improve the position was missed.', tone: 'miss', bestSan };
-    case 'blunder':
-      return {
-        title: `${san} is a blunder`,
-        body: bestSan ? `Best was ${bestSan}. This was the big swing in the position.` : 'This was the biggest swing in the position.',
-        tone: 'blunder',
-        bestSan,
-      };
-    default:
-      return {
-        title: `Selected move: ${san}`,
-        body: bestSan ? `Best move from this position was ${bestSan}.` : 'Run analysis to classify this move.',
-        tone: classification ? classification.className : 'neutral',
-        bestSan,
-      };
-  }
-}
-
 function getSquareCenter(square, orientation, boardSize = 100) {
   if (!square || square.length < 2) return null;
   const file = square.charCodeAt(0) - 97;
@@ -1989,53 +1893,6 @@ function ReviewBoardPlayer({ player, avatarUrl, clock, placement, side }) {
 }
 
 // Overview commentary uses completed engine evaluations, never generated advice.
-function getOverviewSummary(game, analysis) {
-  const positions = analysis?.positions;
-  const moves = game?.moves || [];
-  if (!positions || positions.length !== moves.length + 1 || !moves.length || positions.some(p => !p?.lines?.length)) return 'The game summary will be available when analysis is complete.';
-  const values = positions.map(getPositionWinPercentage);
-  const candidates = [];
-  const add = (priority, text) => candidates.push({ priority, text });
-  const phase = i => i < 20 ? 'opening' : i < 60 ? 'middlegame' : 'later stages';
-  for (const [side, sign, color] of [['White', 1, 'w'], ['Black', -1, 'b']]) {
-    const scores = values.map(v => sign === 1 ? v : 100 - v);
-    const subject = game.searchedPlayerSide ? (game.searchedPlayerSide === side.toLowerCase() ? 'You' : 'Your opponent') : side;
-    const won = game.result === (sign === 1 ? '1-0' : '0-1');
-    const lost = game.result === (sign === 1 ? '0-1' : '1-0');
-    moves.forEach((move, i) => {
-      if (move.color !== color) return;
-      const before = positions[i].lines[0], after = positions[i+1].lines[0];
-      const drop = scores[i] - scores[i+1];
-      if (before.mate * sign > 0 && !(after.mate * sign > 0) && after.mate !== 0) add(58, `${subject} had a chance to finish the game with checkmate, but missed it.`);
-      if (after.mate * sign < 0 && !(before.mate * sign < 0)) add(85, `${subject} left the king vulnerable to a forced checkmate.`);
-      if (scores[i] >= 75 && scores[i+1] <= 55) add(80 + drop / 100, `${subject} had the upper hand, but let a strong position slip away.`);
-      if (drop >= 30 && move.classification === 'blunder') add(75 + drop / 100, `${subject} lost a lot of ground after a costly mistake in the ${phase(i)}.`);
-      if (drop >= 20 && move.classification === 'miss') add(70, `${subject} missed a chance to take control of the game.`);
-      if (drop >= 15 && move.classification === 'mistake') add(50 + drop / 100, `${subject} lost ground in the ${phase(i)}.`);
-    });
-    if (won && scores.some((v,i) => v <= 25 && scores.slice(i+1).some(n => n >= 75))) add(90, `${subject} fought back from a difficult position and went on to win.`);
-    if (won && scores.length > 12 && scores.slice(-10).every(v => v >= 75)) add(60, `${subject} kept control in the closing stages and secured the win.`);
-    if (lost && scores.length > 20 && scores.slice(12).every(v => v <= 40)) add(65, `${subject} fell behind early and never quite got back into the game.`);
-    if (won && scores.slice(1).every(v => v >= 40)) add(55, `${subject} stayed in contention throughout the game and came away with the win.`);
-    const own = moves.filter(m => m.color === color);
-    const brilliant = own.filter(m => m.classification === 'brilliant').length;
-    if (brilliant) add(40, `${subject} found ${brilliant} brilliant ${brilliant === 1 ? 'move' : 'moves'} in the review.`);
-    const errors = own.filter(m => ['blunder','mistake','miss'].includes(m.classification)).length;
-    if (own.length >= 10 && errors === 0) add(35, `${subject} played steadily without any major mistakes.`);
-  }
-  if (values.every(v => v >= 35 && v <= 65)) add(45, 'Neither player managed to pull far ahead in this closely contested game.');
-  if (game.result === '1/2-1/2' && values.some(v => v >= 75 || v <= 25)) add(42, 'The game ended in a draw despite a clear advantage at one point.');
-  if (values.some(v => v >= 75) && values.some(v => v <= 25)) add(48, 'Both players held a clear advantage at different points in the game.');
-  const insight = candidates.sort((a,b) => b.priority-a.priority)[0]?.text || 'Explore the moves to see where each player could improve.';
-  const winner = game.result === '1-0' ? 'white' : game.result === '0-1' ? 'black' : null;
-  if (game.result === '1/2-1/2') return 'The game ended in a draw. ' + insight;
-  if (!winner) return insight;
-  if (!game.searchedPlayerSide) return (winner === 'white' ? 'White' : 'Black') + ' won. ' + insight;
-  if (game.searchedPlayerSide === winner) return 'You won. ' + insight;
-  const strong = moves.filter(move => move.color === game.searchedPlayerSide[0] && ['brilliant', 'critical', 'best', 'excellent'].includes(move.classification)).length;
-  return 'You lost.' + (strong ? ' You still found ' + strong + ' strong ' + (strong === 1 ? 'move.' : 'moves.') : '') + ' ' + insight;
-}
-
 // The result popup uses the same classification and verification pipeline as
 // Game Review. Keep at most one completed result in memory for the handoff.
 let finishedPreview = null;
@@ -2682,7 +2539,6 @@ function GameReview({ active = true }) {
   const [reviewVariation, setReviewVariation] = useState(null);
   const [variationSelectedSquare, setVariationSelectedSquare] = useState(null);
   const [variationEval, setVariationEval] = useState(null);
-  const [variationBestMove, setVariationBestMove] = useState(null);
   const [variationFeedback, setVariationFeedback] = useState(null);
   const [orientation, setOrientation] = useState('white');
   const [engineState, setEngineState] = useState('idle');
@@ -2814,6 +2670,8 @@ function GameReview({ active = true }) {
   const gameRatings = useMemo(() => hasFullReview
     ? estimateGameRatings(gameData?.moves, gameAnalysis.positions, playerSummary)
     : null, [hasFullReview, gameData, gameAnalysis, playerSummary]);
+  const variationInsight = useMemo(() => variationFeedback ? getMoveInsight(variationFeedback.move) : null, [variationFeedback]);
+  const overviewSummary = useMemo(() => getOverviewSummary(gameData, gameAnalysis), [gameData, gameAnalysis]);
   const reviewSkills = useMemo(() => hasFullReview ? getReviewSkills(gameData?.moves) : null, [hasFullReview, gameData]);
   const reviewTeaching = useMemo(() => getReviewTeaching(currentMove), [currentMove]);
   const [hiddenTeachingMove, setHiddenTeachingMove] = useState(null);
@@ -3349,7 +3207,6 @@ function GameReview({ active = true }) {
     setReviewVariation(null);
     setVariationSelectedSquare(null);
     setVariationEval(null);
-    setVariationBestMove(null);
     setVariationFeedback(null);
   }, []);
 
@@ -3407,7 +3264,6 @@ function GameReview({ active = true }) {
     if (!isReviewVariation || !variationFen || engineState === 'analyzing-game') return undefined;
     const request = ++variationRequestRef.current;
     setVariationEval(null);
-    setVariationBestMove(null);
     setVariationFeedback(null);
     const timer = window.setTimeout(async () => {
       try {
@@ -3416,7 +3272,6 @@ function GameReview({ active = true }) {
           const before = await evaluateFen(beforeFen, { depth, multiPv: 1 });
           if (request !== variationRequestRef.current) return;
           const bestSan = before.lines?.[0]?.pv?.[0] || null;
-          setVariationBestMove(bestSan);
           const moveIndex = reviewVariation.cursor - 1;
           const playedSan = reviewVariation.moves[moveIndex];
           const moveGame = new Chess(beforeFen);
@@ -6048,7 +5903,7 @@ function GameReview({ active = true }) {
                     {hasFullReview && <>
                       <div className="gr-overview-coach">
                         <img src={`/coaches/${reviewSettings.coachTheme === 'princess' ? 'princess-coach' : 'learn-coach'}.svg`} alt="ChessDrills coach" />
-                        <p>{getOverviewSummary(gameData, gameAnalysis)}</p>
+                        <p>{overviewSummary}</p>
                       </div>
                       <OverviewEvaluationGraph positions={gameAnalysis.positions} moves={gameData.moves} />
                     </>}
@@ -6205,14 +6060,12 @@ function GameReview({ active = true }) {
                         <div className={`gr-insight-bubble gr-insight-bubble-${variationFeedback && variationFeedback.cursor === reviewVariation.cursor ? variationFeedback.move.classification : 'neutral'}`}>
                           <div className="gr-insight-title">
                             {reviewVariation.cursor === 0 ? 'Try a different move' : variationFeedback && variationFeedback.cursor === reviewVariation.cursor
-                              ? `${reviewVariation.moves[reviewVariation.cursor - 1]} ${({blunder: 'was a blunder', mistake: 'was a mistake', inaccuracy: 'was an inaccuracy', good: 'was a good move', excellent: 'was excellent', best: 'was the best move', critical: 'was a great move', book: 'was a book move', forced: 'was forced', miss: 'missed an opportunity'})[variationFeedback.move.classification] || 'has been analyzed'}.`
+                              ? variationInsight.title
                               : `Analyzing ${reviewVariation.moves[reviewVariation.cursor - 1]}…`}
                           </div>
                           <div className="gr-insight-body">
                             {reviewVariation.cursor === 0 ? 'Play either side to explore a different continuation.' : variationFeedback && variationFeedback.cursor === reviewVariation.cursor
-                              ? variationBestMove && normalizeSan(variationBestMove) !== normalizeSan(reviewVariation.moves[reviewVariation.cursor - 1])
-                                ? `The engine preferred ${variationBestMove}. The green arrow shows the stronger move.`
-                                : 'This matches the engine’s preferred move.'
+                              ? variationInsight.body
                               : 'Evaluating your move and checking the strongest alternative…'}
                           </div>
                         </div>
@@ -6223,7 +6076,7 @@ function GameReview({ active = true }) {
                         <div className={`gr-insight-bubble gr-insight-bubble-${currentInsight.tone || 'neutral'}`}>
                           <div className="gr-insight-title">{currentInsight.title}</div>
                           <div className="gr-insight-body">{currentInsight.body}</div>
-                          {reviewTeaching && <div className="gr-teaching-note">{reviewTeaching.text}<button type="button" className="gr-teaching-action" aria-pressed={!teachingHidden} onClick={() => setHiddenTeachingMove(teachingHidden ? null : currentMove)}>{teachingHidden ? `Show ${reviewTeaching.action || 'idea'}` : `Hide ${reviewTeaching.action || 'idea'}`}</button></div>}
+                          {reviewTeaching && <div className="gr-teaching-note">{!currentInsight.teachingIncluded && reviewTeaching.text}<button type="button" className="gr-teaching-action" aria-pressed={!teachingHidden} onClick={() => setHiddenTeachingMove(teachingHidden ? null : currentMove)}>{teachingHidden ? `Show ${reviewTeaching.action || 'idea'}` : `Hide ${reviewTeaching.action || 'idea'}`}</button></div>}
                         </div>
                       </div>
                     ) : null}
