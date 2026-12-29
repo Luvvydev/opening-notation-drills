@@ -6,7 +6,7 @@ import { recordDailyPatternPosition } from "../training/dailyObjectives";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnnotatedChessboard } from "./OnlineBoardAnnotations";
 import * as ChessModule from "chess.js";
-import { Link } from "react-router-dom";
+import { Link, useHistory } from "react-router-dom";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
 import { preparePuzzle, moveMatchesUci, uciToMove } from "./openingTrainer/puzzleUtils";
@@ -15,6 +15,8 @@ import { PATTERN_LEVEL_THEMES } from "../data/patternPuzzleIndex";
 import { LiveEvaluationBar } from "./EvaluationBar";
 import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMotion";
 import PracticeCoach, { PracticeStats } from "./PracticeCoach";
+import TrainingSessionDialog from "./TrainingSessionDialog";
+import { readSessionPreferences, saveSessionPreferences } from "../training/sessionPreferences";
 import { describePracticeMove } from "../review/reviewCoach";
 
 const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
@@ -24,7 +26,7 @@ const GUIDE_VERSION = "?v=6";
 const GUIDE_POSTER = GUIDE + "-poster.jpg";
 const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal", check: "move-check", promote: "promote" };
 
-function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish, objectiveEarned, recommendationEarned, sessionResults, secondsRemaining, durationSeconds }) {
+function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish, objectiveEarned, recommendationEarned, sessionResults, secondsRemaining, durationSeconds, onSessionSettings }) {
   const [id, sourceFen, moves, rating, tags] = raw;
   const puzzle = useMemo(() => preparePuzzle({ fen: sourceFen, moves: moves.split(" ") }), [sourceFen, moves]);
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
@@ -285,6 +287,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
               <button className="training-action-secondary" aria-pressed={flipped} onClick={() => setFlipped(!flipped)}>Flip board</button>
             </div>
           </details>
+          {onSessionSettings && <button type="button" className="training-action-secondary" onClick={onSessionSettings}>Session settings</button>}
           <div className="training-navigation">
             <button type="button" className="training-action-secondary" onClick={previous} disabled={!previous || status === "reply"} aria-label="Previous puzzle">‹</button>
             <button type="button" className="training-action-secondary" onClick={advance} disabled={status === "reply"} aria-label={status === "playing" ? "Skip puzzle" : "Next puzzle (arrow)"}>›</button>
@@ -297,12 +300,35 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
   </article>;
 }
 
-export default function PatternTraining({ uid, membershipLink, shortRecommendation = false, dailyTraining }) {
+function PatternSessionSettings({ initial, onClose, onApply }) {
+  const [draft, setDraft] = useState(initial);
+  return <TrainingSessionDialog title="Session settings" onClose={onClose}>
+    <form className="pattern-form training-session-form" onSubmit={event => { event.preventDefault(); onApply(draft); }}>
+      <label>Difficulty<select value={draft.level} onChange={event => setDraft({ ...draft, level: Number(event.target.value), theme: "mixed" })}>
+        {LEVELS.map(value => <option key={value} value={value}>{value} to {value + 99}</option>)}
+      </select></label>
+      <label>Session length<select value={draft.minutes} onChange={event => setDraft({ ...draft, minutes: Number(event.target.value) })}>
+        <option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={20}>20 minutes</option>
+      </select></label>
+      <label>Tactic<select value={draft.theme} onChange={event => setDraft({ ...draft, theme: event.target.value })}>
+        {Object.entries(PATTERN_THEMES).filter(([key]) => key === "mixed" || (PATTERN_LEVEL_THEMES[draft.level] || []).includes(key)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+      </select></label>
+      <p className="training-session-note">Starting a new session saves your current results and resets the timer.</p>
+      <div className="pattern-actions"><button type="submit">Start new session</button></div>
+    </form>
+  </TrainingSessionDialog>;
+}
+
+export default function PatternTraining({ uid, membershipLink, shortRecommendation = false, dailyTraining, directStart = false }) {
   const canPractice = Boolean(uid);
+  const history = useHistory();
   const [progress, setProgress] = useState(() => canPractice ? patternProgress(uid, LEVELS[0]) : { level: LEVELS[0], days: 0 });
-  const [level, setLevel] = useState(LEVELS.includes(progress.level) ? progress.level : LEVELS[0]);
-  const [minutes, setMinutes] = useState(shortRecommendation ? 5 : 20);
-  const [theme, setTheme] = useState("mixed");
+  const [preferences] = useState(() => !shortRecommendation && directStart ? readSessionPreferences(uid, "patterns") : {});
+  const [level, setLevel] = useState(LEVELS.includes(preferences.level) ? preferences.level : LEVELS.includes(progress.level) ? progress.level : LEVELS[0]);
+  const [minutes, setMinutes] = useState(shortRecommendation ? 5 : [5, 10, 20].includes(preferences.minutes) ? preferences.minutes : 20);
+  const [theme, setTheme] = useState(() => (PATTERN_LEVEL_THEMES[level] || []).includes(preferences.theme) ? preferences.theme : "mixed");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const directPending = useRef(directStart && canPractice && !shortRecommendation);
   const [session, setSession] = useState(null);
   const [summary, setSummary] = useState(null);
   const [objectiveEarned, setObjectiveEarned] = useState(false);
@@ -333,14 +359,14 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     const interval = window.setInterval(tick, 1000);
     return () => window.clearInterval(interval);
   }, [deadline]);
-  useEffect(() => { if (summary) summaryHeading.current.focus(); }, [summary]);
+  useEffect(() => { if (summary && summaryHeading.current) summaryHeading.current.focus(); }, [summary]);
 
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
 
-  async function start() {
+  async function start(config = { level, minutes, theme }) {
     if (!canPractice || startPending.current) return;
     startPending.current = true;
     setLoadingPuzzles(true);
@@ -357,20 +383,37 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     }
     if (!mounted.current) return;
     const latest = patternProgress(uid, LEVELS[0]);
-    const queue = createPatternQueue(patterns[level], theme, latest.recent);
-    if (!queue.length) return;
+    const queue = createPatternQueue(patterns[config.level] || [], config.theme, latest.recent);
+    if (!queue.length) { setPuzzleLoadError(true); return; }
+    if (!shortRecommendation && directStart) saveSessionPreferences(uid, "patterns", config);
+    setLevel(config.level);
+    setMinutes(config.minutes);
+    setTheme(config.theme);
     ending.current = false;
     actions.current = {};
     earned.current = false;
     recommendationRecorded.current = false;
     setObjectiveEarned(false);
     setRecommendationEarned(false);
-    setRemaining(minutes * 60);
+    setRemaining(config.minutes * 60);
     setFlipped(false);
     setSummary(null);
-    setSession({ queue, index: 0, level, deadline: Date.now() + minutes * 60000,
+    setSession({ queue, index: 0, level: config.level, minutes: config.minutes, theme: config.theme, deadline: directStart && !shortRecommendation ? 0 : Date.now() + config.minutes * 60000,
       progressionSession: Date.now().toString(36) + "_" + Math.random().toString(36).slice(2) });
   }
+
+  const startRef = useRef(start);
+  startRef.current = start;
+  useEffect(() => {
+    if (!directPending.current) return;
+    directPending.current = false;
+    startRef.current();
+  }, []);
+  useEffect(() => {
+    if (session && !session.deadline) {
+      setSession(current => current && !current.deadline ? { ...current, deadline: Date.now() + current.minutes * 60000 } : current);
+    }
+  }, [session]);
 
   function record(id, correct, moves) {
     if (!Object.prototype.hasOwnProperty.call(actions.current, id)) {
@@ -390,14 +433,14 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
           sessionId: session.progressionSession,
           recommendation: choice?.selected === "patterns" && choice.status === "selected" ? "patterns" : null });
       }
-      if (correct && !recommendationRecorded.current && minutes <= 5 && Object.values(actions.current).filter(Boolean).length >= 3) {
+      if (correct && !recommendationRecorded.current && session.minutes <= 5 && Object.values(actions.current).filter(Boolean).length >= 3) {
         if (recordRecommendationActivity(uid, "patterns")) setRecommendationEarned(true);
         recommendationRecorded.current = true;
       }
     }
   }
 
-  function finish() {
+  function finish(returnToHub = true) {
     if (ending.current) return;
     ending.current = true;
     const last = patternProgress(uid, LEVELS[0]);
@@ -409,25 +452,38 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     if (results.length && LEVELS.includes(nextProgress.level)) setLevel(nextProgress.level);
     const correct = results.filter(Boolean).length;
     if (results.length && !recommendationRecorded.current) recordRecommendationActivity(uid, "patterns", { qualified: false });
+    setSettingsOpen(false);
+    if (directStart && !shortRecommendation && returnToHub && saved && history) {
+      history.replace("/training");
+      return;
+    }
     setSummary({ correct, total: results.length, level: session.level, saved, objectiveEarned: earned.current });
     setSession(null);
   }
 
   if (session) {
     const puzzle = session.queue[session.index];
-    return <PatternPosition key={puzzle[0]} raw={puzzle} index={session.index} flipped={flipped} setFlipped={setFlipped}
+    return <><PatternPosition key={session.progressionSession + ":" + puzzle[0]} raw={puzzle} index={session.index} flipped={flipped} setFlipped={setFlipped}
       showEval={showEval} toggleEval={() => {
         setShowEval(!showEval);
         try { window.localStorage.setItem(evalKey, String(!showEval)); } catch (_) {}
       }}
-      sessionResults={() => Object.values(actions.current)} secondsRemaining={remaining} durationSeconds={minutes * 60}
+      sessionResults={() => Object.values(actions.current)} secondsRemaining={remaining} durationSeconds={session.minutes * 60} onSessionSettings={directStart && !shortRecommendation ? () => setSettingsOpen(true) : undefined}
       timeLeft={remaining > 0 ? `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "Time is up"}
       record={record} finish={finish} objectiveEarned={objectiveEarned} recommendationEarned={recommendationEarned} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
       previous={session.index > 0 ? () => setSession((current) => ({ ...current, index: Math.max(0, current.index - 1) })) : null} next={() => {
         if (Date.now() >= session.deadline || session.index + 1 >= session.queue.length) finish();
         else setSession((current) => ({ ...current, index: current.index + 1 }));
-      }} />;
+      }} />
+      {settingsOpen && <PatternSessionSettings initial={{ level: session.level, minutes: session.minutes, theme: session.theme }} onClose={() => setSettingsOpen(false)}
+        onApply={config => { setSettingsOpen(false); finish(false); start(config); }} />}
+    </>;
   }
+
+  if (directStart && canPractice && !shortRecommendation && (!summary || loadingPuzzles) && !puzzleLoadError) return <div className="training-position training-loading">
+    <div className="training-board-stage" aria-hidden="true"><span className="training-board-frame" /></div>
+    <div className="training-panel"><h1>Pattern recognition</h1><p role="status">Loading puzzles…</p></div>
+  </div>;
 
   return <>
     {summary && <section className="training-start pattern-summary">

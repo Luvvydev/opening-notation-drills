@@ -13,6 +13,7 @@ import { HintPieceMotion, HintMoveArrow, useTrainingPieceMotion } from "./HintMo
 import WorkspaceIcon from "./WorkspaceIcon";
 import DailyObjectives from "./DailyObjectives";
 import TrainingPatternPreview from "./TrainingPatternPreview";
+import TrainingGuidePreview from "./TrainingGuidePreview";
 import useBoardPreviewSettings from "../theme/useBoardPreviewSettings";
 import { recordDailyObjective, recordDailyMistakePosition } from "../training/dailyObjectives";
 import { trainingDate } from "../training/trainingClock";
@@ -508,7 +509,7 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
                 <h3>Board Vision</h3>
               </div>
               <p>Spot hanging pieces, undefended pieces and direct threats.</p>
-              <Link className="training-action" to="/training?mode=vision">Start Board Vision <WorkspaceIcon name="arrow" /></Link>
+              <Link className="training-action" to="/training?mode=vision&start=1">Start Board Vision <WorkspaceIcon name="arrow" /></Link>
             </div>
             <div className="training-track-preview vision-hub-preview" aria-hidden="true">
               <Suspense fallback={null}><VisionPreview mode="threats" settings={visionSettings} id="vision-hub-preview" /></Suspense>
@@ -532,11 +533,11 @@ function TrainingHub({ preview = false, signedIn = false, uid, trainingAccounts 
               {preview ? <div className="training-preview-actions">
                 <Link className="training-action" to={TRAINING_MEMBERSHIP_LINK}>{signedIn ? "Unlock Premium training" : "See Premium plans"} <WorkspaceIcon name="arrow" /></Link>
                 <Link className="training-text-link" to="/training?mode=patterns">Watch the guide <WorkspaceIcon name="arrow" /></Link>
-              </div> : <Link className="training-action" to="/training?mode=patterns">Start Pattern Recognition <WorkspaceIcon name="arrow" /></Link>}
+              </div> : <Link className="training-action" to="/training?mode=patterns&start=1">Start Pattern Recognition <WorkspaceIcon name="arrow" /></Link>}
             </div>
-            <div className="training-track-preview" aria-hidden="true">
+            <TrainingGuidePreview>
               <TrainingPatternPreview id="pattern-hub-preview" settings={visionSettings} />
-            </div>
+            </TrainingGuidePreview>
           </section>
           <section className="training-track training-track-mistakes">
             <div className="training-track-copy">
@@ -584,6 +585,7 @@ export default function TrainingPage() {
   const params = new URLSearchParams(location.search);
   const mode = params.get("mode");
   const recommendation = params.get("recommend");
+  const directStart = params.get("start") === "1" && !recommendation && params.get("daily") !== "1";
   const dailyVision = Boolean(user?.uid && params.get("daily") === "1");
   const waiting = authLoading || (user && userDocLoading);
   const canPractice = Boolean(user && membershipActive);
@@ -593,16 +595,16 @@ export default function TrainingPage() {
     return <div className={`training-page ${training ? "training-page-practice" : "training-page-hub"}`}>
       {training && <nav className="training-mode-nav" aria-label="Training modes">
         <Link to="/training"><span aria-hidden="true">←</span> Training</Link>
-        <Link to="/training?mode=patterns" aria-current={mode === "patterns" ? "page" : undefined}>Pattern Recognition</Link>
-        <Link to="/training?mode=vision" aria-current={mode === "vision" ? "page" : undefined}>Board Vision</Link>
+        <Link to={mode === "patterns" ? recommendation ? "/training?mode=patterns" : location.pathname + location.search : canPractice ? "/training?mode=patterns&start=1" : "/training?mode=patterns"} aria-current={mode === "patterns" ? "page" : undefined}>Pattern Recognition</Link>
+        <Link to={mode === "vision" ? dailyVision || recommendation ? "/training?mode=vision" : location.pathname + location.search : "/training?mode=vision&start=1"} aria-current={mode === "vision" ? "page" : undefined}>Board Vision</Link>
         {canPractice ? <Link to="/training?mode=mistakes" aria-current={mode === "mistakes" ? "page" : undefined}>Personalized training</Link> :
           <Link to="/my-games">Game Review</Link>}
       </nav>}
       {mode === "patterns" ? <Suspense fallback={<p role="status">Loading pattern puzzles…</p>}>
-        <PatternTraining key={(canPractice ? user.uid : "preview") + ":" + (recommendation === "patterns")} uid={canPractice ? user.uid : undefined} shortRecommendation={recommendation === "patterns"} dailyTraining={userDoc?.dailyTraining}
+        <PatternTraining key={(canPractice ? user.uid : "preview") + ":" + (recommendation === "patterns") + ":" + directStart} directStart={directStart} uid={canPractice ? user.uid : undefined} shortRecommendation={recommendation === "patterns"} dailyTraining={userDoc?.dailyTraining}
           membershipLink={{ ...TRAINING_MEMBERSHIP_LINK, state: { from: "/training?mode=patterns" } }} />
       </Suspense> : mode === "vision" ? <Suspense fallback={<p role="status">Loading Board Vision…</p>}>
-        <BoardVision key={`${user?.uid || "guest"}:${dailyVision}:${recommendation || ""}`} uid={user?.uid} daily={dailyVision} recommendation={recommendation} dailyTraining={userDoc?.dailyTraining} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid, userDoc?.trainingAccounts)) : null} />
+        <BoardVision key={`${user?.uid || "guest"}:${dailyVision}:${recommendation || ""}:${directStart}`} directStart={directStart} uid={user?.uid} daily={dailyVision} recommendation={recommendation} dailyTraining={userDoc?.dailyTraining} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid, userDoc?.trainingAccounts)) : null} />
       </Suspense> : mode === "mistakes" ? <DailyPractice key={user.uid + ":" + (recommendation === "mistakes")} uid={user.uid} shortRecommendation={recommendation === "mistakes"} dailyTraining={userDoc?.dailyTraining} trainingAccounts={userDoc?.trainingAccounts} /> : <TrainingHub uid={user.uid} trainingAccounts={userDoc?.trainingAccounts} />}
 
     </div>;

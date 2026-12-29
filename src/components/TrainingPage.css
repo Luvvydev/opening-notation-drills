@@ -806,3 +806,36 @@
   .training-options > summary,
   .training-option-actions > button { min-height: 44px; }
 }
+
+/* The static preview opens the guide without playing video over the pieces. */
+.training-guide-preview { isolation: isolate; }
+.training-guide-preview > .training-pattern-preview { isolation: isolate; }
+.training-page .training-guide-open { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 9px; background: rgba(8, 12, 18, .18); color: white; cursor: pointer; transition: background-color .15s ease; }
+.training-page .training-guide-open:hover { background: rgba(8, 12, 18, .08); }
+.training-guide-play-icon { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 48px; height: 48px; min-width: 48px; min-height: 48px; padding: 0; background: #11151ded; color: #fff; border: 1px solid #ffffff70; border-radius: 50%; box-shadow: 0 3px 12px #0005; transition: background-color .15s ease, border-color .15s ease; }
+.training-guide-open:hover .training-guide-play-icon { background: #292f39; border-color: #fff; }
+.training-guide-label { position: absolute; left: 50%; bottom: 9px; transform: translateX(-50%); padding: 5px 8px; border-radius: 5px; background: #11151ded; color: #fff; font-size: 12px; font-weight: 600; line-height: 1.25; white-space: nowrap; }
+.training-page .training-guide-open:focus-visible { outline: 2px solid #f4c542; outline-offset: 2px; }
+@media (max-width: 520px) {
+  .training-page-hub .training-track-patterns .training-guide-preview { position: relative; inset: auto; width: 100%; max-width: 150px; transform: none; opacity: 1; grid-row: 1; justify-self: center; }
+}
+.training-session-overlay { position: fixed; inset: 0; z-index: 1500; display: grid; place-items: center; padding: 16px; background: rgba(5, 7, 10, .82); box-sizing: border-box; }
+.training-session-dialog { box-sizing: border-box; width: min(100%, 440px); max-height: calc(100vh - 32px); overflow: auto; padding: 20px; color: #edf0f4; background: #171b22; border: 1px solid #343a43; border-radius: 12px; box-shadow: 0 24px 80px #0008; }
+.training-session-dialog-wide { width: min(100%, 960px); }
+.training-session-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.training-session-dialog > header h2 { margin: 0; font-size: 19px; }
+.training-dialog-close { min-width: 44px; min-height: 44px; border: 1px solid #343a43; border-radius: 6px; background: #222730; color: #edf0f4; font-size: 24px; cursor: pointer; }
+.training-session-form .training-session-note { grid-column: 1 / -1; color: #aab3bf; font-size: 13px; margin: 0; }
+.training-session-form .pattern-actions button { width: 100%; min-height: 44px; border: none; border-radius: 6px; background: #f4c542; color: #17191e; font-weight: 700; cursor: pointer; }
+.training-guide-large { display: block; width: 100%; max-height: 70vh; background: #08090b; border-radius: 6px; }
+
+/* The same exercise cards and session lengths used in the original Board Vision setup. */
+.training-session-dialog .vision-form { margin-top: 0; gap: 16px; }
+.training-session-dialog .vision-card-content { padding: 14px 10px; gap: 9px; }
+.training-session-dialog .vision-preview { width: min(100%, 176px); }
+.training-session-dialog .vision-card-content strong { font-size: 16px; }
+.training-session-dialog .vision-card-description { font-size: 13px; }
+@media (max-width: 640px) {
+  .training-session-dialog .vision-preview { width: 64px; }
+  .training-session-dialog .vision-session-options label > span { padding: 9px 4px; font-size: 12px; }
+}

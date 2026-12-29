@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import PatternTraining from "./PatternTraining";
 import { recordDailyPatternPosition, readDailyPatterns, readDailyObjectives } from "../training/dailyObjectives";
 import { submitPracticeProgression } from "../training/progressionClient";
@@ -118,4 +118,36 @@ test("the fifth distinct daily puzzle is credited immediately without finishing 
   expect(view.getByRole("link", { name: /Daily progress recorded.*Back to Training/ })).toBeTruthy();
   view.unmount();
   expect(readDailyPatterns("player").count).toBe(5);
+});
+
+test("ordinary direct entry loads a puzzle, allows new session settings and remembers them", async () => {
+  const view = render(<MemoryRouter><PatternTraining uid="player" directStart /></MemoryRouter>);
+  await act(async () => {});
+  expect(view.getByText("Black to move")).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Start practice" })).toBeNull();
+  expect(view.getByRole("timer").textContent).toBe("20:00");
+  expect(view.getByText("Options").closest("details").open).toBe(false);
+  fireEvent.click(view.getByRole("button", { name: "Session settings" }));
+  fireEvent.change(view.getByLabelText("Session length"), { target: { value: "5" } });
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start new session" })); });
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.getByRole("timer").textContent).toBe("5:00");
+  view.unmount();
+  const again = render(<MemoryRouter><PatternTraining uid="player" directStart /></MemoryRouter>);
+  await act(async () => {});
+  expect(again.getByRole("timer").textContent).toBe("5:00");
+});
+
+test("finishing direct Pattern Recognition returns to Training after recording results", async () => {
+  function RouteView() {
+    const location = useLocation();
+    return location.search ? <PatternTraining uid="player" directStart /> : <h1>Training hub</h1>;
+  }
+  const view = render(<MemoryRouter initialEntries={["/training?mode=patterns&start=1"]}><RouteView /></MemoryRouter>);
+  await act(async () => {});
+  fireEvent.click(view.getByRole("button", { name: "Show answer" }));
+  fireEvent.click(view.getByRole("button", { name: "Finish session" }));
+  expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
+  expect(view.queryByText("Session complete")).toBeNull();
+  expect(view.queryByLabelText("How to train pattern recognition")).toBeNull();
 });

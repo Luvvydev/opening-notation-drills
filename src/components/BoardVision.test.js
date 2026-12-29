@@ -2,7 +2,7 @@ import { onSnapshot } from "firebase/firestore";
 import { trainingDate } from "../training/trainingClock";
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import * as ChessModule from "chess.js";
 import BoardVision, { visionInstruction } from "./BoardVision";
 import { readDailyVision, recordDailyVisionPosition, readDailyObjectives } from "../training/dailyObjectives";
@@ -217,4 +217,46 @@ test("only solved positions submit progression evidence, never a skip", async ()
   act(() => { jest.advanceTimersByTime(220); });
   fireEvent.click(view.getByRole("button", { name: "Show targets" }));
   expect(submitVisionProgression).toHaveBeenCalledTimes(1);
+});
+
+test("ordinary direct entry opens the board and session settings persist across visits", async () => {
+  const view = render(<BoardVision directStart />);
+  await act(async () => {});
+  expect(view.getByRole("heading", { name: "Click hanging black pieces" })).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Start Board Vision" })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Session settings" }));
+  expect(view.getByRole("radio", { name: /Hanging pieces/ }).checked).toBe(true);
+  expect(view.getByRole("radio", { name: /Undefended pieces/ })).toBeTruthy();
+  expect(view.getByRole("radio", { name: /Threat recognition/ })).toBeTruthy();
+  fireEvent.click(view.getByRole("radio", { name: "60 second rush" }));
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start new session" })); });
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.getByRole("progressbar", { name: "Time remaining" }).getAttribute("aria-valuenow")).toBe("60");
+  view.unmount();
+  const again = render(<BoardVision directStart />);
+  await act(async () => {});
+  expect(again.getByRole("progressbar", { name: "Time remaining" }).getAttribute("aria-valuenow")).toBe("60");
+});
+
+test("daily entry ignores ordinary direct-start preferences", () => {
+  localStorage.setItem("chessdrills.training.session.v1.member.vision", JSON.stringify({ mode: "undefended", timed: true }));
+  const view = render(<BoardVision uid="member" directStart daily />);
+  expect(view.getByRole("radio", { name: /Hanging pieces/ }).checked).toBe(true);
+  expect(view.getByRole("button", { name: "Start Board Vision" })).toBeTruthy();
+  expect(view.queryByRole("radio", { name: "60 second rush" })).toBeNull();
+});
+
+test("finishing direct Board Vision saves results and returns to Training without the setup screen", async () => {
+  function RouteView() {
+    const location = useLocation();
+    return location.search ? <BoardVision directStart /> : <h1>Training hub</h1>;
+  }
+  const view = render(<MemoryRouter initialEntries={["/training?mode=vision&start=1"]}><RouteView /></MemoryRouter>);
+  await act(async () => {});
+  fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
+  fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
+  fireEvent.click(view.getByRole("button", { name: "Finish session" }));
+  expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
+  expect(view.queryByText("Session finished")).toBeNull();
+  expect(window.localStorage.getItem("chessdrills.boardVision.v1.guest")).toBeTruthy();
 });

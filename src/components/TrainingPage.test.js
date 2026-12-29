@@ -408,7 +408,7 @@ test("the left evaluation bar updates on a move and uses the board orientation",
 test("Premium Daily Training opens with both tracks before loading saved positions", () => {
   useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: { trainingAccounts: { chesscom: "Player" } }, membershipActive: true });
   const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
-  expect(screen.getByRole("link", { name: /Start Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
+  expect(screen.getByRole("link", { name: /Start Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns&start=1");
   expect(screen.getByRole("link", { name: /Start Personalized Training/ }).getAttribute("href")).toBe("/training?mode=mistakes");
   expect(screen.queryByRole("link", { name: "Set chess accounts" })).toBeNull();
   expect(loadDueTraining).not.toHaveBeenCalled();
@@ -425,7 +425,7 @@ test("Daily Training does not duplicate Profile weakness statistics", () => {
 test.each([null, { uid: "free" }])("Board Vision is discoverable and playable without Premium (%j)", async (user) => {
   useAuth.mockReturnValue({ user, membershipActive: false });
   const hub = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
-  expect(hub.getByRole("link", { name: "Start Board Vision" }).getAttribute("href")).toBe("/training?mode=vision");
+  expect(hub.getByRole("link", { name: "Start Board Vision" }).getAttribute("href")).toBe("/training?mode=vision&start=1");
   hub.unmount();
   const view = render(<MemoryRouter initialEntries={["/training?mode=vision"]}><TrainingPage /></MemoryRouter>);
   await waitForElement(() => view.getByRole("button", { name: "Start Board Vision" }));
@@ -439,8 +439,8 @@ test("unconfigured Premium training prompts for setup and leaves saved and gener
   const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
   expect(screen.getByRole("link", { name: "Set chess accounts" }).getAttribute("href")).toBe("/profile#chess-accounts");
   expect(screen.getByRole("link", { name: "Practice saved mistakes" }).getAttribute("href")).toBe("/training?mode=mistakes");
-  expect(screen.getByRole("link", { name: /Start Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
-  expect(screen.getByRole("link", { name: "Start Board Vision" }).getAttribute("href")).toBe("/training?mode=vision");
+  expect(screen.getByRole("link", { name: /Start Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns&start=1");
+  expect(screen.getByRole("link", { name: "Start Board Vision" }).getAttribute("href")).toBe("/training?mode=vision&start=1");
   expect(loadDueTraining).not.toHaveBeenCalled();
   useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: { trainingAccounts: { lichess: "Player" } }, membershipActive: true });
   screen.rerender(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
@@ -453,7 +453,7 @@ test.each([null, { uid: "free" }])("the training hub separates free practice and
   const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
   const free = within(screen.getByRole("region", { name: "Free practice" }));
   const premium = within(screen.getByRole("region", { name: "Premium training" }));
-  expect(free.getByRole("link", { name: "Start Board Vision" }).getAttribute("href")).toBe("/training?mode=vision");
+  expect(free.getByRole("link", { name: "Start Board Vision" }).getAttribute("href")).toBe("/training?mode=vision&start=1");
   expect(free.getByRole("link", { name: "Opening library" }).getAttribute("href")).toBe("/openings/library");
   expect(premium.getByText("Requires Premium")).toBeTruthy();
   expect(premium.getByRole("heading", { name: "Pattern Recognition" })).toBeTruthy();
@@ -478,7 +478,7 @@ test("Premium members can access both training tracks after daily objective comp
   confirmDaily();
   const premium = within(screen.getByRole("region", { name: "Premium training" }));
   expect(premium.getByText("Included with your membership")).toBeTruthy();
-  expect(premium.getByRole("link", { name: "Start Pattern Recognition" }).getAttribute("href")).toBe("/training?mode=patterns");
+  expect(premium.getByRole("link", { name: "Start Pattern Recognition" }).getAttribute("href")).toBe("/training?mode=patterns&start=1");
   expect(premium.getByRole("link", { name: "Start Personalized Training" }).getAttribute("href")).toBe("/training?mode=mistakes");
   expect(screen.getByRole("progressbar", { name: "Daily objectives" }).getAttribute("aria-valuenow")).toBe("3");
   expect(screen.getByRole("progressbar", { name: "Daily objectives" }).getAttribute("aria-valuemax")).toBe("3");

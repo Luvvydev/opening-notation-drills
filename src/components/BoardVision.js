@@ -5,10 +5,12 @@ import { recordRecommendationActivity, readRecommendations } from "../training/r
 import { readDailyVision, recordDailyVisionPosition, VISION_DAILY_TARGET } from "../training/dailyObjectives";
 import { trainingDate } from "../training/trainingClock";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useHistory } from "react-router-dom";
 import Chessboard from "chessboardjsx";
 import { BOARD_THEMES, DEFAULT_THEME, PIECE_THEMES } from "../theme/boardThemes";
 import { loadSettings } from "./openingTrainer/otStorage";
+import TrainingSessionDialog from "./TrainingSessionDialog";
+import { readSessionPreferences, saveSessionPreferences } from "../training/sessionPreferences";
 import PracticeCoach, { PracticeStats } from "./PracticeCoach";
 import { VISION_MODES, createVisionQueue, visionBoardSquares, newVisionScore, visionAccuracy, visionRushScore,
   recordVisionSelection, recordVisionSkip, readVisionProgress, saveVisionProgress } from "../training/boardVision";
@@ -99,10 +101,44 @@ function VisionBoard({ entry, correct, wrong, revealed, onSelect, locked, settin
   </div>;
 }
 
-export default function BoardVision({ uid, recommendedMode, daily = false, dailyTraining, recommendation }) {
-  const [mode, setMode] = useState(recommendation === "threats" ? "threats" : recommendedMode || "hanging");
-  const [timed, setTimed] = useState(recommendation === "rush");
-  const [shortPractice, setShortPractice] = useState(() => recommendation === "threats" || Boolean(uid && readDailyVision(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]).count < VISION_DAILY_TARGET));
+function VisionSessionSettings({ initial, settings, onClose, onApply }) {
+  const [draft, setDraft] = useState(initial);
+  return <TrainingSessionDialog title="Session settings" wide onClose={onClose}>
+    <form className="pattern-form vision-form training-session-form" onSubmit={event => { event.preventDefault(); onApply(draft); }}>
+      <fieldset className="vision-exercises">
+        <legend className="vision-sr-only">Exercise</legend>
+        {Object.entries(VISION_MODES).map(([key, value]) => <label key={key} className="vision-exercise-card">
+          <input type="radio" name="vision-settings-exercise" value={key} checked={draft.mode === key} onChange={() => setDraft({ ...draft, mode: key })} />
+          <span className="vision-card-content">
+            <VisionPreview mode={key} settings={settings} id={`vision-settings-${key}`} />
+            <strong>{value.label}</strong>
+            <span className="vision-card-description">{VISION_PREVIEWS[key].description}</span>
+          </span>
+        </label>)}
+      </fieldset>
+      <fieldset className="vision-session-options">
+        <legend className="vision-sr-only">Session length</legend>
+        {[{ value: "short", label: "5 positions" }, { value: "practice", label: "20 positions" }, { value: "rush", label: "60 second rush" }].map(option => <label key={option.value}>
+          <input type="radio" name="vision-settings-session" value={option.value} checked={option.value === (draft.timed ? "rush" : draft.shortPractice ? "short" : "practice")}
+            onChange={() => setDraft({ ...draft, timed: option.value === "rush", shortPractice: option.value === "short" })} />
+          <span>{option.label}</span>
+        </label>)}
+      </fieldset>
+      <p className="training-session-note">Starting a new session saves your current results.</p>
+      <div className="pattern-actions"><button type="submit">Start new session</button></div>
+    </form>
+  </TrainingSessionDialog>;
+}
+
+export default function BoardVision({ uid, recommendedMode, daily = false, dailyTraining, recommendation, directStart = false }) {
+  const ordinaryDirect = directStart && !daily && !recommendation;
+  const history = useHistory();
+  const [preferences] = useState(() => ordinaryDirect ? readSessionPreferences(uid, "vision") : {});
+  const [mode, setMode] = useState(recommendation === "threats" ? "threats" : ordinaryDirect && Object.prototype.hasOwnProperty.call(VISION_MODES, preferences.mode) ? preferences.mode : recommendedMode || "hanging");
+  const [timed, setTimed] = useState(recommendation === "rush" || (ordinaryDirect && preferences.timed === true));
+  const [shortPractice, setShortPractice] = useState(() => ordinaryDirect ? preferences.shortPractice === true : recommendation === "threats" || Boolean(uid && readDailyVision(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]).count < VISION_DAILY_TARGET));
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const directPending = useRef(ordinaryDirect);
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
   const [progress, setProgress] = useState(() => readVisionProgress(uid));
   const [session, setSession] = useState(null);
@@ -146,7 +182,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
   }, [session]);
   useEffect(() => { if (summary && summaryHeading.current) summaryHeading.current.focus(); }, [summary]);
 
-  async function start() {
+  async function start(config = { mode, timed, shortPractice }) {
     if (pending.current) return;
     pending.current = true;
     setLoading(true);
@@ -156,14 +192,17 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
       if (!mounted.current) return;
       const today = readDailyVision(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]);
       const count = verified.ready ? verified.visionCount : today.count;
+      const { mode, timed, shortPractice } = config;
       const length = daily ? VISION_DAILY_TARGET - count || VISION_DAILY_TARGET : timed ? RUSH_LENGTH : shortPractice ? VISION_DAILY_TARGET : PRACTICE_LENGTH;
       // Local flags can include older assisted positions. Exclude them only
       // when they do not exceed the server's verified solve count.
-      const recent = (daily || shortPractice) && count < VISION_DAILY_TARGET && today.count <= count ? Object.keys(today.positions) : previous.recent;
+      const recent = (daily || shortPractice) && count < VISION_DAILY_TARGET && today.count <= count ? Object.keys(today.positions) : readVisionProgress(uid)[mode + (timed ? ".rush" : ".practice")]?.recent;
       const queue = createVisionQueue(pack, mode, length, Math.random, recent);
       if (!queue.length) throw new Error("No eligible positions");
       const startedAt = Date.now();
-      const next = { queue, mode, timed, startedAt, deadline: timed ? startedAt + RUSH_SECONDS * 1000 : 0 };
+      if (ordinaryDirect) saveSessionPreferences(uid, "vision", config);
+      setMode(mode); setTimed(timed); setShortPractice(shortPractice);
+      const next = { queue, mode, timed, shortPractice, startedAt, deadline: timed && !ordinaryDirect ? startedAt + RUSH_SECONDS * 1000 : 0 };
       active.current = { ...next, dailyCompleteAtStart: dailyComplete, index: 0, correct: [], wrong: [], score: newVisionScore(), locked: false, recent: [queue[0].id] };
       const choice = recommendation === "rush" && timed ? readRecommendations(uid) : null;
       if (choice?.selected === "rush" && choice.status === "selected") active.current.rushProgression = startRushProgression(uid);
@@ -179,13 +218,29 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     finally { pending.current = false; if (mounted.current) setLoading(false); }
   }
 
-  function finish(reason) {
+  const startRef = useRef(start);
+  startRef.current = start;
+  useEffect(() => {
+    if (!directPending.current) return;
+    directPending.current = false;
+    startRef.current();
+  }, []);
+  useEffect(() => {
+    if (ordinaryDirect && session?.timed && !session.deadline && active.current) {
+      const startedAt = Date.now();
+      const deadline = startedAt + RUSH_SECONDS * 1000;
+      Object.assign(active.current, { startedAt, deadline });
+      setSession(current => current ? { ...current, startedAt, deadline } : current);
+    }
+  }, [ordinaryDirect, session]);
+
+  function finish(reason, returnToHub = true) {
     const current = active.current;
     if (!current) return;
     active.current = null;
     window.clearTimeout(advanceTimer.current);
     const now = Date.now();
-    const expired = current.timed && now >= current.deadline;
+    const expired = current.timed && Boolean(current.deadline) && now >= current.deadline;
     const elapsed = Math.max(0, Math.round((Math.min(now, current.deadline || now) - current.startedAt) / 1000));
     const result = saveVisionProgress(uid, current.mode, current.timed, current.score, current.recent.slice().reverse(), undefined, !current.timed || expired || reason !== "Session finished");
     if (current.rushProgression && result.saved && expired && current.score.solved > 0) void finishRushProgression(uid, current.rushProgression);
@@ -193,6 +248,11 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     if (!current.threatRecorded && !current.timed && current.mode === "threats" && current.score.correct + current.score.wrong + current.score.missed > 0) current.recommendationEarned = recordRecommendationActivity(uid, "threats", { qualified: result.saved && current.score.solved >= 5 });
     const objectiveEarned = Boolean(current.objectiveEarned);
     setProgress(readVisionProgress(uid));
+    setSettingsOpen(false);
+    if (ordinaryDirect && returnToHub && result.saved && history) {
+      history.replace("/training");
+      return;
+    }
     setSummary({ ...current.score, ...result, objectiveEarned, dailyCompleteAtStart: current.dailyCompleteAtStart, recommendationEarned: current.recommendationEarned, timed: current.timed, elapsed, reason: expired ? "Time is up" : reason });
     setSession(null);
   }
@@ -283,7 +343,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
         ? `The ${piece} on ${square} has no friendly defender.`
         : `The ${piece} on ${square} can be won in a direct exchange.`;
     }).filter(Boolean).join(" ");
-    return <article className="training-position vision-position">
+    return <><article className="training-position vision-position">
       <VisionBoard entry={entry} correct={correct} wrong={wrong} revealed={revealed} locked={completed || revealed.length > 0} onSelect={select} settings={settings} />
       <div className="training-panel">
         <header className="training-prompt">
@@ -307,6 +367,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
           <PracticeStats values={[["Correct", score.correct], ["Accuracy", visionAccuracy(score) + "%"], ["Streak", score.streak]]} />
           {((active.current?.objectiveEarned || (dailyComplete && !active.current?.dailyCompleteAtStart && score.solved > 0)) || active.current?.recommendationEarned) && <Link className="training-text-link" to="/training">✓ {active.current.recommendationEarned ? "Recommendation complete" : dailyComplete ? "Daily objective complete" : "Daily progress recorded"} · Back to Training</Link>}
           <div className="training-control-footer">
+            {ordinaryDirect && <button type="button" className="training-action-secondary" onClick={() => setSettingsOpen(true)}>Session settings</button>}
             <div className="training-move-actions">
               <button className={revealed.length ? "training-next" : "training-action-secondary"} type="button" disabled={completed} onClick={revealed.length ? advance : skip}>{session.timed ? "Skip position" : revealed.length ? "Next position" : "Show targets"}</button>
               <button className="training-action-secondary" type="button" onClick={() => finish("Session finished")}>Finish session</button>
@@ -314,8 +375,16 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
           </div>
         </div>
       </div>
-    </article>;
+    </article>
+      {settingsOpen && <VisionSessionSettings settings={settings} initial={{ mode: session.mode, timed: session.timed, shortPractice: session.shortPractice }} onClose={() => setSettingsOpen(false)}
+        onApply={config => { setSettingsOpen(false); finish("Session finished", false); start(config); }} />}
+    </>;
   }
+
+  if (ordinaryDirect && (!summary || loading) && !error) return <div className="training-position training-loading">
+    <div className="training-board-stage" aria-hidden="true"><span className="training-board-frame" /></div>
+    <div className="training-panel"><h1>Board Vision</h1><p role="status">Loading positions…</p></div>
+  </div>;
 
   return <section className="training-start vision-setup">
     {summary && <div className="vision-summary">
