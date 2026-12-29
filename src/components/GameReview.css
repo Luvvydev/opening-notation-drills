@@ -4924,21 +4924,24 @@
   position: absolute;
   left: 0;
   right: 0;
-  height: 28px;
+  --gr-player-avatar-size: 30px;
+  --gr-player-clock-size: 20px;
+  --gr-player-clock-padding: 3px 8px;
+  height: 30px;
   display: flex;
   align-items: center;
   gap: 6px;
   color: #eee;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.2;
   z-index: 2;
 }
-.gr-board-player-top { bottom: calc(100% + 4px); }
-.gr-board-player-bottom { top: calc(100% + 4px); }
+.gr-board-player-top { bottom: calc(100% + 2px); }
+.gr-board-player-bottom { top: calc(100% + 2px); }
 .gr-board-player-avatar {
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
+  width: var(--gr-player-avatar-size);
+  height: var(--gr-player-avatar-size);
+  flex: 0 0 var(--gr-player-avatar-size);
   border-radius: 4px;
   background: #252a30;
   object-fit: cover;
@@ -4947,20 +4950,58 @@
   font-weight: 700;
 }
 .gr-board-player-name { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gr-board-player-elo { color: #b4b8bd; flex-shrink: 0; }
+.gr-board-player-elo { color: #b4b8bd; flex-shrink: 0; font-size: 0.9em; }
 .gr-board-player-clock {
   margin-left: auto;
   flex-shrink: 0;
-  min-width: 60px;
+  min-width: 76px;
   box-sizing: border-box;
-  padding: 4px 8px;
+  padding: var(--gr-player-clock-padding);
   border-radius: 4px;
-  background: #292929;
+  background: #171a20;
   color: #eee;
-  font-size: 16px;
+  font-size: var(--gr-player-clock-size);
   font-weight: 700;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
   text-align: right;
+  white-space: nowrap;
+}
+
+/* Player rows sit outside the board's normal flow. Use the existing desktop
+   shell breathing room without changing the frame padding or board sizing. */
+@media (min-width: 1101px) {
+  .gr-board-player {
+    --gr-player-avatar-size: 38px;
+    --gr-player-clock-size: 28px;
+    --gr-player-clock-padding: 4px 12px;
+    height: 40px;
+    gap: 8px;
+    font-size: 18px;
+  }
+  .gr-board-player-clock { min-width: 112px; }
+  /* Leave the existing analysis progress rail unobstructed. */
+  .gr-shell-with-players:has(.gr-top-progress-shell) .gr-board-player-top {
+    --gr-player-avatar-size: 36px;
+    --gr-player-clock-size: 25px;
+    height: 36px;
+  }
+}
+@media (max-width: 1100px) {
+  .gr-shell-with-players:has(.gr-top-progress-shell) .gr-board-player-top {
+    --gr-player-avatar-size: 28px;
+    height: 28px;
+  }
+}
+@media (max-width: 480px) {
+  .gr-board-player {
+    --gr-player-avatar-size: 28px;
+    --gr-player-clock-size: 18px;
+    --gr-player-clock-padding: 3px 6px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .gr-board-player-clock { min-width: 66px; }
 }
 
 /* Resume an existing weakness training session without changing the pack layout. */
@@ -5682,8 +5723,8 @@
 .gr-page-refresh.gr-moves-active .gr-board-player-clock {
   background: #2d3039;
   border-radius: 4px;
-  font-size: 17px;
-  padding: 2px 9px;
+  font-size: var(--gr-player-clock-size);
+  padding: var(--gr-player-clock-padding);
   font-variant-numeric: tabular-nums;
 }
 @media (min-width: 1101px) {
