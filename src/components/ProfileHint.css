@@ -1,0 +1,24 @@
+.profile-hint { display: inline-flex; position: relative; align-items: center; vertical-align: middle; flex-shrink: 0; }
+.profile-hint > button.profile-hint-trigger {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: #a4afbe; cursor: help; box-shadow: none;
+}
+.profile-hint > button.profile-hint-trigger:hover, .profile-hint > button.profile-hint-trigger:focus-visible { color: #e6e1f2; }
+.profile-hint > button.profile-hint-trigger:focus-visible { outline: 2px solid #bba8f1; outline-offset: 2px; }
+.profile-hint-trigger svg { width: 15px; height: 15px; }
+.profile-hint-content {
+  position: absolute; z-index: 20; left: 0; bottom: calc(100% + 6px);
+  display: block; box-sizing: border-box; width: max-content; max-width: min(250px, calc(100vw - 48px));
+  padding: 9px 12px; border: 1px solid #424956; border-radius: 8px; background: #222630;
+  color: #e0e5ed; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  font-size: 13px; font-weight: 500; line-height: 1.45; white-space: normal; text-align: left;
+}
+.profile-hint-content[hidden] { display: none; }
+.profile-hint-content::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 7px; }
+.profile-hint-content > span { display: block; }
+.profile-hint-content > span + span { margin-top: 3px; color: #b7c1d0; }
+
+.progression-track-wrap { position: relative; min-width: 0; }
+.progression-track-wrap .progression-track-hint { position: absolute; inset: -8px 0; display: block; }
+.progression-track-wrap .progression-track-hint > button.profile-hint-trigger { display: block; width: 100%; height: 100%; }
+.progression-track-hint .profile-hint-content { left: auto; right: 0; }

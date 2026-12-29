@@ -1,4 +1,4 @@
-import { PublicProgression, usePublicProgression, progressionBorder } from "./ProgressionDisplay";
+import { PublicProgression, usePublicProgression, ProgressionAvatarFrame } from "./ProgressionDisplay";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
@@ -502,13 +502,15 @@ export default function PublicProfile() {
             <h1 className="pp-page-title pp-accessible-heading">Profile</h1>
             <div className="pp-head">
               <div className="pp-identity">
+                <ProgressionAvatarFrame progress={publicProgress}>
                 {profile.avatar?.dataUrl ? (
-                  <img className={`pp-avatar${progressionBorder(publicProgress)}`} src={profile.avatar.dataUrl} alt="Avatar" />
+                  <img className="pp-avatar" src={profile.avatar.dataUrl} alt="Avatar" />
                 ) : (
-                  <span className={`pp-avatar pp-avatar-placeholder${progressionBorder(publicProgress)}`} aria-hidden="true">
+                  <span className="pp-avatar pp-avatar-placeholder" aria-hidden="true">
                     {(profile.displayName || profile.username || un || "?").trim().slice(0, 1).toUpperCase()}
                   </span>
                 )}
+                </ProgressionAvatarFrame>
                 <div className="pp-identity-copy">
                   <h2 className="pp-name">{profile.displayName || "Player"}</h2>
                   <div className="pp-handle">@{profile.username || un}</div>

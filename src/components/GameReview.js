@@ -51,6 +51,7 @@ import { getKeyReviewPlies, stepReviewPly, GUIDED_REVIEW_STEP_MS, getReviewAlter
 import { estimateGameRatings } from '../review/gameRating';
 import { buildThreatSession, findMateInOne } from '../review/threatTraining';
 import { getConversionPosition, markWeaknessPractice, saveWeaknessHistory, weaknessCategories } from '../review/weaknessInsights';
+import { recordReviewedWeakness } from '../review/reviewWeaknessHistory';
 import { HintPieceMotion, hintArrowMotionStyle } from './HintMotion';
 import { startPieceMotion } from './pieceMotion';
 import { FAIR_PLAY_PROFILE_GAME_LIMIT, createFairPlayBatchAnalyzer, getFairPlayHistory, getFairPlayProfileScreening, getFairPlayReviewHighlights, getFairPlayReviewQueue, readFairPlayClocks, readFairPlayProfileGames, runFairPlayIndicator, saveFairPlayDepthCheck, saveFairPlayEvidence, saveFairPlayProfileGames, verifyFairPlayReviewMoves } from '../review/fairPlayIndicator';
@@ -2570,6 +2571,7 @@ function GameReview({ active = true }) {
   const [trainingSave, setTrainingSave] = useState(null);
   const saveRequestsRef = useRef(new WeakSet());
   const autoSaveAttemptedRef = useRef(null);
+  const weaknessReviewSavedRef = useRef(null);
   const [offerDismissed, setOfferDismissed] = useState(true);
   const offerVariant = getExperimentVariant("review_pack_offer_v1");
   const authorizeReview = useCallback(async (parsed, action = 'review') => {
@@ -3729,6 +3731,16 @@ function GameReview({ active = true }) {
     saveToTraining(gameData, puzzleQueue, gameAnalysis, user.uid, true);
   }, [user, membershipActive, userDocLoading, hasFullReview, puzzleQueue, gameAnalysis, gameData, saveToTraining, trainingAccounts]);
 
+  useEffect(() => {
+    if (!active || !user?.uid || userDocLoading || !hasFullReview ||
+        (weaknessReviewSavedRef.current?.uid === user.uid && weaknessReviewSavedRef.current?.analysis === gameAnalysis)) return;
+    try {
+      if (recordReviewedWeakness(window.localStorage, user.uid, trainingAccounts, gameData)) {
+        weaknessReviewSavedRef.current = { uid: user.uid, analysis: gameAnalysis };
+      }
+    } catch (_) { /* A history write must never interrupt a game review. */ }
+  }, [active, user, userDocLoading, hasFullReview, gameAnalysis, gameData, trainingAccounts]);
+
   const preserveGuestReview = () => {
     try {
       sessionStorage.setItem('chessdrills.guest_review', JSON.stringify({ pgn: gameData.pgn, orientation: gameData.orientation }));
@@ -3771,6 +3783,7 @@ function GameReview({ active = true }) {
     }
     parsed.searchedPlayerSide = completed.color;
     parsed.trainingAccount = { source: 'lichess', username: completed.username.toLowerCase(), side: completed.color };
+    if (completed.weaknessGame) parsed.weaknessGame = completed.weaknessGame;
     parsed.fairPlayImport = { sourceType: 'lichess', id, rated: completed.rated };
     parsed.onlinePilot = true;
     unstable_batchedUpdates(() => {
@@ -3993,6 +4006,10 @@ function GameReview({ active = true }) {
       if (game[nextOrientation]?.name?.trim().toLowerCase() === username) {
         parsed.searchedPlayerSide = nextOrientation;
         parsed.trainingAccount = { source: game.sourceType, username, side: nextOrientation };
+        parsed.weaknessGame = {
+          id: game.id, sourceType: game.sourceType, playedAt: game.playedAt,
+          speedClass: game.speedClass, isRated: game.isRated, white: game.white, black: game.black
+        };
       }
       parsed.fairPlayImport = { sourceType: game.sourceType, id: game.id, rated: game.rated };
       unstable_batchedUpdates(() => {

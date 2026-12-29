@@ -1,6 +1,7 @@
 import { onSnapshot } from "firebase/firestore";
 import React from "react";
-import { act, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import ProgressionFeedback from "./ProgressionFeedback";
 import { useAuth } from "../auth/AuthProvider";
 import { DAILY_OBJECTIVES_UPDATED } from "../training/dailyObjectives";
@@ -22,7 +23,18 @@ beforeEach(() => {
   window.matchMedia = () => ({ matches: false });
   jest.useFakeTimers();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  act(() => cleanup());
+  jest.useRealTimers();
+});
+
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="feedback-route">{location.pathname}{location.search}</div>;
+}
+function renderFeedback(path = "/home") {
+  return render(<MemoryRouter initialEntries={[path]}><ProgressionFeedback /><LocationProbe /></MemoryRouter>);
+}
 
 function emit(name, detail) {
   act(() => { window.dispatchEvent(new CustomEvent(name, { detail })); });
@@ -34,7 +46,7 @@ function daily(uid, key, completed) {
 test("natural training shows one notice; full daily overrides a recommendation and expires automatically", () => {
   useAuth.mockReturnValue({ user: { uid: "feedback" }, userDoc: {}, membershipActive: true });
   publishProgressionDisplay("feedback", { enabled: false });
-  const view = render(<ProgressionFeedback />);
+  const view = renderFeedback();
   daily("feedback", "opening", { opening: true });
   expect(view.getByText("Openings complete")).toBeTruthy();
   daily("feedback", "tactics", { opening: true, vision: true, tactics: true });
@@ -42,8 +54,10 @@ test("natural training shows one notice; full daily overrides a recommendation a
   expect(view.container.querySelectorAll(".progression-feedback-confetti i")).toHaveLength(14);
   emit(RECOMMENDATIONS_UPDATED, { uid: "feedback", event: "complete" });
   expect(view.getByText("Daily objectives complete")).toBeTruthy();
-  expect(view.queryByText("Recommendation complete")).toBeNull();
-  act(() => jest.advanceTimersByTime(3500));
+  expect(view.queryByText("Bonus practice complete")).toBeNull();
+  act(() => jest.advanceTimersByTime(4399));
+  expect(view.getByRole("status")).toBeTruthy();
+  act(() => jest.advanceTimersByTime(1));
   expect(view.queryByRole("status")).toBeNull();
   daily("feedback", "tactics", { opening: true, vision: true, tactics: true });
   expect(view.queryByRole("status")).toBeNull();
@@ -54,7 +68,7 @@ test("reduced motion and confetti preferences are respected, and other accounts 
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({ showConfetti: false }));
   window.matchMedia = () => ({ matches: true });
   publishProgressionDisplay("quiet", { enabled: false });
-  const view = render(<ProgressionFeedback />);
+  const view = renderFeedback();
   daily("another", "opening", { opening: true, vision: true });
   expect(view.queryByRole("status")).toBeNull();
   daily("quiet", "opening", { opening: true, vision: true });
@@ -65,12 +79,12 @@ test("reduced motion and confetti preferences are respected, and other accounts 
 
 test("recommendation confirmation is nonmodal and repeated events stay silent after reload", () => {
   useAuth.mockReturnValue({ user: { uid: "recommend" }, userDoc: {}, membershipActive: false });
-  const view = render(<ProgressionFeedback />);
+  const view = renderFeedback();
   emit(RECOMMENDATIONS_UPDATED, { uid: "recommend", event: "complete" });
-  expect(view.getByText("Recommendation complete")).toBeTruthy();
+  expect(view.getByText("Bonus practice complete")).toBeTruthy();
   expect(view.queryByRole("dialog")).toBeNull();
   view.unmount();
-  const again = render(<ProgressionFeedback />);
+  const again = renderFeedback();
   emit(RECOMMENDATIONS_UPDATED, { uid: "recommend", event: "complete" });
   expect(again.queryByRole("status")).toBeNull();
 });
@@ -80,7 +94,7 @@ test("daily completion analytics use receipts and never invent XP", () => {
   const user = { uid: "analytics-daily" };
   useAuth.mockReturnValue({ user, userDoc: {}, membershipActive: false });
   publishProgressionDisplay("analytics-daily", { enabled: false });
-  const view = render(<ProgressionFeedback />);
+  const view = renderFeedback();
   daily(user.uid, "opening", { opening: true, vision: true });
   daily(user.uid, "opening", { opening: true, vision: true });
   expect(view.queryByText(/XP/)).toBeNull();
@@ -91,7 +105,7 @@ test("daily completion analytics use receipts and never invent XP", () => {
 test("only confirmed meaningful XP appears in the toast, duplicate and ordinary XP stay silent", () => {
   const user = { uid: "confirmed-xp" };
   useAuth.mockReturnValue({ user, userDoc: {}, membershipActive: true });
-  const view = render(<ProgressionFeedback />);
+  const view = renderFeedback();
   const initial = { enabled: true, level: 2, xp: 90, levelXp: 15, levelTargetXp: 100 };
   act(() => publishProgressionDisplay(user.uid, initial));
   act(() => publishProgressionDisplay(user.uid, { ...initial, xp: 95, levelXp: 20, awarded: true, awardedXp: 5 }, true));
@@ -110,4 +124,59 @@ test("only confirmed meaningful XP appears in the toast, duplicate and ordinary 
   expect(trackEvent).toHaveBeenCalledTimes(4);
   expect(trackEvent).toHaveBeenNthCalledWith(1, "progression_reward", { reward_kind: "practice", xp: 5, level: 2 }, user, { persist: false });
   expect(trackEvent).toHaveBeenNthCalledWith(2, "progression_reward", { reward_kind: "daily", xp: 55, level: 2 }, user, { persist: false });
+});
+
+test("a standard objective remains visible for 3.5 seconds", () => {
+  const uid = "objective-duration";
+  useAuth.mockReturnValue({ user: { uid }, userDoc: {}, membershipActive: true });
+  publishProgressionDisplay(uid, { enabled: false });
+  const view = renderFeedback();
+  daily(uid, "opening", { opening: true });
+  act(() => jest.advanceTimersByTime(3499));
+  expect(view.getByRole("status")).toBeTruthy();
+  act(() => jest.advanceTimersByTime(1));
+  expect(view.queryByRole("status")).toBeNull();
+});
+
+test.each(["/openings", "/training?mode=vision&daily=1"])("reward links return from %s to the Training hub", path => {
+  const uid = "navigate-feedback-" + path;
+  useAuth.mockReturnValue({ user: { uid }, userDoc: {}, membershipActive: false });
+  publishProgressionDisplay(uid, { enabled: false });
+  const view = renderFeedback(path);
+  daily(uid, "opening", { opening: true });
+  const link = view.getByRole("link", { name: /Openings complete.*Training/ });
+  expect(link.getAttribute("href")).toBe("/training");
+  fireEvent.click(link);
+  expect(view.getByTestId("feedback-route").textContent).toBe("/training");
+  expect(view.queryByRole("status")).toBeNull();
+});
+
+test.each(["/training", "/online-play"])("reward is informational on %s and cannot interrupt the current page", path => {
+  const uid = "noninteractive-feedback-" + path;
+  useAuth.mockReturnValue({ user: { uid }, userDoc: {}, membershipActive: false });
+  publishProgressionDisplay(uid, { enabled: false });
+  const view = renderFeedback(path);
+  daily(uid, "opening", { opening: true });
+  expect(view.getByRole("status")).toBeTruthy();
+  expect(view.queryByRole("link")).toBeNull();
+  fireEvent.click(view.getByRole("status"));
+  expect(view.getByTestId("feedback-route").textContent).toBe(path);
+});
+
+test.each([
+  ["bonus", 2, true, "Bonus practice complete", 3500],
+  ["level", 3, false, "Level 3 reached", 4400]
+])("confirmed %s reward shows its XP and uses the correct duration", (kind, level, recommendationAwarded, title, duration) => {
+  const uid = "reward-duration-" + kind;
+  useAuth.mockReturnValue({ user: { uid }, userDoc: {}, membershipActive: true });
+  const view = renderFeedback();
+  const initial = { enabled: true, level: 2, xp: 90, levelXp: 15, levelTargetXp: 100 };
+  act(() => publishProgressionDisplay(uid, initial));
+  act(() => publishProgressionDisplay(uid, { ...initial, level, xp: 120, levelXp: 45, awarded: true, awardedXp: 30, recommendationAwarded }, true));
+  expect(view.getByText(title)).toBeTruthy();
+  expect(view.getByText("+30 XP")).toBeTruthy();
+  act(() => jest.advanceTimersByTime(duration - 1));
+  expect(view.getByRole("status")).toBeTruthy();
+  act(() => jest.advanceTimersByTime(1));
+  expect(view.queryByRole("status")).toBeNull();
 });

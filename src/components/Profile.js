@@ -1,4 +1,4 @@
-import { ProfileProgression, useProgression, progressionBorder } from "./ProgressionDisplay";
+import { ProfileProgression, useProgression, progressionBorder, ProgressionAvatarFrame } from "./ProgressionDisplay";
 import { readRewardSoundEnabled, setRewardSoundEnabled } from "../training/progressionSound";
 // Profile.js
 import React, { useEffect, useRef, useState, useCallback } from "react";
@@ -6,6 +6,8 @@ import { Link, useLocation } from "react-router-dom";
 import TopNav from "./TopNav";
 import WorkspaceIcon from "./WorkspaceIcon";
 import ProfileAchievements from "./ProfileAchievements";
+import ProfileHint from "./ProfileHint";
+import DailyObjectives from "./DailyObjectives";
 import TrainingAccountsSettings from "./TrainingAccountsSettings";
 import { hasTrainingAccounts, isTrainingAccount, normalizeTrainingAccounts, trainingReviewUrl } from "../training/trainingAccounts";
 import { privateAchievementStats } from "../training/achievements";
@@ -19,8 +21,7 @@ import "./ActivityHeatmap.css";
 import "./Profile.css";
 import { getActivityDays } from "../utils/activityDays";
 import { publicProfileUrl } from "../utils/publicProfileUrl";
-import { OPENING_CATALOG } from "../openings/openingCatalog";
-import { loadProgress, loadLearnProgress, getOpeningCompletionSummary } from "./openingTrainer/otStorage";
+import { loadProgress } from "./openingTrainer/otStorage";
 import { getStreakState } from "../utils/streak";
 import { trainingDate, TRAINING_CLOCK_UPDATED } from "../training/trainingClock";
 import { recordRecommendationActivity } from "../training/recommendations";
@@ -171,34 +172,6 @@ function activityLevel(count) {
   return 4;
 }
 
-function buildLocalTrainingSnapshot(progress, learnProgress, streakState) {
-  const safeProgress = progress && typeof progress === "object" ? progress : { lines: {}, openings: {} };
-  const safeLearn = learnProgress && typeof learnProgress === "object" ? learnProgress : { openings: {} };
-
-  let linesLearned = 0;
-  let openingsCompleted = 0;
-  let totalPrestige = 0;
-
-  const openingMap = (safeProgress && safeProgress.openings) || {};
-  Object.keys(openingMap).forEach((key) => {
-    totalPrestige += Math.max(0, Number(openingMap[key] && openingMap[key].prestigeCount) || 0);
-  });
-
-  for (let i = 0; i < OPENING_CATALOG.length; i += 1) {
-    const opening = OPENING_CATALOG[i];
-    const summary = getOpeningCompletionSummary(safeProgress, safeLearn, opening.key, opening.lines || []);
-    linesLearned += Number(summary.completed) || 0;
-    if (summary.isComplete) openingsCompleted += 1;
-  }
-
-  return {
-    streakCurrent: Number(streakState && streakState.current) || 0,
-    linesLearned,
-    openingsCompleted,
-    totalPrestige
-  };
-}
-
 function formatTrialRemaining(targetMs) {
   const remainingMs = Math.max(0, (Number(targetMs) || 0) - Date.now());
   const totalMinutes = Math.floor(remainingMs / 60000);
@@ -239,7 +212,8 @@ function buildHeatmap(daysMap, weeks) {
         ymd,
         count,
         level: isFuture ? 0 : activityLevel(count),
-        isFuture
+        isFuture,
+        isToday: dt.getTime() === today.getTime()
       });
     }
     columns.push({ weekStart, cells });
@@ -330,7 +304,7 @@ export default function Profile() {
   const [coachTheme, setCoachTheme] = useState("default");
   const [secretUnlocked, setSecretUnlocked] = useState(false);
   const [avatarDataUrl, setAvatarDataUrl] = useState("");
-  const [previewWidth, setPreviewWidth] = useState(320);
+  const [previewWidth, setPreviewWidth] = useState(240);
   const boardPreviewRef = useRef(null);
   const konamiRef = useRef({ idx: 0 });
   const longPressTimerRef = useRef(null);
@@ -370,9 +344,7 @@ export default function Profile() {
   const mastery = masteryAccess && masteryProgress?.uid === masteryUid ? masteryProgress : null;
 
   const localProgress = loadProgress();
-  const localLearnProgress = loadLearnProgress();
   const localStreakState = getStreakState();
-  const trainingSnapshot = buildLocalTrainingSnapshot(localProgress, localLearnProgress, localStreakState);
   const publicProfileHref = username ? publicProfileUrl(normalizeUsername(username)) : "";
 
   useEffect(() => {
@@ -489,7 +461,7 @@ export default function Profile() {
     if (!el) return;
 
     const recalc = () => {
-      const w = Math.min(360, Math.max(240, el.clientWidth || 320));
+      const w = Math.max(1, Math.min(360, el.clientWidth || 240));
       setPreviewWidth(w);
     };
 
@@ -935,16 +907,15 @@ async function syncPublicProfile(patch) {
   const designated = normalizeTrainingAccounts(trainingAccounts);
   const practiceSource = weaknessTrend?.source || (designated.chesscom ? "chesscom" : "lichess");
   const practiceUsername = weaknessTrend?.username || designated[practiceSource];
-  const trendRows = (weaknessTrend?.comparisons || []).filter(item => item.sampleSize && (item.earlier || item.recent))
-    .sort((a, b) => Math.max(b.earlier, b.recent) - Math.max(a.earlier, a.recent));
-  const bestImprovement = trendRows.reduce((best, item) => (
-    item.earlier - item.recent > (best ? best.earlier - best.recent : 0) ? item : best
-  ), null);
-  const biggestSetback = trendRows.reduce((worst, item) => (
-    item.recent - item.earlier > (worst ? worst.recent - worst.earlier : 0) ? item : worst
-  ), null);
-  const progressHighlight = bestImprovement || biggestSetback;
-  const comparisonSample = weaknessTrend?.comparisons?.find(item => item.sampleSize)?.sampleSize;
+  // The trend should explain the recommendation, not highlight an unrelated mistake.
+  const comparableTrends = (weaknessTrend?.comparisons || []).filter(item => item.sampleSize);
+  const progressHighlight = trainingFocus
+    ? comparableTrends.find(item => item.key === trainingFocus.key)
+    : comparableTrends.filter(item => item.earlier > item.recent)
+        .sort((a, b) => (b.earlier - b.recent) - (a.earlier - a.recent))[0];
+  const latestTrackedGame = weaknessTrend?.latestPlayedAt
+    ? new Date(weaknessTrend.latestPlayedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+    : null;
   const remoteDaily = userData?.dailyTraining?.[dailyDate] || userDoc?.dailyTraining?.[dailyDate];
   const tacticsDone = mergeDailyObjectives(readDailyObjectives(user.uid, dailyDate), remoteDaily).tactics || readDailyPatterns(user.uid, dailyDate, remoteDaily).count >= PATTERN_DAILY_TARGET;
   const reviewed = readDailyMistakes(user.uid, dailyDate, remoteDaily).count;
@@ -956,11 +927,12 @@ async function syncPublicProfile(patch) {
       <TopNav title="Chess Opening Drills" hideHero />
 
       <div className="profile-wrap">
-        <div className="profile-card">
+        <div className="profile-card profile-dashboard">
           <h1 className="profile-accessible-heading">Profile</h1>
-          <div className="profile-overview">
-          <section className="profile-summary-identity" aria-label="Account overview">
-          <div className="profile-overview-header">
+          <section className="profile-overview profile-identity-panel" aria-label="Account overview">
+          <div className="profile-summary-identity">
+          <div className="profile-hero-main">
+          <div className="profile-identity-content">
           <div className="profile-page-heading">
 
 
@@ -974,8 +946,9 @@ async function syncPublicProfile(patch) {
 />
 
           <div className="profile-avatar-control">
+          <ProgressionAvatarFrame progress={avatarProgression}>
           <div
-            className={`profile-avatar-trigger${avatarDataUrl ? " has-custom-avatar" : ""}${progressionBorder(avatarProgression)}`}
+            className={`profile-avatar-trigger${avatarDataUrl ? " has-custom-avatar" : ""}`}
             onMouseDown={beginLongPress}
             onMouseUp={cancelLongPress}
             onMouseLeave={cancelLongPress}
@@ -984,8 +957,8 @@ async function syncPublicProfile(patch) {
             onTouchCancel={cancelLongPress}
             onClick={onAvatarClick}
             style={{
-              width: 70,
-              height: 70,
+              width: 86,
+              height: 86,
               borderRadius: 999,
               margin: 0,
               display: "flex",
@@ -1028,6 +1001,7 @@ async function syncPublicProfile(patch) {
               </svg>
             </span>
           </div>
+          </ProgressionAvatarFrame>
           {!avatarDataUrl && <button type="button" className="profile-avatar-upload-label" onClick={openAvatarPicker}>Upload avatar</button>}
           </div>
           <div className="profile-hero-name">
@@ -1037,117 +1011,27 @@ async function syncPublicProfile(patch) {
           </div>
           </div>
 
+          <div className="profile-hero-footer">
+            <ProfileAchievements key={user?.uid} metrics={privateAchievementStats(localProgress, localStreakState, getActivityDays(), userData?.activityDays)} />
             <div className="profile-focus-actions">
-              {publicProfileHref ? (
-                <Link className="profile-focus-btn profile-focus-btn-primary" to={publicProfileHref}>
-                  View public profile
-                </Link>
-              ) : null}
-
-              <Link className="profile-focus-btn" to="/leaderboards">
-                Open leaderboards
-              </Link>
+              {publicProfileHref && <Link className="profile-header-link" to={publicProfileHref}>View public profile <WorkspaceIcon name="arrow" /></Link>}
+              <button type="button" className="profile-header-link" onClick={() => {
+                const details = document.getElementById("account-details");
+                if (!details) return;
+                details.open = true;
+                const summary = details.querySelector("summary");
+                if (summary) summary.focus({ preventScroll: true });
+                if (typeof details.scrollIntoView === "function") details.scrollIntoView({ block: "nearest" });
+              }}>Account settings <WorkspaceIcon name="arrow" /></button>
             </div>
           </div>
-
+          </div>
           <ProfileProgression uid={user?.uid} />
-          <ul className="profile-identity-strip" aria-label="Training totals">
-            <li>Current streak <strong>{trainingSnapshot.streakCurrent || 0}</strong></li>
-            <li>Lines learned <strong>{trainingSnapshot.linesLearned || 0}</strong></li>
-            <li>Openings cleared <strong>{trainingSnapshot.openingsCompleted || 0}</strong></li>
-            <li>Prestige <strong>{trainingSnapshot.totalPrestige || 0}</strong></li>
-          </ul>
-
-          <ProfileAchievements key={user?.uid} metrics={privateAchievementStats(localProgress, localStreakState, getActivityDays(), userData?.activityDays)} />
-
-          <details className="profile-account-settings" open={editingUsername || editingDisplayName ? true : undefined}>
-            <summary>Account details</summary>
-          <div className="profile-toprow">
-            <div>
-              <div className="profile-label">Username</div>
-              {!editingUsername ? (
-                <div className="profile-row">
-                  <div className="profile-value">@{username}</div>
-                  <button onClick={() => setEditingUsername(true)}>✎</button>
-                </div>
-              ) : (
-                <div className="profile-row">
-                <input
-                  ref={usernameInputRef}
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      saveProfile();
-                    }
-                  }}
-                  aria-label="Username"
-                />
-                </div>
-              )}
-
-              <div style={{ marginTop: 16 }}>
-                <div className="profile-label">Display name</div>
-                {!editingDisplayName ? (
-                  <div className="profile-row">
-                    <div className="profile-value">{displayName}</div>
-                    <button onClick={() => setEditingDisplayName(true)}>✎</button>
-                  </div>
-                ) : (
-                  <input
-                    ref={displayNameInputRef}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                  />
-                )}
-              </div>
-            </div>
-
-            <div>
-              <div className="profile-label">Email</div>
-              <div className="profile-value">{user.email}</div>
-            </div>
-
-            <div>
-              <div className="profile-label">Membership Status</div>
-              <div className="profile-value">
-                {membershipTier === "lifetime" ? "Lifetime Member" : trialActive ? "Free Trial" : hasPaidMembership ? (membershipPlan === "yearly" ? "Member (Yearly)" : "Member (Monthly)") : trialExpired ? "Trial Ended" : "Free"}
-              </div>
-            </div>
           </div>
-
-          {(editingUsername || editingDisplayName) && (
-            <div style={{ marginTop: 16 }}>
-              <button onClick={saveProfile}>Save profile</button>
-              <button
-                onClick={() => {
-                  setEditingUsername(false);
-                  setEditingDisplayName(false);
-                  setDisplayName(userData?.displayName || "");
-                  setUsername(userData?.username || "");
-                }}
-              >
-                Cancel
-              </button>
-
-              {profileError ? (
-                <div style={{ marginTop: 10, fontSize: 13, color: "rgba(255, 180, 180, 0.95)" }}>
-                  {profileError}
-                </div>
-              ) : null}
-            </div>
-          )}
-
-          <label className="profile-reward-sounds">
-            <input type="checkbox" checked={rewardSounds} onChange={e => { setRewardSoundEnabled(e.target.checked); setRewardSounds(e.target.checked); }} />
-            Reward sounds <small>(this device)</small>
-          </label>
-
-          </details>
-
+          </div>
           </section>
 
+          <div className="profile-progress-grid">
           <section className="profile-weakness-card" aria-label="Weakness tracking">
             <div className="profile-weakness-header">
               <h2>Training focus</h2>
@@ -1160,7 +1044,7 @@ async function syncPublicProfile(patch) {
                 </select>
               </div>}
             </div>
-            <TrainingAccountsSettings key={user.uid} uid={user.uid} accounts={trainingAccounts} suggestions={scannedAccounts} loading={userDocLoading} openRequested={hash === "#chess-accounts"} />
+
             <div className="profile-training-focus">
               <div className="profile-training-main">
               <div className="profile-training-copy">
@@ -1190,42 +1074,33 @@ async function syncPublicProfile(patch) {
                 {trainingStatus.action} →
               </Link>
             </div>}
-            {weaknessTrend && <div className="profile-trends">
-              <h4>Your progress</h4>
-              {progressHighlight ? <p className="profile-progress-highlight">
-                You {PROGRESS_EVENTS[progressHighlight.key]} in{" "}
-                <strong className={bestImprovement ? "trend-better" : "trend-worse"}>{progressHighlight.recent} of your last {progressHighlight.sampleSize}</strong>
-                {" "}reviewed games, {bestImprovement ? "down" : "up"} from {progressHighlight.earlier} in the previous {progressHighlight.sampleSize}.
-              </p> : <p>{comparisonSample
-                ? trendRows.length ? `Your results held steady over your last ${comparisonSample} reviewed games and the ${comparisonSample} before.` : "No tracked mistakes in either group of reviewed games."
-                : "Review 20 games of this type to see your progress."}</p>}
-              <details className="profile-training-details">
-                <summary>See all stats</summary>
-                {trendRows.length > 0 && <div className="profile-trends-list">
-                  {trendRows.map(item => <div className="profile-trend-row" key={item.key}>
-                    <span>{item.label.charAt(0).toUpperCase() + item.label.slice(1)}</span>
-                    <strong className={item.recent < item.earlier ? "trend-better" : item.recent > item.earlier ? "trend-worse" : "trend-same"}>
-                      {item.earlier} to {item.recent} of {item.sampleSize} games
-                    </strong>
-                  </div>)}
-                </div>}
-                {weaknessTrend.weaknesses.some(item => item.count > 0) && <p>All reviewed games in this filter</p>}
-                {weaknessTrend.weaknesses.filter(item => item.count > 0).map(item => <div className="profile-weakness-meter" key={item.key}><div><span>{item.label}</span><span>{item.count} of {item.analyzed} games</span></div></div>)}
-                <p>Material awareness progress</p>
-                {weaknessTrend.sampleSize ? <div className="profile-weakness-comparison">
-                  <strong>{weaknessTrend.earlier - weaknessTrend.recent >= 2 ? "You're leaving pieces hanging less frequently." : weaknessTrend.recent - weaknessTrend.earlier >= 2 ? "You're leaving pieces hanging more frequently." : "Your material awareness is about the same."}</strong>
-                  {[["Before training", weaknessTrend.earlier], ["Recent games", weaknessTrend.recent]].map(([label, count]) => <div className="profile-weakness-meter" key={label}><div><span>{label}</span><span>{count} of {weaknessTrend.sampleSize}</span></div><meter min={0} max={weaknessTrend.sampleSize} value={count} aria-label={label} /></div>)}
-                </div> : weaknessTrend.accountKey === "all" || weaknessTrend.groupKey === "all" ? <p>Select an account and game type to compare like-for-like progress.</p> : weaknessTrend.trainedAt ? <p>{Math.max(0, 10 - weaknessTrend.recentCount)} more games after training and {Math.max(0, 10 - weaknessTrend.earlierCount)} before training needed.</p> : <p>Practice hanging pieces to start tracking improvement.</p>}
-              </details>
-            </div>}
             </div>
+          </section>
+          <section className="profile-progress-card" aria-label="Training progress">
+            <h2>Your progress</h2>
+            <div className="profile-today-summary"><DailyObjectives compact /></div>
+            {weaknessTrend && <div className="profile-trends">
+              <div className="profile-recent-heading">
+                <h3>Recent games</h3>
+                {weaknessTrend.gameCount > 0 && <ProfileHint id="profile-recent-games-hint" label="Recent games data"
+                  content={<><span>{weaknessTrend.gameCount} tracked {weaknessTrend.gameCount === 1 ? "game" : "games"}</span>{latestTrackedGame && <span>Latest game: {latestTrackedGame}</span>}</>}>
+                  <WorkspaceIcon name="info" />
+                </ProfileHint>}
+              </div>
+              {progressHighlight ? <p className="profile-recent-summary">
+                You {PROGRESS_EVENTS[progressHighlight.key]} in <strong>{progressHighlight.recent} of {progressHighlight.sampleSize}</strong> recent reviewed games, compared with {progressHighlight.earlier} of the previous {progressHighlight.sampleSize}.
+              </p> : trainingFocus?.analyzed ? <p className="profile-recent-summary">
+                You {PROGRESS_EVENTS[trainingFocus.key]} in <strong>{trainingFocus.count} of {trainingFocus.analyzed}</strong> recent reviewed games. More reviewed games will help track changes.
+              </p> : <p>{comparableTrends.length ? "No tracked weakness identified in the recent sample." : "Review more games of this type to see your progress."}</p>}
+            </div>}
           </section>
           </div>
 
           <div className="activity-section">
             <div className="profile-activity-heading">
-              <div className="profile-label">Your Activity</div>
+              <h2 className="profile-label">Activity</h2>
               <div className="activity-legend-row">
+              <span className="profile-today-legend"><span className="profile-today-key" aria-hidden="true" />Today</span>
               <div className="activity-legend-label">Less</div>
               <div className="activity-legend-swatches">
                 <span className="activity-cell level-0" />
@@ -1287,8 +1162,8 @@ async function syncPublicProfile(patch) {
                               {col.cells.map((c) => (
                                 <div
                                   key={c.ymd}
-                                  className={`activity-cell level-${c.level}${c.isFuture ? " is-future" : ""}`}
-                                  title={c.isFuture ? "" : `${c.ymd}  ${c.count} activity`}
+                                  className={`activity-cell level-${c.level}${c.isFuture ? " is-future" : ""}${c.isToday ? " is-today" : ""}`}
+                                  title={c.isFuture ? "" : `${c.isToday ? "Today · " : ""}${c.ymd}  ${c.count} activity`}
                                 />
                               ))}
                             </div>
@@ -1299,9 +1174,6 @@ async function syncPublicProfile(patch) {
                     <div className="activity-empty">Keep drilling to start building your history.</div>
                   )}
 
-                  <div className="activity-note">
-                    Daily training activity
-                  </div>
                       </div>
                     </div>
                   </div>
@@ -1310,6 +1182,7 @@ async function syncPublicProfile(patch) {
             })()}
           </div>
 
+          <div className="profile-settings-grid">
           <div className="profile-section profile-appearance">
             <div
               className="profile-section-title"
@@ -1383,6 +1256,97 @@ async function syncPublicProfile(patch) {
             </div>}
 
             </div>
+          </div>
+              <section className="profile-settings-card" aria-label="Account settings">
+                <h2>Account settings</h2>
+            <TrainingAccountsSettings key={user.uid} uid={user.uid} accounts={trainingAccounts} suggestions={scannedAccounts} loading={userDocLoading} openRequested={hash === "#chess-accounts"} />
+          <details id="account-details" className="profile-account-settings" open={editingUsername || editingDisplayName ? true : undefined}>
+            <summary tabIndex={0}>Account details</summary>
+          <div className="profile-toprow">
+            <div>
+              <div className="profile-label">Username</div>
+              {!editingUsername ? (
+                <div className="profile-row">
+                  <div className="profile-value">@{username}</div>
+                  <button onClick={() => setEditingUsername(true)}>✎</button>
+                </div>
+              ) : (
+                <div className="profile-row">
+                <input
+                  ref={usernameInputRef}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      saveProfile();
+                    }
+                  }}
+                  aria-label="Username"
+                />
+                </div>
+              )}
+
+            </div>
+
+            <div>
+              <div className="profile-label">Display name</div>
+              {!editingDisplayName ? (
+                <div className="profile-row">
+                  <div className="profile-value">{displayName}</div>
+                  <button onClick={() => setEditingDisplayName(true)}>✎</button>
+                </div>
+              ) : (
+                <input
+                  ref={displayNameInputRef}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                />
+              )}
+            </div>
+
+            <div>
+              <div className="profile-label">Email</div>
+              <div className="profile-value">{user.email}</div>
+            </div>
+
+            <div>
+              <div className="profile-label">Membership Status</div>
+              <div className="profile-value">
+                {membershipTier === "lifetime" ? "Lifetime Member" : trialActive ? "Free Trial" : hasPaidMembership ? (membershipPlan === "yearly" ? "Member (Yearly)" : "Member (Monthly)") : trialExpired ? "Trial Ended" : "Free"}
+              </div>
+            </div>
+          </div>
+
+          {(editingUsername || editingDisplayName) && (
+            <div style={{ marginTop: 16 }}>
+              <button onClick={saveProfile}>Save profile</button>
+              <button
+                onClick={() => {
+                  setEditingUsername(false);
+                  setEditingDisplayName(false);
+                  setDisplayName(userData?.displayName || "");
+                  setUsername(userData?.username || "");
+                }}
+              >
+                Cancel
+              </button>
+
+              {profileError ? (
+                <div style={{ marginTop: 10, fontSize: 13, color: "rgba(255, 180, 180, 0.95)" }}>
+                  {profileError}
+                </div>
+              ) : null}
+            </div>
+          )}
+
+          <label className="profile-reward-sounds">
+            <input type="checkbox" checked={rewardSounds} onChange={e => { setRewardSoundEnabled(e.target.checked); setRewardSounds(e.target.checked); }} />
+            Reward sounds <small>(this device)</small>
+          </label>
+
+          </details>
+              </section>
           </div>
             <section className="profile-membership-tools" id="membership" tabIndex={-1} aria-labelledby="profile-membership-title">
               <h2 className="profile-membership-title" id="profile-membership-title">Membership</h2>

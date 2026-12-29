@@ -4,6 +4,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { PROGRESSION_DISPLAY_UPDATED, previewProgression, readCachedProgressionDisplay, readProgressionDisplay } from "../training/progressionPresentation";
 import "./ProgressionDisplay.css";
+import ProfileHint from "./ProfileHint";
 
 export function useProgression(uid, allowCached = true) {
   const [, refresh] = useState(0);
@@ -58,14 +59,17 @@ export function ProfileProgression({ uid }) {
   const next = TRAINING_RANKS.find(entry => entry[0] > progress.level);
   return <section className={`progression-profile progression-rank-${rank[2]}`} aria-label="Training experience">
     <div className="progression-profile-heading">
-      <div className="progression-identity"><strong>Level {progress.level}</strong><small>{rank[1]} · Training rank{progress.preview ? " · Preview" : ""}</small></div>
+      <div className="progression-identity"><strong>Level {progress.level}</strong><small className="progression-rank-name">{rank[1]}{progress.preview ? " · Preview" : ""}</small></div>
       <div className="progression-total"><span>{number(progress.xp)}</span><small>Total XP</small></div>
     </div>
-    <div className="progression-track" role="progressbar" aria-label="Experience toward next level" aria-valuemin={0} aria-valuemax={progress.levelTargetXp} aria-valuenow={progress.levelXp}>
-      <i style={{ width: percent(progress) + "%" }} />
+    <div className="progression-track-wrap">
+      <div className="progression-track" role="progressbar" aria-label="Experience toward next level" aria-valuemin={0} aria-valuemax={progress.levelTargetXp} aria-valuenow={progress.levelXp}>
+        <i style={{ width: percent(progress) + "%" }} />
+      </div>
+      <ProfileHint id="profile-xp-hint" className="progression-track-hint" label="Experience details"
+        content={<><span>{number(remaining)} XP to Level {progress.level + 1}</span><span>{next ? `${next[1]} unlocks at Level ${next[0]}` : "Highest rank unlocked"}</span></>} />
     </div>
-    <div className="progression-profile-caption"><span>{number(progress.levelXp)} / {number(progress.levelTargetXp)} XP</span><span>{number(remaining)} to Level {progress.level + 1}</span></div>
-    <div className="progression-next"><span>{next ? `Next rank: ${next[1]}` : "Highest training rank"}</span><span>{next ? `Level ${next[0]}` : "Keep leveling"}</span></div>
+    <div className="progression-profile-caption"><span>{number(progress.levelXp)} / {number(progress.levelTargetXp)} XP</span><span>{next ? `Next rank: ${next[1]}` : "Highest rank unlocked"}</span></div>
   </section>;
 }
 
@@ -90,6 +94,11 @@ export function usePublicProgression(uid, viewerUid, publicEnabled = true) {
 export function progressionBorder(progress) {
   if (!progress || progress.preview) return "";
   return " progression-ring progression-rank-" + trainingRank(progress.level)[2];
+}
+
+// The decorative frame is outside the avatar so it never clips the photo or upload control.
+export function ProgressionAvatarFrame({ progress, children }) {
+  return <div className={"progression-avatar-frame" + progressionBorder(progress)}>{children}</div>;
 }
 
 export function PublicProgression({ uid, viewerUid, publicEnabled = false, progress: supplied }) {

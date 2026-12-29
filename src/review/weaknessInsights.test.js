@@ -108,3 +108,16 @@ test('compares separate chronological samples and excludes unknown categories', 
   expect(comparisons.find(item => item.key === 'mate')).toMatchObject({ analyzed: 0 });
   expect(comparisons.find(item => item.key === 'mate').sampleSize).toBeUndefined();
 });
+
+test('the current focus responds to newer games without removing older history', () => {
+  const contents = new Map();
+  const storage = { getItem: key => contents.get(key), setItem: (key, value) => contents.set(key, value) };
+  const games = Array.from({ length: 60 }, (_, i) => ({
+    id: String(i), playedAt: i + 1, speed: 'blitz', rated: true,
+    hanging: i < 40, conversion: i >= 40 && i < 48
+  }));
+  saveWeaknessHistory(storage, 'user', 'chesscom', 'player', games);
+  const trend = readWeaknessTrend(storage, 'user');
+  expect(trend).toMatchObject({ gameCount: 60, latestPlayedAt: 60, recommendation: { key: 'conversion', count: 8, analyzed: 20 } });
+  expect(trend.weaknesses.find(item => item.key === 'hanging').count).toBe(40);
+});

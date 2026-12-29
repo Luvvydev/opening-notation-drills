@@ -63,3 +63,61 @@
 .progression-total span { font-size: 16px; }
 .progression-next { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; border-top: 1px solid #303943; padding-top: 9px; font-size: 11px; color: #c9c1df; }
 .progression-public-level { color: var(--progression-ring); border-color: var(--progression-ring); background: transparent; }
+
+/* Original rank frames: the portrait stays circular and keeps its existing footprint. */
+.progression-rank-name { text-transform: uppercase; letter-spacing: .065em; font-weight: 700; }
+.progression-avatar-frame { position: relative; isolation: isolate; display: inline-grid; place-items: center; flex-shrink: 0; border-radius: 50%; }
+.progression-avatar-frame > * { position: relative; }
+.progression-avatar-frame.progression-rank-bronze { box-shadow: 0 0 0 2px #c49169, 0 0 0 4px #3a2d25; }
+.progression-avatar-frame.progression-rank-silver { box-shadow: 0 0 0 2px #e3eaf1, 0 0 0 4px #6b798a, 0 0 0 5px #28323e; }
+.progression-avatar-frame.progression-rank-gold {
+  --frame-extent: -6px; --frame-light: #ffe4a0; --frame-depth: #8c5a24;
+  --frame-shape: polygon(50% 0, 75% 4%, 96% 25%, 100% 50%, 96% 75%, 75% 96%, 50% 100%, 25% 96%, 4% 75%, 0 50%, 4% 25%, 25% 4%);
+}
+.progression-avatar-frame.progression-rank-platinum {
+  --frame-extent: -7px; --frame-light: #d3fff2; --frame-depth: #265955;
+  --frame-shape: polygon(28% 0, 72% 0, 100% 28%, 100% 72%, 72% 100%, 28% 100%, 0 72%, 0 28%);
+}
+.progression-avatar-frame.progression-rank-diamond {
+  --frame-extent: -9px; --frame-light: #e2fbff; --frame-depth: #375991;
+  --frame-shape: polygon(50% 0, 78% 9%, 91% 22%, 100% 50%, 91% 78%, 78% 91%, 50% 100%, 22% 91%, 9% 78%, 0 50%, 9% 22%, 22% 9%);
+}
+.progression-avatar-frame.progression-rank-master {
+  --frame-extent: -9px; --frame-light: #f0dcff; --frame-depth: #57357d;
+  --frame-shape: polygon(50% 0, 67% 8%, 86% 8%, 92% 24%, 100% 35%, 94% 52%, 100% 68%, 82% 86%, 66% 91%, 50% 100%, 34% 91%, 18% 86%, 0 68%, 6% 52%, 0 35%, 8% 24%, 14% 8%, 33% 8%);
+}
+.progression-avatar-frame.progression-rank-grandmaster {
+  --frame-extent: -10px; --frame-light: #ffd2d6; --frame-depth: #802c56;
+  --frame-shape: polygon(50% 0, 65% 8%, 85% 2%, 90% 22%, 100% 30%, 94% 49%, 100% 65%, 86% 82%, 69% 88%, 50% 100%, 31% 88%, 14% 82%, 0 65%, 6% 49%, 0 30%, 10% 22%, 15% 2%, 35% 8%);
+}
+.progression-avatar-frame.progression-rank-challenger {
+  --frame-extent: -10px; --frame-light: #fff4ce; --frame-depth: #986327;
+  --frame-shape: polygon(50% 0, 63% 10%, 83% 0, 88% 19%, 100% 24%, 95% 43%, 100% 55%, 95% 73%, 81% 81%, 72% 94%, 58% 92%, 50% 100%, 42% 92%, 28% 94%, 19% 81%, 5% 73%, 0 55%, 5% 43%, 0 24%, 12% 19%, 17% 0%, 37% 10%);
+}
+.progression-avatar-frame.progression-rank-gold,
+.progression-avatar-frame.progression-rank-platinum,
+.progression-avatar-frame.progression-rank-diamond,
+.progression-avatar-frame.progression-rank-master,
+.progression-avatar-frame.progression-rank-grandmaster,
+.progression-avatar-frame.progression-rank-challenger {
+  box-shadow: 0 0 0 2px var(--progression-ring), 0 5px 16px rgba(0,0,0,.35);
+}
+.progression-avatar-frame.progression-rank-gold::before,
+.progression-avatar-frame.progression-rank-platinum::before,
+.progression-avatar-frame.progression-rank-diamond::before,
+.progression-avatar-frame.progression-rank-master::before,
+.progression-avatar-frame.progression-rank-grandmaster::before,
+.progression-avatar-frame.progression-rank-challenger::before {
+  content: ""; position: absolute; z-index: -2; inset: var(--frame-extent); pointer-events: none;
+  background: linear-gradient(135deg, var(--frame-depth) 0%, var(--frame-light) 22%, var(--progression-ring) 44%, var(--frame-depth) 68%, var(--frame-light) 86%, var(--progression-ring) 100%);
+  clip-path: var(--frame-shape);
+}
+.progression-avatar-frame.progression-rank-gold::after,
+.progression-avatar-frame.progression-rank-platinum::after,
+.progression-avatar-frame.progression-rank-diamond::after,
+.progression-avatar-frame.progression-rank-master::after,
+.progression-avatar-frame.progression-rank-grandmaster::after,
+.progression-avatar-frame.progression-rank-challenger::after {
+  content: ""; position: absolute; z-index: -1; inset: calc(var(--frame-extent) + 3px); pointer-events: none;
+  clip-path: var(--frame-shape); background: linear-gradient(135deg, #303645, #171b24 55%, var(--frame-depth));
+}

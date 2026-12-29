@@ -173,12 +173,13 @@ export function readWeaknessTrend(storage, uid, accountKey, groupKey) {
       ? Math.min(b.earlier.length, sampleSize) + Math.min(b.recent.length, sampleSize) - Math.min(a.earlier.length, sampleSize) - Math.min(a.recent.length, sampleSize)
       : b.games.length - a.games.length);
     const group = groupKey === 'all' ? { key: 'all', games, earlier: games.filter(game => trainedAt && game.playedAt < trainedAt), recent: games.filter(game => trainedAt && game.playedAt >= trainedAt) } : groups.get(groupKey) || byCoverage[0];
+    const recentGames = [...group.games].sort((a, b) => b.playedAt - a.playedAt);
     const details = { username, source, accountKey: account.key, trainedAt, speed: group.speed, rated: group.rated,
       groupKey: group.key, groups: byCoverage.map(g => ({ key: g.key, speed: g.speed, rated: g.rated, count: g.games.length })),
-      totalGames: games.length, gameCount: group.games.length, hangingCount: group.games.filter(game => game.hanging).length,
+      totalGames: games.length, gameCount: group.games.length, latestPlayedAt: recentGames[0]?.playedAt, hangingCount: group.games.filter(game => game.hanging).length,
       earlierCount: group.earlier.length, recentCount: group.recent.length,
       comparisons: account.key !== 'all' && group.key !== 'all' ? compareWeaknessHistory(group.games) : [],
-      weaknesses: summarizeWeaknesses(group.games), recommendation: recommendWeakness(group.games) };
+      weaknesses: summarizeWeaknesses(group.games), recommendation: recommendWeakness(recentGames.slice(0, sampleSize * 2)) };
     if (group.key === 'all' || group.earlier.length < sampleSize || group.recent.length < sampleSize) return details;
     const recent = group.recent.slice(0, sampleSize).filter(game => game.hanging).length;
     const earlier = group.earlier.slice(0, sampleSize).filter(game => game.hanging).length;

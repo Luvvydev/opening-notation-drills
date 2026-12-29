@@ -1,26 +1,66 @@
-/* A single pointer-transparent notification. Confetti stays inside its bounds. */
+/* One compact reward notification, with a Training shortcut when navigation is safe. */
 .progression-feedback {
-  position: fixed; z-index: 90; top: 12px; left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; box-sizing: border-box;
-  max-width: calc(100vw - 28px); width: max-content; min-height: 48px; padding: 8px 14px;
-  background: #19231f; border: 1px solid #385546; border-radius: 8px; color: #e8f1eb;
-  box-shadow: 0 7px 24px #0005; pointer-events: none; overflow: hidden;
+  --reward-accent: #8bd1a6;
+  --reward-tint: #233b30;
+  --reward-border: #415e4c;
+  position: fixed; z-index: 90; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  max-width: calc(100vw - 24px); width: max-content;
+  pointer-events: none;
 }
-.progression-feedback.is-daily { background: #24231a; border-color: #65552f; }
-.progression-feedback.is-level { background: #232134; border-color: #584c79; }
-.progression-feedback-mark { position: relative; display: grid; place-items: center; flex: 0 0 28px; height: 28px; border-radius: 6px; background: #293f34; color: #9ad6ad; line-height: 1; font-size: 18px; font-weight: 700; z-index: 1; }
-.progression-feedback.is-daily .progression-feedback-mark { background: #463b21; color: #f3d478; }
-.progression-feedback.is-level .progression-feedback-mark { background: #40345d; color: #d7c3fb; }
-.progression-feedback-copy { position: relative; z-index: 1; min-width: 0; display: grid; gap: 3px; line-height: 1.2; }
-.progression-feedback-copy strong { font-size: 13px; font-weight: 650; }
-.progression-feedback-xp { position: relative; z-index: 1; margin-left: 4px; padding-left: 10px; border-left: 1px solid #ffffff20; white-space: nowrap; color: #ead18a; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.progression-feedback-copy small { font-size: 11px; color: #b8c6be; }
+.progression-feedback.is-recommendation { --reward-accent: #b2c9f1; --reward-tint: #29374c; --reward-border: #455a78; }
+.progression-feedback.is-daily { --reward-accent: #f4cb69; --reward-tint: #42371f; --reward-border: #756137; }
+.progression-feedback.is-level { --reward-accent: #d3bafa; --reward-tint: #3a2f50; --reward-border: #65517d; }
+.progression-feedback-surface {
+  position: relative; display: flex; align-items: center; gap: 12px; box-sizing: border-box;
+  min-height: 60px; padding: 10px 14px 10px 11px;
+  background: linear-gradient(110deg, var(--reward-tint), #1a1e25 46%);
+  border: 1px solid var(--reward-border); border-left: 3px solid var(--reward-accent);
+  border-radius: 12px; color: #edf0f4; text-decoration: none; overflow: hidden;
+  box-shadow: 0 8px 26px #0007, 0 1px 3px #0005;
+}
+a.progression-feedback-surface { pointer-events: auto; cursor: pointer; }
+a.progression-feedback-surface:hover { color: #edf0f4; border-color: var(--reward-accent); }
+a.progression-feedback-surface:focus-visible { outline: 2px solid var(--reward-accent); outline-offset: 3px; }
+.progression-feedback-mark {
+  position: relative; z-index: 1; display: grid; place-items: center; flex: 0 0 36px; height: 36px;
+  border-radius: 9px; background: var(--reward-tint); color: var(--reward-accent);
+  border: 1px solid var(--reward-border);
+}
+.progression-feedback-mark svg { width: 21px; height: 21px; stroke-width: 1.8; }
+.progression-feedback.is-level .progression-feedback-mark svg { transform: rotate(-90deg); }
+.progression-feedback-copy { position: relative; z-index: 1; min-width: 0; display: grid; gap: 4px; line-height: 1.22; text-align: left; }
+.progression-feedback-copy strong { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.progression-feedback-copy small { font-size: 12px; font-weight: 500; color: #b9c1cb; }
+.progression-feedback-xp {
+  position: relative; z-index: 1; flex-shrink: 0; padding: 6px 9px; border: 1px solid #6a5831;
+  background: #352c1c; border-radius: 6px; white-space: nowrap; color: #f4cb69;
+  font-size: 14px; font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums;
+}
+.progression-feedback-action {
+  position: relative; z-index: 1; display: inline-flex; flex-shrink: 0; align-items: center;
+  gap: 4px; padding-left: 10px; border-left: 1px solid #ffffff20;
+  color: #c8d0db; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+a.progression-feedback-surface:hover .progression-feedback-action,
+a.progression-feedback-surface:focus-visible .progression-feedback-action { color: var(--reward-accent); }
 .progression-feedback.has-motion { animation: progression-notice-in .19s ease-out both; }
 .progression-feedback-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .progression-feedback-confetti i { position: absolute; left: 20px; bottom: 3px; width: 4px; height: 6px; border-radius: 1px; opacity: 0; animation: progression-spark .8s var(--delay) ease-out both; }
 @keyframes progression-notice-in { from { opacity: 0; transform: translate(-50%, -5px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes progression-spark { 0% { opacity: 0; transform: translate(0, 0); } 20% { opacity: .85; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--spin)); } }
-@media (max-width: 600px) { .progression-feedback { top: 8px; padding: 7px 10px; min-height: 42px; } .progression-feedback-copy strong { font-size: 12px; } }
+@media (max-width: 600px) {
+  .progression-feedback { top: max(8px, env(safe-area-inset-top)); }
+  .progression-feedback-surface { gap: 8px; padding: 8px 10px 8px 8px; min-height: 52px; border-radius: 10px; }
+  .progression-feedback-mark { flex-basis: 30px; height: 30px; border-radius: 7px; }
+  .progression-feedback-mark svg { width: 18px; height: 18px; }
+  .progression-feedback-copy strong { font-size: 13px; }
+  .progression-feedback-copy small { font-size: 11px; }
+  .progression-feedback-xp { font-size: 12px; padding: 6px; }
+  .progression-feedback-action { padding-left: 7px; }
+}
+@media (max-width: 420px) {
+  .progression-feedback-action > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 @media (prefers-reduced-motion: reduce) {
   .progression-feedback.has-motion { animation: none; }
   .progression-feedback-confetti { display: none; }

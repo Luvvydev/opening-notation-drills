@@ -1,8 +1,8 @@
 import React from "react";
-import { act, render, waitForElement } from "@testing-library/react";
+import { act, fireEvent, render, waitForElement } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { getDoc } from "firebase/firestore";
-import { NavigationProgression, ProfileProgression, PublicProgression } from "./ProgressionDisplay";
+import { NavigationProgression, ProfileProgression, PublicProgression, ProgressionAvatarFrame, TRAINING_RANKS } from "./ProgressionDisplay";
 import { publishProgressionDisplay, clearProgressionDisplay } from "../training/progressionPresentation";
 
 jest.mock("../firebase", () => ({ db: {} }));
@@ -15,7 +15,19 @@ test("disabled users see no experience controls, server data updates both displa
   act(() => publishProgressionDisplay("display", sample));
   expect(view.getByRole("link", { name: /Level 8/ }).getAttribute("href")).toBe("/profile");
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("165");
-  expect(view.getByText("85 to Level 9")).toBeTruthy();
+  expect(view.getByText("Silver")).toBeTruthy();
+  expect(view.queryByText(/Training rank/)).toBeNull();
+  expect(view.queryByRole("tooltip")).toBeNull();
+  const details = view.getByRole("button", { name: "Experience details" });
+  fireEvent.focus(details);
+  expect(view.getByRole("tooltip").textContent).toContain("85 XP to Level 9");
+  expect(view.getByRole("tooltip").textContent).toContain("Gold unlocks at Level 10");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(view.queryByRole("tooltip")).toBeNull();
+  fireEvent.click(details);
+  expect(view.getByRole("tooltip")).toBeTruthy();
+  fireEvent.click(details);
+  expect(view.queryByRole("tooltip")).toBeNull();
   act(() => clearProgressionDisplay("display"));
   expect(view.queryByRole("progressbar")).toBeNull();
 });
@@ -60,4 +72,29 @@ test("returning account displays cached XP immediately and disabled response rem
   act(() => publishProgressionDisplay(uid, { enabled: false }));
   expect(view.queryByRole("link", { name: /Level 8/ })).toBeNull();
   expect(view.queryByRole("progressbar")).toBeNull();
+});
+
+test("all eight avatar frames use the earned rank without changing the portrait or preview behavior", () => {
+  const view = render(<ProgressionAvatarFrame progress={null}><img src="portrait.png" alt="Player portrait" /></ProgressionAvatarFrame>);
+  const portrait = view.getByAltText("Player portrait");
+  expect(portrait.parentElement.className).toBe("progression-avatar-frame");
+  TRAINING_RANKS.forEach(([level, , rank]) => {
+    view.rerender(<ProgressionAvatarFrame progress={{ level }}><img src="portrait.png" alt="Player portrait" /></ProgressionAvatarFrame>);
+    expect(portrait.parentElement.classList.contains("progression-rank-" + rank)).toBe(true);
+    expect(view.getByAltText("Player portrait")).toBe(portrait);
+  });
+  view.rerender(<ProgressionAvatarFrame progress={{ level: 100, preview: true }}><img src="portrait.png" alt="Player portrait" /></ProgressionAvatarFrame>);
+  expect(portrait.parentElement.className).toBe("progression-avatar-frame");
+});
+
+test("highest rank retains the current experience and does not promise another rank", () => {
+  const uid = "highest-rank";
+  const view = render(<ProfileProgression uid={uid} />);
+  act(() => publishProgressionDisplay(uid, { ...sample, level: 100 }));
+  expect(view.getByText("Challenger")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Experience details" }));
+  expect(view.getByRole("tooltip").textContent).toContain("85 XP to Level 101");
+  expect(view.getByRole("tooltip").textContent).toContain("Highest rank unlocked");
+  expect(view.queryByText(/Training rank/)).toBeNull();
+  act(() => clearProgressionDisplay(uid));
 });

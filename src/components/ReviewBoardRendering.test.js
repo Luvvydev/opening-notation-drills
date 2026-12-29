@@ -9,6 +9,7 @@ import { trackEvent } from '../utils/trackEvent';
 import { getAggressiveRepertoireReply } from '../data/aggressionTraining';
 import * as fairPlayModule from '../review/fairPlayIndicator';
 import { GUIDED_REVIEW_STEP_MS } from '../review/reviewNavigation';
+import { readWeaknessAccounts } from '../review/weaknessInsights';
 
 jest.mock('../auth/AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('../training/workspace', () => ({
@@ -371,8 +372,8 @@ test.each([
   }
 });
 
-test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unidentified PGN', 'own remote', 'other remote'])('completed %s review respects automatic and manual saving', async (scenario) => {
-  const membershipActive = scenario !== 'free';
+test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unidentified PGN', 'own remote', 'other remote', 'free remote'])('completed %s review respects automatic and manual saving', async (scenario) => {
+  const membershipActive = !scenario.startsWith('free');
   useAuth.mockReturnValue({ user: { uid: 'player' }, userDoc: { trainingAccounts: { chesscom: 'Example' } }, membershipActive, authLoading: false });
   const Chess = ChessModule.Chess || ChessModule.default || ChessModule;
   const game = new Chess();
@@ -405,17 +406,19 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
   if (scenario === 'failure') trainingRequest.mockRejectedValueOnce(new Error('offline'));
   trainingRequest.mockResolvedValue({ added: scenario === 'already saved' ? 0 : 3 });
   const originalFetch = window.fetch;
+  localStorage.removeItem('chessdrills.weaknessHistory.v1:player');
+  localStorage.removeItem('chessdrills.weaknessHistory.v1:player:chesscom:example');
   const notified = jest.fn();
   window.addEventListener(TRAINING_POSITIONS_ADDED, notified);
   const view = render(<MemoryRouter initialEntries={['/my-games']}><Link to="/">Leave review</Link><Link to="/my-games">Return to review</Link><ReviewWorkspace /></MemoryRouter>);
   try {
     if (scenario.endsWith('remote')) {
-      const name = scenario === 'own remote' ? 'Example' : 'OtherPlayer';
+      const name = scenario === 'other remote' ? 'OtherPlayer' : 'Example';
       const header = '[White "' + name + '"]\n[Black "Opponent"]\n\n';
       const response = data => ({ status: 200, ok: true, json: async () => data });
       window.fetch = jest.fn(async url => url.endsWith('/archives') ? response({ archives: [] }) :
         url.includes('/games/') ? response({ games: [{ uuid: 'training-' + name, end_time: Math.floor(Date.now() / 1000), pgn: header + pgn,
-          white: { username: name }, black: { username: 'Opponent' } }] }) : response({ status: 'basic' }));
+          time_class: 'blitz', rated: true, white: { username: name }, black: { username: 'Opponent' } }] }) : response({ status: 'basic' }));
       const field = await view.findByPlaceholderText('Enter a Chess.com username');
       fireEvent.change(field, { target: { value: name } });
       fireEvent.submit(field.closest('form'));
@@ -428,11 +431,17 @@ test.each(['paid', 'already saved', 'failure', 'free', 'other account', 'unident
       fireEvent.click(view.getByText('Load PGN'));
     }
     await view.findByText(/^Review game$/i);
+    if (['own remote', 'free remote'].includes(scenario)) {
+      await wait(() => expect(readWeaknessAccounts(localStorage, 'player')[0]?.games).toHaveLength(1));
+      expect(readWeaknessAccounts(localStorage, 'player')[0].games[0]).toMatchObject({ id: 'training-Example', speed: 'blitz', rated: true });
+    } else {
+      expect(readWeaknessAccounts(localStorage, 'player')).toEqual([]);
+    }
     expect(view.queryByText(/Saved to Personalized Training|positions added to Personalized Training|Could not save this review/i)).toBeNull();
     expect(view.queryByText('Engine lines')).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Options' }));
     expect(view.getByText('Engine lines').closest('details').open).toBe(false);
-    if (scenario === 'free') {
+    if (scenario.startsWith('free')) {
       expect(trainingRequest).not.toHaveBeenCalled();
       expect(view.getByLabelText('Premium required to save to Personalized Training')).toBeTruthy();
       return;

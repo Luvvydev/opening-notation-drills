@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { DAILY_OBJECTIVES_UPDATED, dailyObjectives } from "../training/dailyObjectives";
 import { RECOMMENDATIONS_UPDATED } from "../training/recommendations";
@@ -10,12 +11,14 @@ import { loadSettings } from "./openingTrainer/otStorage";
 import { trackEvent } from "../utils/trackEvent";
 import { playProgressionSound } from "../training/progressionSound";
 import { DEFAULT_THEME } from "../theme/boardThemes";
+import { ONLINE_PATH } from "../online/lichessPilot";
+import WorkspaceIcon from "./WorkspaceIcon";
 import "./ProgressionFeedback.css";
 
 const priorities = { objective: 1, recommendation: 2, daily: 3, level: 4 };
 const examples = {
   objective: { kind: "objective", title: "Board Vision complete", detail: "Daily objective" },
-  recommendation: { kind: "recommendation", title: "Recommendation complete", detail: "Optional practice" },
+  recommendation: { kind: "recommendation", title: "Bonus practice complete", detail: "Optional practice" },
   daily: { kind: "daily", title: "Daily objectives complete", detail: "All daily objectives completed" },
   level: { kind: "level", title: "Level 9 reached", detail: "Training experience" }
 };
@@ -23,6 +26,10 @@ const examples = {
 export default function ProgressionFeedback() {
   const { user, userDoc, membershipActive } = useAuth();
   const uid = user?.uid;
+  const location = useLocation();
+  // Avoid navigating away from the online workspace or reloading the Training hub.
+  const canReturnToTraining = location.pathname !== ONLINE_PATH &&
+    !(location.pathname === "/training" && !location.search);
   const current = useRef({ user, userDoc, membershipActive });
   current.current = { user, userDoc, membershipActive };
   const [notice, setNotice] = useState(null);
@@ -124,21 +131,31 @@ export default function ProgressionFeedback() {
 
   useEffect(() => {
     if (!notice) return undefined;
-    const timeout = window.setTimeout(() => setNotice(null), notice.kind === "daily" || notice.kind === "level" ? 3400 : 2500);
+    const timeout = window.setTimeout(() => setNotice(null), notice.kind === "daily" || notice.kind === "level" ? 4400 : 3500);
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
   if (!notice || notice.uid !== uid) return null;
+  const Surface = canReturnToTraining ? Link : "div";
+  const rewardXp = notice.xp > 0 ? "+" + notice.xp.toLocaleString() + " XP" : "";
+  const surfaceProps = canReturnToTraining ? {
+    to: "/training", onClick: () => setNotice(null), title: "Back to Training",
+    "aria-label": [notice.title, notice.detail, rewardXp, "Back to Training"].filter(Boolean).join(". ")
+  } : {};
+  const rewardIcon = { objective: "check-circle", recommendation: "plus", daily: "trophy", level: "arrow" }[notice.kind];
   return <div className={`progression-feedback is-${notice.kind}${notice.motion ? " has-motion" : ""}`} role="status" aria-live="polite" aria-atomic="true">
-    {notice.confetti && <div className="progression-feedback-confetti" aria-hidden="true">
-      {Array.from({ length: 14 }, (_, i) => <i key={i} style={{
-        "--dx": ((i % 7) - 3) * 25 + "px", "--dy": -(16 + (i * 13 % 36)) + "px",
-        "--spin": (i % 2 ? 130 : -100) + "deg", "--delay": (i % 4) * 35 + "ms",
-        backgroundColor: ["#f4ca51", "#7fc19a", "#e6ebf1"][i % 3]
-      }} />)}
-    </div>}
-    <span className="progression-feedback-mark" aria-hidden="true">{notice.kind === "level" ? "↑" : "✓"}</span>
-    <span className="progression-feedback-copy"><strong>{notice.title}</strong><small>{notice.detail}</small></span>
-    {notice.xp > 0 && <span className="progression-feedback-xp">+{notice.xp.toLocaleString()} XP</span>}
+    <Surface className="progression-feedback-surface" {...surfaceProps}>
+      {notice.confetti && <div className="progression-feedback-confetti" aria-hidden="true">
+        {Array.from({ length: 14 }, (_, i) => <i key={i} style={{
+          "--dx": ((i % 7) - 3) * 25 + "px", "--dy": -(16 + (i * 13 % 36)) + "px",
+          "--spin": (i % 2 ? 130 : -100) + "deg", "--delay": (i % 4) * 35 + "ms",
+          backgroundColor: ["#f4ca51", "#7fc19a", "#e6ebf1"][i % 3]
+        }} />)}
+      </div>}
+      <span className="progression-feedback-mark" aria-hidden="true"><WorkspaceIcon name={rewardIcon} /></span>
+      <span className="progression-feedback-copy"><strong>{notice.title}</strong><small>{notice.detail}</small></span>
+      {rewardXp && <span className="progression-feedback-xp">{rewardXp}</span>}
+      {canReturnToTraining && <span className="progression-feedback-action"><span>Training</span><WorkspaceIcon name="arrow" width="15" height="15" /></span>}
+    </Surface>
   </div>;
 }

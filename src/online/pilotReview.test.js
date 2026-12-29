@@ -59,3 +59,12 @@ test("timeout without a winner is a draw and can enter the completed review", ()
   expect(result.pgn).toContain('[Result "1/2-1/2"]');
   expect(completedPilotReview("uid", account, { ...view, game: { ...game, state: { ...game.state, status: "noStart", winner: undefined } } })).toBeNull();
 });
+
+test("finished handoff retains actual provider metadata only when available", () => {
+  const datedGame = { ...game, createdAt: 1798416000000 };
+  expect(completedPilotReview("uid", account, { ...view, game: datedGame }).weaknessGame).toEqual({
+    id: game.id, sourceType: "lichess", playedAt: datedGame.createdAt, speedClass: "rapid", isRated: true,
+    white: { name: "Other", rating: 1200 }, black: { name: "Own", rating: 1100 }
+  });
+  expect(completedPilotReview("uid", account, view).weaknessGame).toBeUndefined();
+});

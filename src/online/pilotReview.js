@@ -34,7 +34,16 @@ export function completedPilotReview(uid, account, view) {
     (i % 2 === 0 ? (Math.floor(i / 2) + 1) + ". " : "") + move.san + clockComment(clockHistory[i + 1]));
   const pgn = Object.entries(tags).filter(([, value]) => value !== "").map(([key, value]) => '[' + key + ' "' + safeTag(value) + '"]').join("\n") +
     "\n\n" + moves.join(" ") + " " + result;
-  return { uid, id: game.id, username: account.username, color, rated: Boolean(game.rated), pgn, ply: pos.ply };
+  // Preserve actual provider metadata for the postgame weakness history.
+  // Older handoffs and streams without timestamps still support normal review.
+  const playedAt = game.lastMoveAt || game.createdAt;
+  const weaknessGame = Number.isFinite(playedAt) && playedAt > 0 && typeof game.speed === "string" && game.speed &&
+    typeof game.rated === "boolean" ? {
+      id: game.id, sourceType: "lichess", playedAt, speedClass: game.speed, isRated: game.rated,
+      white: { name: name(game.white), rating: game.white.rating },
+      black: { name: name(game.black), rating: game.black.rating }
+    } : undefined;
+  return { uid, id: game.id, username: account.username, color, rated: Boolean(game.rated), pgn, ply: pos.ply, weaknessGame };
 }
 
 export function saveCompletedPilotReview(review) {
