@@ -238,25 +238,28 @@ test("ordinary direct entry opens the board and session settings persist across 
   expect(again.getByRole("progressbar", { name: "Time remaining" }).getAttribute("aria-valuenow")).toBe("60");
 });
 
-test("daily entry ignores ordinary direct-start preferences", () => {
+test("daily direct entry opens the remaining positions and ignores ordinary direct-start preferences", async () => {
   localStorage.setItem("chessdrills.training.session.v1.member.vision", JSON.stringify({ mode: "undefended", timed: true }));
-  const view = render(<BoardVision uid="member" directStart daily />);
-  expect(view.getByRole("radio", { name: /Hanging pieces/ }).checked).toBe(true);
-  expect(view.getByRole("button", { name: "Start Board Vision" })).toBeTruthy();
-  expect(view.queryByRole("radio", { name: "60 second rush" })).toBeNull();
+  ["a", "b", "c"].forEach(id => recordDailyVisionPosition("member", id));
+  const view = render(<MemoryRouter><BoardVision uid="member" directStart daily /></MemoryRouter>);
+  await act(async () => {});
+  expect(view.getByRole("heading", { name: "Click hanging black pieces" })).toBeTruthy();
+  expect(view.getByText("Position 1/2")).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Start Board Vision" })).toBeNull();
+  expect(view.queryByRole("progressbar", { name: "Time remaining" })).toBeNull();
 });
 
-test("finishing direct Board Vision saves results and returns to Training without the setup screen", async () => {
+test.each([false, true])("finishing direct Board Vision saves results and returns to Training without the setup screen (daily %j)", async daily => {
   function RouteView() {
     const location = useLocation();
-    return location.search ? <BoardVision directStart /> : <h1>Training hub</h1>;
+    return location.search ? <BoardVision uid={daily ? "member" : undefined} directStart daily={daily} /> : <h1>Training hub</h1>;
   }
-  const view = render(<MemoryRouter initialEntries={["/training?mode=vision&start=1"]}><RouteView /></MemoryRouter>);
+  const view = render(<MemoryRouter initialEntries={[daily ? "/training?mode=vision&daily=1&start=1" : "/training?mode=vision&start=1"]}><RouteView /></MemoryRouter>);
   await act(async () => {});
   fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
   fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
   fireEvent.click(view.getByRole("button", { name: "Finish session" }));
   expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
   expect(view.queryByText("Session finished")).toBeNull();
-  expect(window.localStorage.getItem("chessdrills.boardVision.v1.guest")).toBeTruthy();
+  expect(window.localStorage.getItem("chessdrills.boardVision.v1." + (daily ? "member" : "guest"))).toBeTruthy();
 });

@@ -585,7 +585,7 @@ export default function TrainingPage() {
   const params = new URLSearchParams(location.search);
   const mode = params.get("mode");
   const recommendation = params.get("recommend");
-  const directStart = params.get("start") === "1" && !recommendation && params.get("daily") !== "1";
+  const directStart = params.get("start") === "1" && !recommendation;
   const dailyVision = Boolean(user?.uid && params.get("daily") === "1");
   const waiting = authLoading || (user && userDocLoading);
   const canPractice = Boolean(user && membershipActive);
@@ -596,7 +596,7 @@ export default function TrainingPage() {
       {training && <nav className="training-mode-nav" aria-label="Training modes">
         <Link to="/training"><span aria-hidden="true">←</span> Training</Link>
         <Link to={mode === "patterns" ? recommendation ? "/training?mode=patterns" : location.pathname + location.search : canPractice ? "/training?mode=patterns&start=1" : "/training?mode=patterns"} aria-current={mode === "patterns" ? "page" : undefined}>Pattern Recognition</Link>
-        <Link to={mode === "vision" ? dailyVision || recommendation ? "/training?mode=vision" : location.pathname + location.search : "/training?mode=vision&start=1"} aria-current={mode === "vision" ? "page" : undefined}>Board Vision</Link>
+        <Link to={mode === "vision" ? recommendation ? "/training?mode=vision" : dailyVision ? "/training?mode=vision&daily=1&start=1" : location.pathname + location.search : "/training?mode=vision&start=1"} aria-current={mode === "vision" ? "page" : undefined}>Board Vision</Link>
         {canPractice ? <Link to="/training?mode=mistakes" aria-current={mode === "mistakes" ? "page" : undefined}>Personalized training</Link> :
           <Link to="/my-games">Game Review</Link>}
       </nav>}

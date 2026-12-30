@@ -29,7 +29,8 @@ const confirm = (overrides = {}) => act(() => onSnapshot.mock.calls[onSnapshot.m
 
 test("free daily plan contains only accessible objectives and routes to the next task", () => {
   const view = render(show());
-  expect(view.getByRole("link", { name: "Start daily training" }).getAttribute("href")).toBe("/training?mode=vision&daily=1");
+  expect(view.getByRole("link", { name: "Start daily training" }).getAttribute("href")).toBe("/training?mode=vision&daily=1&start=1");
+  expect(view.getByRole("link", { name: /Board Vision/ }).getAttribute("href")).toBe("/training?mode=vision&daily=1&start=1");
   expect(view.queryByText("Pattern Recognition")).toBeNull();
   expect(view.getByRole("heading", { name: "Daily objectives" })).toBeTruthy();
   expect(view.queryByText("Free daily practice. Resets daily.")).toBeNull();
@@ -44,7 +45,7 @@ test("free daily plan contains only accessible objectives and routes to the next
   expect(view.queryByText("+50 XP")).toBeNull();
   confirm({ vision: 4, tactics: false, patternCount: 0, dailyAwarded: false });
   expect(view.getByText("4/5 positions")).toBeTruthy();
-  expect(view.getByRole("link", { name: "Continue daily training" }).getAttribute("href")).toBe("/training?mode=vision&daily=1");
+  expect(view.getByRole("link", { name: "Continue daily training" }).getAttribute("href")).toBe("/training?mode=vision&daily=1&start=1");
   expect(view.queryByRole("region", { name: "Recommended for you" })).toBeNull();
   confirm({ tactics: false, patternCount: 0 });
   expect(view.getByRole("heading", { name: "Daily objectives complete" })).toBeTruthy();
@@ -52,7 +53,7 @@ test("free daily plan contains only accessible objectives and routes to the next
   expect(view.queryByRole("link", { name: /Board Vision/ })).toBeNull();
   expect(view.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
   fireEvent.click(view.getByRole("button", { name: "View objectives" }));
-  expect(view.getByRole("link", { name: /Board Vision/ }).getAttribute("href")).toBe("/training?mode=vision");
+  expect(view.getByRole("link", { name: /Board Vision/ }).getAttribute("href")).toBe("/training?mode=vision&start=1");
   fireEvent.click(view.getByRole("button", { name: "Hide objectives" }));
   expect(view.queryByRole("link", { name: /Board Vision/ })).toBeNull();
 });
@@ -154,7 +155,7 @@ test("premium objectives explain the tactics requirement without marking persona
   expect(view.queryByText("Includes Premium training. Resets daily.")).toBeNull();
   expect(view.getByText("Up to 105 XP")).toBeTruthy();
   expect(view.getByText("5 puzzles today or 1 saved mistake (first try, no hints)")).toBeTruthy();
-  expect(view.getByRole("link", { name: /Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns");
+  expect(view.getByRole("link", { name: /Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns&start=1");
   act(() => { ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key)); });
   confirm();
   expect(view.getByRole("status").textContent).toContain("Daily objectives complete");
@@ -307,7 +308,7 @@ test.each([false, true])("full completion shows earned achievement, theme and ve
   expect(card.classList.contains("is-celebrating")).toBe(true);
   expect(view.getByRole("heading", { name: "Daily training complete" })).toBeTruthy();
   expect(view.getByRole("list", { name: "Completed activities" }).querySelectorAll("li")).toHaveLength(membershipActive ? 4 : 3);
-  expect(view.getByRole("link", { name: "Board Vision, completed" }).getAttribute("href")).toBe("/training?mode=vision");
+  expect(view.getByRole("link", { name: "Board Vision, completed" }).getAttribute("href")).toBe("/training?mode=vision&start=1");
   expect(view.getByText("Bonus practice")).toBeTruthy();
   expect(view.queryByText("+75 XP")).toBeNull();
   expect(view.getByText("+50 XP")).toBeTruthy();

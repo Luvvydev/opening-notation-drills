@@ -415,6 +415,23 @@ test("Premium Daily Training opens with both tracks before loading saved positio
 });
 
 
+test.each([
+  ["Board Vision", false, false, ".vision-position"],
+  ["Start daily training", true, false, ".vision-position"],
+  ["Pattern Recognition", true, false, ".training-position-pattern"],
+  ["Continue daily training", true, true, ".training-position-pattern"]
+])("daily objective %s opens its practice board directly", async (label, membershipActive, earlierDone, boardSelector) => {
+  useAuth.mockReturnValue({ user: { uid: "member" }, userDoc: {}, membershipActive });
+  if (earlierDone) ["vision", "opening"].forEach(key => recordDailyObjective("member", key));
+  const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
+  const objectives = within(screen.getByRole("region", { name: "Daily objectives" }));
+  fireEvent.click(objectives.getByRole("link", { name: new RegExp(label) }));
+  await waitForElement(() => screen.container.querySelector(boardSelector));
+  expect(screen.container.querySelector(".vision-setup, .pattern-setup")).toBeNull();
+  expect(screen.getByRole("button", { name: "Finish session" })).toBeTruthy();
+});
+
+
 test("Daily Training does not duplicate Profile weakness statistics", () => {
   const screen = render(<MemoryRouter initialEntries={["/training"]}><TrainingPage /></MemoryRouter>);
   expect(screen.queryByText("Review history & weaknesses")).toBeNull();

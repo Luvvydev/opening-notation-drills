@@ -131,14 +131,15 @@ function VisionSessionSettings({ initial, settings, onClose, onApply }) {
 }
 
 export default function BoardVision({ uid, recommendedMode, daily = false, dailyTraining, recommendation, directStart = false }) {
-  const ordinaryDirect = directStart && !daily && !recommendation;
+  const autoStart = directStart && !recommendation;
+  const ordinaryDirect = autoStart && !daily;
   const history = useHistory();
   const [preferences] = useState(() => ordinaryDirect ? readSessionPreferences(uid, "vision") : {});
   const [mode, setMode] = useState(recommendation === "threats" ? "threats" : ordinaryDirect && Object.prototype.hasOwnProperty.call(VISION_MODES, preferences.mode) ? preferences.mode : recommendedMode || "hanging");
   const [timed, setTimed] = useState(recommendation === "rush" || (ordinaryDirect && preferences.timed === true));
   const [shortPractice, setShortPractice] = useState(() => ordinaryDirect ? preferences.shortPractice === true : recommendation === "threats" || Boolean(uid && readDailyVision(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]).count < VISION_DAILY_TARGET));
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const directPending = useRef(ordinaryDirect);
+  const directPending = useRef(autoStart);
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
   const [progress, setProgress] = useState(() => readVisionProgress(uid));
   const [session, setSession] = useState(null);
@@ -249,7 +250,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     const objectiveEarned = Boolean(current.objectiveEarned);
     setProgress(readVisionProgress(uid));
     setSettingsOpen(false);
-    if (ordinaryDirect && returnToHub && result.saved && history) {
+    if (autoStart && returnToHub && result.saved && history) {
       history.replace("/training");
       return;
     }
@@ -381,7 +382,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     </>;
   }
 
-  if (ordinaryDirect && (!summary || loading) && !error) return <div className="training-position training-loading">
+  if (autoStart && (!summary || loading) && !error) return <div className="training-position training-loading">
     <div className="training-board-stage" aria-hidden="true"><span className="training-board-frame" /></div>
     <div className="training-panel"><h1>Board Vision</h1><p role="status">Loading positions…</p></div>
   </div>;
