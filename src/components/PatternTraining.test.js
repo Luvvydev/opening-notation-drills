@@ -1,3 +1,5 @@
+import { onSnapshot } from "firebase/firestore";
+import { trainingDate } from "../training/trainingClock";
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -6,6 +8,8 @@ import { recordDailyPatternPosition, readDailyPatterns, readDailyObjectives } fr
 import { submitPracticeProgression } from "../training/progressionClient";
 jest.mock("../training/progressionClient", () => ({ submitPracticeProgression: jest.fn() }));
 
+jest.mock("../firebase", () => ({ db: {} }));
+jest.mock("firebase/firestore", () => ({ doc: jest.fn(), onSnapshot: jest.fn(() => () => {}) }));
 let mockBoard;
 jest.mock("chessboardjsx", () => (props) => { mockBoard = props; return <div>Pattern board</div>; });
 jest.mock("./EvaluationBar", () => ({
@@ -138,7 +142,7 @@ test("ordinary direct entry loads a puzzle, allows new session settings and reme
   expect(again.getByRole("timer").textContent).toBe("5:00");
 });
 
-test("finishing direct Pattern Recognition returns to Training after recording results", async () => {
+test("finishing ordinary direct Pattern Recognition shows results without forcing navigation", async () => {
   function RouteView() {
     const location = useLocation();
     return location.search ? <PatternTraining uid="player" directStart /> : <h1>Training hub</h1>;
@@ -147,7 +151,26 @@ test("finishing direct Pattern Recognition returns to Training after recording r
   await act(async () => {});
   fireEvent.click(view.getByRole("button", { name: "Show answer" }));
   fireEvent.click(view.getByRole("button", { name: "Finish session" }));
+  expect(view.queryByRole("heading", { name: "Training hub" })).toBeNull();
+  expect(view.getByText("Session complete")).toBeTruthy();
+  expect(view.getByRole("link", { name: /Back to Training/ })).toBeTruthy();
+});
+
+test("daily Pattern Recognition has no timer and returns only after verified completion", async () => {
+  function RouteView() {
+    return useLocation().search ? <PatternTraining uid="player" directStart daily /> : <h1>Training hub</h1>;
+  }
+  const view = render(<MemoryRouter initialEntries={["/training?mode=patterns&daily=1&start=1"]}><RouteView /></MemoryRouter>);
+  await act(async () => {});
+  const confirm = (n) => act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2]({
+    metadata: { fromCache: false, hasPendingWrites: false },
+    data: () => ({ trainingDay: { day: trainingDate("player"), patternCount: n, tactics: n === 5 } })
+  }));
+  confirm(4);
+  expect(view.getByRole("progressbar", { name: "Daily objective progress" }).getAttribute("aria-valuenow")).toBe("4");
+  expect(view.queryByRole("timer")).toBeNull();
+  expect(view.queryByRole("heading", { name: "Training hub" })).toBeNull();
+  confirm(5);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 900)); });
   expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
-  expect(view.queryByText("Session complete")).toBeNull();
-  expect(view.queryByLabelText("How to train pattern recognition")).toBeNull();
 });

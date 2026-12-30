@@ -71,7 +71,7 @@ export default function RecommendedActivities({ uid, date, userDoc, membershipAc
   if (due === null || !choices.length) return null;
   const featured = choices.find(item => item.id === state.selected) || choices[0];
   const alternatives = choices.filter(item => item.id !== featured.id);
-  const rewardEligible = item => ["rush", "threats", "patterns", "mistakes", "avatar", "accounts", "public_profile"].includes(item.id);
+  const rewardEligible = item => ["rush", "threats", "patterns", "mistakes", "avatar", "accounts", "public_profile", "customize_profile"].includes(item.id);
   const reward = (item, id) => rewardEligible(item) && (rewardAvailable || rewardPending) ?
     <small id={id} className="recommendations-item-reward" title="Requires verified daily completion and eligible activity">{rewardAvailable ? "+25 XP" : "Up to +25 XP"}</small> : null;
   const featuredReward = reward(featured, "bonus-practice-reward");
@@ -81,7 +81,7 @@ export default function RecommendedActivities({ uid, date, userDoc, membershipAc
       <span className="recommendations-copy"><strong>{item.title}</strong><small>{item.detail}</small>{!isFeatured && reward(item)}</span>
       <span className="recommendations-time">{!isFeatured && state.selected === item.id ? "Continue" : item.time}</span>
       {isFeatured ? <span className="recommendations-action-panel">
-        <span className="recommendations-action">{state.selected === item.id ? "Continue" : item.id === "public_profile" ? "View" : item.id === "avatar" ? "Upload" : item.id === "accounts" ? "Link" : "Start practice"} <WorkspaceIcon name="arrow" /></span>
+        <span className="recommendations-action">{state.selected === item.id ? "Continue" : item.id === "public_profile" ? "View" : item.id === "avatar" ? "Upload" : item.id === "accounts" ? "Link" : item.id === "customize_profile" ? "Customize" : "Start practice"} <WorkspaceIcon name="arrow" /></span>
       </span> : <WorkspaceIcon name="arrow" />}
     </Link>
   </li>;

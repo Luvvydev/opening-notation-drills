@@ -98,3 +98,20 @@ test("fills spare choices with repeatable training after discoveries and daily a
   expect(ids({ userDoc, membershipActive: true, patternUsed: true, due: true })).toHaveLength(3);
   expect(ids({ userDoc, membershipActive: true, patternUsed: true, due: true })).not.toContain("public_profile");
 });
+
+test("custom display name is a one-time discovery, only for unfinished profiles", () => {
+  const userDoc = { avatarUrl: "avatar", trainingAccounts: { chesscom: "player" }, username: "player", displayName: "" };
+  mergeRecommendationDiscoveries("player", { public_profile: true }, date);
+  expect(ids({ userDoc })).toContain("customize_profile");
+  expect(ids({ userDoc: { ...userDoc, displayName: "My Name" } })).not.toContain("customize_profile");
+  expect(ids({ userDoc: { ...userDoc, displayName: "Player" } })).not.toContain("customize_profile");
+  expect(ids({ userDoc: { ...userDoc, displayName: "player" } })).not.toContain("customize_profile");
+  expect(ids({ userDoc: { ...userDoc, displayName: "  " } })).toContain("customize_profile");
+  expect(selectRecommendation("player", "customize_profile", date)).toBe(true);
+  expect(ids({ userDoc: { ...userDoc, displayName: "Player" } })).not.toContain("customize_profile");
+  markRecommendationImpression("player", ids({ userDoc }), date);
+  expect(recordRecommendationActivity("player", "customize_profile", { date })).toBe(true);
+  expect(ids({ userDoc, date: tomorrow })).not.toContain("customize_profile");
+  expect(selectRecommendation("player", "customize_profile", tomorrow)).toBe(false);
+  expect(recordRecommendationActivity("player", "customize_profile", { date: tomorrow })).toBe(false);
+});

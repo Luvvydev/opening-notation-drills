@@ -2,7 +2,8 @@ import { trainingDate } from "../training/trainingClock";
 import { reportTrainingActivity } from "../utils/trainingActivity";
 import { submitPracticeProgression } from "../training/progressionClient";
 import { recordRecommendationActivity, readRecommendations } from "../training/recommendations";
-import { recordDailyPatternPosition } from "../training/dailyObjectives";
+import useVerifiedDailyProgress from "../training/useVerifiedDailyProgress";
+import { readDailyPatterns, PATTERN_DAILY_TARGET, recordDailyPatternPosition } from "../training/dailyObjectives";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnnotatedChessboard } from "./OnlineBoardAnnotations";
 import * as ChessModule from "chess.js";
@@ -26,7 +27,7 @@ const GUIDE_VERSION = "?v=6";
 const GUIDE_POSTER = GUIDE + "-poster.jpg";
 const SOUND_FILES = { move: "move-self", reply: "move-opponent", capture: "capture", illegal: "illegal", check: "move-check", promote: "promote" };
 
-function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish, objectiveEarned, recommendationEarned, sessionResults, secondsRemaining, durationSeconds, onSessionSettings }) {
+function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, toggleEval, record, next, previous, autoNext, toggleAutoNext, finish, objectiveEarned, recommendationEarned, sessionResults, secondsRemaining, durationSeconds, onSessionSettings, dailyCount, dailyVerifying }) {
   const [id, sourceFen, moves, rating, tags] = raw;
   const puzzle = useMemo(() => preparePuzzle({ fen: sourceFen, moves: moves.split(" ") }), [sourceFen, moves]);
   const [settings] = useState(() => loadSettings(DEFAULT_THEME));
@@ -263,10 +264,10 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
         </PracticeCoach>
         <div className="pattern-session-meta">
           <span>Puzzle {index + 1}</span>
-          <span className={`training-timer${secondsRemaining <= 30 ? " is-low" : ""}`} role="timer" aria-label="Session time remaining">{timeLeft}</span>
+          {dailyCount !== undefined ? <span>Daily {dailyCount}/{PATTERN_DAILY_TARGET}{dailyVerifying ? " · Verifying" : ""}</span> : <span className={`training-timer${secondsRemaining <= 30 ? " is-low" : ""}`} role="timer" aria-label="Session time remaining">{timeLeft}</span>}
         </div>
-        <div className="training-session-progress training-timed-progress" role="progressbar" aria-label="Time remaining" aria-valuemin={0} aria-valuemax={durationSeconds} aria-valuenow={secondsRemaining}>
-          <span style={{ width: (secondsRemaining / durationSeconds * 100) + "%" }} />
+        <div className={`training-session-progress${dailyCount === undefined ? " training-timed-progress" : ""}`} role="progressbar" aria-label={dailyCount === undefined ? "Time remaining" : "Daily objective progress"} aria-valuemin={0} aria-valuemax={dailyCount === undefined ? durationSeconds : PATTERN_DAILY_TARGET} aria-valuenow={dailyCount === undefined ? secondsRemaining : dailyCount}>
+          <span style={{ width: ((dailyCount === undefined ? secondsRemaining / durationSeconds : dailyCount / PATTERN_DAILY_TARGET) * 100) + "%" }} />
         </div>
       </header>
       <div className="training-controls">
@@ -319,11 +320,11 @@ function PatternSessionSettings({ initial, onClose, onApply }) {
   </TrainingSessionDialog>;
 }
 
-export default function PatternTraining({ uid, membershipLink, shortRecommendation = false, dailyTraining, directStart = false }) {
+export default function PatternTraining({ uid, membershipLink, shortRecommendation = false, dailyTraining, directStart = false, daily = false }) {
   const canPractice = Boolean(uid);
   const history = useHistory();
   const [progress, setProgress] = useState(() => canPractice ? patternProgress(uid, LEVELS[0]) : { level: LEVELS[0], days: 0 });
-  const [preferences] = useState(() => !shortRecommendation && directStart ? readSessionPreferences(uid, "patterns") : {});
+  const [preferences] = useState(() => !daily && !shortRecommendation && directStart ? readSessionPreferences(uid, "patterns") : {});
   const [level, setLevel] = useState(LEVELS.includes(preferences.level) ? preferences.level : LEVELS.includes(progress.level) ? progress.level : LEVELS[0]);
   const [minutes, setMinutes] = useState(shortRecommendation ? 5 : [5, 10, 20].includes(preferences.minutes) ? preferences.minutes : 20);
   const [theme, setTheme] = useState(() => (PATTERN_LEVEL_THEMES[level] || []).includes(preferences.theme) ? preferences.theme : "mixed");
@@ -351,14 +352,25 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
   const recommendationRecorded = useRef(false);
   const summaryHeading = useRef(null);
   const deadline = session && session.deadline;
+  const verified = useVerifiedDailyProgress(uid, daily);
+  const localCount = readDailyPatterns(uid, trainingDate(uid), dailyTraining?.[trainingDate(uid)]).count;
+  const dailyCount = verified.ready ? verified.patternCount : localCount;
+  const dailyComplete = verified.ready ? verified.completed.tactics : verified.disabled && localCount >= PATTERN_DAILY_TARGET;
+  const finishRef = useRef(null);
+  const sessionActive = Boolean(session);
+  useEffect(() => {
+    if (!daily || !dailyComplete || !sessionActive) return undefined;
+    const timer = window.setTimeout(() => finishRef.current(), 850);
+    return () => window.clearTimeout(timer);
+  }, [daily, dailyComplete, sessionActive]);
 
   useEffect(() => {
-    if (!deadline) return undefined;
+    if (!deadline || daily) return undefined;
     const tick = () => setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     tick();
     const interval = window.setInterval(tick, 1000);
     return () => window.clearInterval(interval);
-  }, [deadline]);
+  }, [deadline, daily]);
   useEffect(() => { if (summary && summaryHeading.current) summaryHeading.current.focus(); }, [summary]);
 
   useEffect(() => {
@@ -385,7 +397,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     const latest = patternProgress(uid, LEVELS[0]);
     const queue = createPatternQueue(patterns[config.level] || [], config.theme, latest.recent);
     if (!queue.length) { setPuzzleLoadError(true); return; }
-    if (!shortRecommendation && directStart) saveSessionPreferences(uid, "patterns", config);
+    if (!daily && !shortRecommendation && directStart) saveSessionPreferences(uid, "patterns", config);
     setLevel(config.level);
     setMinutes(config.minutes);
     setTheme(config.theme);
@@ -398,7 +410,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     setRemaining(config.minutes * 60);
     setFlipped(false);
     setSummary(null);
-    setSession({ queue, index: 0, level: config.level, minutes: config.minutes, theme: config.theme, deadline: directStart && !shortRecommendation ? 0 : Date.now() + config.minutes * 60000,
+    setSession({ queue, index: 0, level: config.level, minutes: config.minutes, theme: config.theme, deadline: daily ? 0 : directStart && !shortRecommendation ? 0 : Date.now() + config.minutes * 60000,
       progressionSession: Date.now().toString(36) + "_" + Math.random().toString(36).slice(2) });
   }
 
@@ -410,10 +422,10 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     startRef.current();
   }, []);
   useEffect(() => {
-    if (session && !session.deadline) {
+    if (!daily && session && !session.deadline) {
       setSession(current => current && !current.deadline ? { ...current, deadline: Date.now() + current.minutes * 60000 } : current);
     }
-  }, [session]);
+  }, [session, daily]);
 
   function record(id, correct, moves) {
     if (!Object.prototype.hasOwnProperty.call(actions.current, id)) {
@@ -427,7 +439,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
         const result = recordDailyPatternPosition(uid, id, dailyTraining?.[date]);
         if (result.earned) { earned.current = true; setObjectiveEarned(true); }
       }
-      if (correct && moves?.length && session && Date.now() < session.deadline) {
+      if (correct && moves?.length && session && (daily || Date.now() < session.deadline)) {
         const choice = shortRecommendation ? readRecommendations(uid) : null;
         void submitPracticeProgression(uid, { category: "pattern", id, moves,
           sessionId: session.progressionSession,
@@ -453,13 +465,15 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
     const correct = results.filter(Boolean).length;
     if (results.length && !recommendationRecorded.current) recordRecommendationActivity(uid, "patterns", { qualified: false });
     setSettingsOpen(false);
-    if (directStart && !shortRecommendation && returnToHub && saved && history) {
+    if (daily && dailyComplete && returnToHub && saved && history) {
       history.replace("/training");
       return;
     }
     setSummary({ correct, total: results.length, level: session.level, saved, objectiveEarned: earned.current });
     setSession(null);
   }
+
+  finishRef.current = finish;
 
   if (session) {
     const puzzle = session.queue[session.index];
@@ -468,11 +482,12 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
         setShowEval(!showEval);
         try { window.localStorage.setItem(evalKey, String(!showEval)); } catch (_) {}
       }}
-      sessionResults={() => Object.values(actions.current)} secondsRemaining={remaining} durationSeconds={session.minutes * 60} onSessionSettings={directStart && !shortRecommendation ? () => setSettingsOpen(true) : undefined}
+      sessionResults={() => Object.values(actions.current)} secondsRemaining={remaining} durationSeconds={session.minutes * 60} dailyCount={daily ? dailyCount : undefined} dailyVerifying={!verified.ready && !verified.disabled} onSessionSettings={directStart && !daily && !shortRecommendation ? () => setSettingsOpen(true) : undefined}
       timeLeft={remaining > 0 ? `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "Time is up"}
       record={record} finish={finish} objectiveEarned={objectiveEarned} recommendationEarned={recommendationEarned} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
       previous={session.index > 0 ? () => setSession((current) => ({ ...current, index: Math.max(0, current.index - 1) })) : null} next={() => {
-        if (Date.now() >= session.deadline || session.index + 1 >= session.queue.length) finish();
+        if (daily && dailyComplete) finish();
+        else if ((!daily && Date.now() >= session.deadline) || session.index + 1 >= session.queue.length) finish();
         else setSession((current) => ({ ...current, index: current.index + 1 }));
       }} />
       {settingsOpen && <PatternSessionSettings initial={{ level: session.level, minutes: session.minutes, theme: session.theme }} onClose={() => setSettingsOpen(false)}
@@ -491,6 +506,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
       <p>{summary.correct} of {summary.total} solved on the first try without a hint</p>
       {progress.level > summary.level && summary.total > 0 && <p>Next difficulty {progress.level} to {progress.level + 99}</p>}
       {(recommendationEarned || summary.objectiveEarned) && <Link className="training-text-link" to="/training">✓ {recommendationEarned ? "Recommendation complete" : "Daily progress recorded"} · Back to Training</Link>}
+      {!(recommendationEarned || summary.objectiveEarned) && <Link className="training-text-link" to="/training">Back to Training</Link>}
       {!summary.saved && <p role="alert">This browser could not save your training progress.</p>}
     </section>}
     <section className="pattern-setup" aria-labelledby="pattern-setup-title">

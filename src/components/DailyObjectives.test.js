@@ -155,7 +155,7 @@ test("premium objectives explain the tactics requirement without marking persona
   expect(view.queryByText("Includes Premium training. Resets daily.")).toBeNull();
   expect(view.getByText("Up to 105 XP")).toBeTruthy();
   expect(view.getByText("5 puzzles today or 1 saved mistake (first try, no hints)")).toBeTruthy();
-  expect(view.getByRole("link", { name: /Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns&start=1");
+  expect(view.getByRole("link", { name: /Pattern Recognition/ }).getAttribute("href")).toBe("/training?mode=patterns&daily=1&start=1");
   act(() => { ["vision", "opening", "tactics"].forEach(key => recordDailyObjective("player", key)); });
   confirm();
   expect(view.getByRole("status").textContent).toContain("Daily objectives complete");

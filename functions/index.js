@@ -633,7 +633,7 @@ exports.progressionRush = functions.region(REGION).https.onCall(createProgressio
 
 exports.progressionProfileRecommendation = functions.region(REGION).https.onCall(async (data, context) => {
   if (!context.auth?.uid) throw new functions.https.HttpsError("unauthenticated", "sign_in_required");
-  if (!data || Object.keys(data).length !== 1 || !["avatar", "accounts", "public_profile"].includes(data.id)) {
+  if (!data || Object.keys(data).length !== 1 || !["avatar", "accounts", "public_profile", "customize_profile"].includes(data.id)) {
     throw new functions.https.HttpsError("invalid-argument", "invalid_profile_recommendation");
   }
   return progression.claimProfileRecommendation(context.auth.uid, data.id);

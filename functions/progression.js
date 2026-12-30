@@ -135,7 +135,7 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
   }
 
   async function claimProfileRecommendation(uid, id) {
-    if (!["avatar", "accounts", "public_profile"].includes(id)) throw new Error("invalid_profile_recommendation");
+    if (!["avatar", "accounts", "public_profile", "customize_profile"].includes(id)) throw new Error("invalid_profile_recommendation");
     return awardVerifiedActivity(uid, { kind: "recommendation", occurredAtMs: now(), profileRecommendation: id });
   }
 
@@ -204,6 +204,8 @@ function createProgressionService({ db, timestamp, now = Date.now, launchAtMs = 
         const data = user.data();
         const valid = id === "avatar" ? /^data:image\/(png|jpeg|webp|gif);base64,/i.test(data.avatar?.dataUrl || "") :
           id === "accounts" ? ["chesscom", "lichess"].some(key => /^[a-z0-9_-]{2,40}$/i.test(data.trainingAccounts?.[key] || "")) :
+          id === "customize_profile" ? typeof data.username === "string" && Boolean(data.username.trim()) &&
+          typeof data.displayName === "string" && data.displayName.trim().length > 0 && data.displayName.trim().length <= 40 :
           id === "public_profile" && typeof data.username === "string" && Boolean(data.username.trim());
         if (!valid || previous.trainingDay?.day !== reward.day || !previous.trainingDay.dailyAwarded || previous.trainingDay.recommendationAwarded) {
           return { enabled: true, awarded: false, ineligible: true, ...levelProgress(previousXp) };

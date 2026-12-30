@@ -589,6 +589,7 @@ export default function TrainingPage() {
   const dailyVision = Boolean(user?.uid && params.get("daily") === "1");
   const waiting = authLoading || (user && userDocLoading);
   const canPractice = Boolean(user && membershipActive);
+  const dailyPatterns = dailyVision && canPractice;
   if (waiting) return <div className="training-page training-page-practice"><TrainingPlaceholder title="Training" /></div>;
   if (canPractice || mode === "patterns" || mode === "vision") {
     const training = mode === "patterns" || mode === "mistakes" || mode === "vision";
@@ -601,7 +602,7 @@ export default function TrainingPage() {
           <Link to="/my-games">Game Review</Link>}
       </nav>}
       {mode === "patterns" ? <Suspense fallback={<p role="status">Loading pattern puzzles…</p>}>
-        <PatternTraining key={(canPractice ? user.uid : "preview") + ":" + (recommendation === "patterns") + ":" + directStart} directStart={directStart} uid={canPractice ? user.uid : undefined} shortRecommendation={recommendation === "patterns"} dailyTraining={userDoc?.dailyTraining}
+        <PatternTraining key={(canPractice ? user.uid : "preview") + ":" + (recommendation === "patterns") + ":" + directStart + ":" + dailyPatterns} daily={dailyPatterns} directStart={directStart} uid={canPractice ? user.uid : undefined} shortRecommendation={recommendation === "patterns"} dailyTraining={userDoc?.dailyTraining}
           membershipLink={{ ...TRAINING_MEMBERSHIP_LINK, state: { from: "/training?mode=patterns" } }} />
       </Suspense> : mode === "vision" ? <Suspense fallback={<p role="status">Loading Board Vision…</p>}>
         <BoardVision key={`${user?.uid || "guest"}:${dailyVision}:${recommendation || ""}:${directStart}`} directStart={directStart} uid={user?.uid} daily={dailyVision} recommendation={recommendation} dailyTraining={userDoc?.dailyTraining} recommendedMode={canPractice ? recommendedVisionMode(dailyWeaknessPriorities(null, user.uid, userDoc?.trainingAccounts)) : null} />

@@ -166,7 +166,7 @@ test("daily Board Vision resumes verified remaining positions and does not credi
   expect(view.getByText(/3\/5 positions/)).toBeTruthy();
   expect(view.queryByRole("radio", { name: "20 positions" })).toBeNull();
   await start(view);
-  expect(view.getByText("Position 1/2")).toBeTruthy();
+  expect(view.getByText("Position 1")).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "a8, empty" }));
   expect(readDailyVision("member").count).toBe(3);
   fireEvent.click(view.getByRole("button", { name: "Show targets" }));
@@ -244,12 +244,12 @@ test("daily direct entry opens the remaining positions and ignores ordinary dire
   const view = render(<MemoryRouter><BoardVision uid="member" directStart daily /></MemoryRouter>);
   await act(async () => {});
   expect(view.getByRole("heading", { name: "Click hanging black pieces" })).toBeTruthy();
-  expect(view.getByText("Position 1/2")).toBeTruthy();
+  expect(view.getByText("Position 1")).toBeTruthy();
   expect(view.queryByRole("button", { name: "Start Board Vision" })).toBeNull();
   expect(view.queryByRole("progressbar", { name: "Time remaining" })).toBeNull();
 });
 
-test.each([false, true])("finishing direct Board Vision saves results and returns to Training without the setup screen (daily %j)", async daily => {
+test.each([false, true])("finishing incomplete direct Board Vision saves results without forcing navigation (daily %j)", async daily => {
   function RouteView() {
     const location = useLocation();
     return location.search ? <BoardVision uid={daily ? "member" : undefined} directStart daily={daily} /> : <h1>Training hub</h1>;
@@ -259,7 +259,44 @@ test.each([false, true])("finishing direct Board Vision saves results and return
   fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
   fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
   fireEvent.click(view.getByRole("button", { name: "Finish session" }));
-  expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
-  expect(view.queryByText("Session finished")).toBeNull();
+  expect(view.queryByRole("heading", { name: "Training hub" })).toBeNull();
+  expect(view.getByRole("heading", { name: "Session finished" })).toBeTruthy();
+  expect(view.getByRole("link", { name: /Back to Training/ })).toBeTruthy();
   expect(window.localStorage.getItem("chessdrills.boardVision.v1." + (daily ? "member" : "guest"))).toBeTruthy();
+});
+
+test("daily entry continues after a reveal at 4/5 and returns only after server confirms 5/5", async () => {
+  ["a", "b", "c", "d"].forEach(id => recordDailyVisionPosition("member", id));
+  function RouteView() {
+    return useLocation().search ? <BoardVision uid="member" directStart daily /> : <h1>Training hub</h1>;
+  }
+  const view = render(<MemoryRouter initialEntries={["/training?mode=vision&daily=1&start=1"]}><RouteView /></MemoryRouter>);
+  await act(async () => {});
+  confirmVision(4);
+  fireEvent.click(view.getByRole("button", { name: "Show targets" }));
+  fireEvent.click(view.getByRole("button", { name: "Next position" }));
+  expect(view.getByRole("heading", { name: "Click hanging white pieces" })).toBeTruthy();
+  expect(view.getByRole("progressbar", { name: "Daily objective progress" }).getAttribute("aria-valuenow")).toBe("4");
+  expect(submitVisionProgression).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole("button", { name: "d4, white knight" }));
+  expect(submitVisionProgression).toHaveBeenCalledTimes(1);
+  expect(view.queryByRole("heading", { name: "Training hub" })).toBeNull();
+  confirmVision(5);
+  act(() => { jest.advanceTimersByTime(220); });
+  expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
+});
+
+test("verified daily completion never navigates away from ordinary direct practice", async () => {
+  function RouteView() {
+    return useLocation().search ? <BoardVision uid="member" directStart /> : <h1>Training hub</h1>;
+  }
+  const view = render(<MemoryRouter initialEntries={["/training?mode=vision&start=1"]}><RouteView /></MemoryRouter>);
+  await act(async () => {});
+  confirmVision(4);
+  fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
+  fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
+  confirmVision(5);
+  act(() => { jest.advanceTimersByTime(220); });
+  expect(view.getByRole("heading", { name: "Click hanging white pieces" })).toBeTruthy();
+  expect(view.queryByRole("heading", { name: "Training hub" })).toBeNull();
 });

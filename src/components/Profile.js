@@ -776,6 +776,10 @@ async function syncPublicProfile(patch) {
         { merge: true }
       );
 
+      if (displayName.trim() && !String(userData?.displayName || "").trim()) {
+        recordRecommendationActivity(user.uid, "customize_profile");
+      }
+
       // 3) Best-effort public profile sync (do not block saving)
       try {
         await syncBoardAppearance(userRef, user.uid, un, readSavedAppearance());

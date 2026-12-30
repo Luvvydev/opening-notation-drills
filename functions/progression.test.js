@@ -412,3 +412,26 @@ test("multiplayer rewards one XP per fifteen games, independently of training", 
   assert.equal((await f.service.status("alice")).xp, 7);
   assert.equal((await f.service.recordMultiplayerGame("alice", { ...evidence(31), credentialId: "b".repeat(32) })).ineligible, true);
 });
+
+test("custom profile reward requires a saved display name and cannot be repeated", async () => {
+  const f = fixture();
+  let at = launch;
+  const daily = async () => {
+    for (let i = 0; i < 5; i++) {
+      at += 1500; f.setTime(at);
+      await f.service.awardVerifiedActivity("alice", verified("vision", "cv" + i, at, { mode: "hanging" }));
+    }
+    at += 1500; f.setTime(at);
+    await f.service.awardVerifiedActivity("alice", verified("opening", "co", at));
+  };
+  await daily();
+  Object.assign(f.docs.get("users/alice"), { username: "player", displayName: "" });
+  assert.equal((await f.service.claimProfileRecommendation("alice", "customize_profile")).ineligible, true);
+  f.docs.get("users/alice").displayName = "Player";
+  const first = await f.service.claimProfileRecommendation("alice", "customize_profile");
+  assert.equal(first.awardedXp, 25);
+  at += 86400000; f.setTime(at);
+  await daily();
+  f.docs.get("users/alice").displayName = "Another Name";
+  assert.equal((await f.service.claimProfileRecommendation("alice", "customize_profile")).duplicate, true);
+});

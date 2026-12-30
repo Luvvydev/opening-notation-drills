@@ -13,7 +13,8 @@ const ACTIVITIES = {
   visualization: { title: "Find the square", detail: "Identify three squares", time: "1 min", icon: "notation", group: "explore", to: "/practice?exercise=coordinates" },
   avatar: { title: "Upload an avatar", detail: "Personalize your profile", time: "1 min", icon: "profile", group: "personalize", once: true, to: "/profile" },
   accounts: { title: "Link a chess account", detail: "Personalize your training", time: "2 min", icon: "profile", group: "personalize", once: true, to: "/profile#chess-accounts" },
-  public_profile: { title: "View your public profile", detail: "See what other players see", time: "1 min", icon: "profile", group: "personalize", once: true }
+  public_profile: { title: "View your public profile", detail: "See what other players see", time: "1 min", icon: "profile", group: "personalize", once: true },
+  customize_profile: { title: "Customize your profile", detail: "Choose a personal display name", time: "1 min", icon: "profile", group: "personalize", once: true, to: "/profile" }
 };
 const valid = id => Object.prototype.hasOwnProperty.call(ACTIVITIES, id);
 const memory = new Map();
@@ -47,7 +48,7 @@ function save(uid, state, event, id, storage) {
 }
 
 // Account-wide discovery is separate from daily completion and XP.
-export const DISCOVERY_IDS = Object.freeze(["avatar", "accounts", "public_profile"]);
+export const DISCOVERY_IDS = Object.freeze(["avatar", "accounts", "public_profile", "customize_profile"]);
 
 export function mergeRecommendationDiscoveries(uid, discoveries, date = trainingDate(uid), storage = window.localStorage) {
   if (!uid || !discoveries) return;
@@ -67,10 +68,13 @@ export function recommendationChoices({ uid, date = trainingDate(uid), membershi
   const avatar = Boolean(userDoc?.avatar?.dataUrl || userDoc?.avatarUrl);
   const accounts = hasTrainingAccounts(userDoc?.trainingAccounts);
   const username = typeof userDoc?.username === "string" ? userDoc.username.trim() : "";
+  const displayName = typeof userDoc?.displayName === "string" ? userDoc.displayName.trim() : "";
+  const customized = Boolean(displayName);
   const threatWeakness = ["hanging", "opponent"].includes(weakness?.key);
   const pool = Object.entries(ACTIVITIES).filter(([id, item]) => {
     if (item.premium && !membershipActive) return false;
     if ((id === "avatar" && avatar) || (id === "accounts" && accounts) || (id === "public_profile" && !username)) return false;
+    if (id === "customize_profile" && (!username || customized)) return false;
     if (item.once && state.done[id]) return false;
     if (id === "mistakes" && !due) return false;
     if (id === "patterns" && patternUsed && state.selected !== id) return false;
@@ -120,7 +124,7 @@ export function markRecommendationImpression(uid, ids, date = trainingDate(uid),
 export function selectRecommendation(uid, id, date = trainingDate(uid), storage = window.localStorage) {
   if (!uid || !valid(id)) return false;
   const state = readRecommendations(uid, date, storage);
-  if (state.status === "complete" || state.status === "dismissed") return false;
+  if (state.status === "complete" || state.status === "dismissed" || (ACTIVITIES[id].once && state.done[id])) return false;
   if (state.selected === id) return true;
   state.selected = id;
   state.status = "selected";
@@ -145,7 +149,7 @@ export function recordRecommendationActivity(uid, id, { qualified = true, count 
   state.used[id] = date;
   const newDiscovery = ACTIVITIES[id].once && qualified && !state.done[id];
   if (newDiscovery) state.done[id] = date;
-  const selected = state.selected === id && state.status === "selected";
+  const selected = state.selected === id && state.status === "selected" && (!ACTIVITIES[id].once || newDiscovery);
   const offeredDiscovery = newDiscovery && state.offered[id] === date && !["complete", "dismissed"].includes(state.status);
   if ((selected || offeredDiscovery) && qualified) {
     if (offeredDiscovery && !selected) { state.selected = id; state.count = 0; }
