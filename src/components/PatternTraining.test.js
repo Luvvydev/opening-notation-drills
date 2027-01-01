@@ -174,3 +174,25 @@ test("daily Pattern Recognition has no timer and returns only after verified com
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 900)); });
   expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
 });
+
+
+test("a queued board resize after returning to Training cannot read a detached board", async () => {
+  const originalObserver = window.ResizeObserver;
+  let resizeBoard;
+  window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(element) {
+      if (element.classList.contains("training-board-frame")) resizeBoard = this.callback;
+    }
+    disconnect() {}
+  };
+  try {
+    const view = render(<MemoryRouter><PatternTraining uid="player" directStart /></MemoryRouter>);
+    await act(async () => {});
+    expect(typeof resizeBoard).toBe("function");
+    view.unmount();
+    expect(() => act(() => resizeBoard([]))).not.toThrow();
+  } finally {
+    window.ResizeObserver = originalObserver;
+  }
+});

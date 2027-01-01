@@ -111,7 +111,10 @@ test("only confirmed meaningful XP appears in the toast, duplicate and ordinary 
   act(() => publishProgressionDisplay(user.uid, { ...initial, xp: 95, levelXp: 20, awarded: true, awardedXp: 5 }, true));
   expect(view.queryByRole("status")).toBeNull();
   daily(user.uid, "opening", { opening: true, vision: true, tactics: true });
-  expect(view.queryByRole("status")).toBeNull();
+  expect(view.getByText("Openings recorded")).toBeTruthy();
+  expect(view.getByText("Verifying daily progress")).toBeTruthy();
+  expect(view.queryByText(/XP/)).toBeNull();
+  expect(playProgressionSound).not.toHaveBeenCalled();
   const confirm = trainingDay => act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2]({ metadata: { fromCache: false, hasPendingWrites: false }, data: () => ({ trainingDay }) }));
   confirm({ day: trainingDate(user.uid), vision: 5, opening: true, patternCount: 4, tactics: false, dailyAwarded: false });
   const bonus = { ...initial, xp: 150, levelXp: 75, awarded: true, awardedXp: 55, dailyAwarded: true };
@@ -179,4 +182,30 @@ test.each([
   expect(view.getByRole("status")).toBeTruthy();
   act(() => jest.advanceTimersByTime(1));
   expect(view.queryByRole("status")).toBeNull();
+});
+
+
+test("local completion is immediately clickable during a delayed verification without awarding XP", () => {
+  const uid = "slow-verified-objective";
+  useAuth.mockReturnValue({ user: { uid }, userDoc: {}, membershipActive: true });
+  publishProgressionDisplay(uid, { enabled: true, level: 2, xp: 90, levelXp: 15, levelTargetXp: 100 });
+  const view = renderFeedback("/training?mode=vision&daily=1&start=1");
+  const confirm = trainingDay => act(() => onSnapshot.mock.calls[onSnapshot.mock.calls.length - 1][2]({
+    metadata: { fromCache: false, hasPendingWrites: false }, data: () => ({ trainingDay })
+  }));
+  confirm({ day: trainingDate(uid), vision: 4 });
+  daily(uid, "vision", { vision: true });
+  expect(view.getByText("Board Vision recorded")).toBeTruthy();
+  expect(view.queryByText(/XP/)).toBeNull();
+  expect(trackEvent).not.toHaveBeenCalled();
+  expect(playProgressionSound).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole("link", { name: /Board Vision recorded.*Training/ }));
+  expect(view.getByTestId("feedback-route").textContent).toBe("/training");
+  expect(view.queryByRole("status")).toBeNull();
+  confirm({ day: trainingDate(uid), vision: 5 });
+  expect(view.getByText("Board Vision complete")).toBeTruthy();
+  expect(view.queryByRole("link")).toBeNull();
+  expect(playProgressionSound).toHaveBeenCalledTimes(1);
+  confirm({ day: trainingDate(uid), vision: 5 });
+  expect(playProgressionSound).toHaveBeenCalledTimes(1);
 });

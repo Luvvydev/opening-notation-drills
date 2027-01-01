@@ -174,7 +174,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     return () => window.clearTimeout(timer);
   }, [daily, dailyComplete, sessionActive]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; active.current = null; window.clearTimeout(advanceTimer.current); };
   }, []);
@@ -289,7 +289,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     setWrong([]);
     setRevealed([]);
     setFeedback("");
-    setSession(value => ({ ...value, queue: current.queue, index: current.index }));
+    setSession(value => value && active.current === current ? { ...value, queue: current.queue, index: current.index } : value);
   }
   function creditPosition(current) {
     const result = recordDailyVisionPosition(uid, current.queue[current.index].id, dailyTraining?.[trainingDate(uid)]);

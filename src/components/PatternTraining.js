@@ -51,10 +51,10 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
   const [width, setWidth] = useState(0);
 
   useLayoutEffect(() => {
-    const measure = () => setWidth(frame.current.clientWidth || 240);
+    const measure = () => { if (frame.current) setWidth(frame.current.clientWidth || 240); };
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    if (observer) observer.observe(frame.current);
+    if (observer && frame.current) observer.observe(frame.current);
     window.addEventListener("resize", measure);
     return () => {
       if (observer) observer.disconnect();
@@ -75,7 +75,7 @@ function PatternPosition({ raw, index, timeLeft, flipped, setFlipped, showEval, 
     const timeout = window.setTimeout(() => setCelebrating(false), 1350);
     return () => window.clearTimeout(timeout);
   }, [status, settings.showConfetti]);
-  useEffect(() => { if (index > 0) title.current.focus(); }, [index]);
+  useEffect(() => { if (index > 0 && title.current) title.current.focus(); }, [index]);
 
   const board = useMemo(() => new Chess(fen), [fen]);
   const expected = puzzle.solution[ply];
@@ -373,7 +373,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
   }, [deadline, daily]);
   useEffect(() => { if (summary && summaryHeading.current) summaryHeading.current.focus(); }, [summary]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
@@ -428,6 +428,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
   }, [session, daily]);
 
   function record(id, correct, moves) {
+    if (!mounted.current || ending.current || !session) return;
     if (!Object.prototype.hasOwnProperty.call(actions.current, id)) {
       actions.current[id] = correct;
       // Save the attempted position and daily credit immediately; only the
@@ -453,7 +454,7 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
   }
 
   function finish(returnToHub = true) {
-    if (ending.current) return;
+    if (!mounted.current || ending.current || !session) return;
     ending.current = true;
     const last = patternProgress(uid, LEVELS[0]);
     const results = Object.values(actions.current);
@@ -485,10 +486,14 @@ export default function PatternTraining({ uid, membershipLink, shortRecommendati
       sessionResults={() => Object.values(actions.current)} secondsRemaining={remaining} durationSeconds={session.minutes * 60} dailyCount={daily ? dailyCount : undefined} dailyVerifying={!verified.ready && !verified.disabled} onSessionSettings={directStart && !daily && !shortRecommendation ? () => setSettingsOpen(true) : undefined}
       timeLeft={remaining > 0 ? `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "Time is up"}
       record={record} finish={finish} objectiveEarned={objectiveEarned} recommendationEarned={recommendationEarned} autoNext={autoNext} toggleAutoNext={() => setAutoNext((value) => !value)}
-      previous={session.index > 0 ? () => setSession((current) => ({ ...current, index: Math.max(0, current.index - 1) })) : null} next={() => {
+      previous={session.index > 0 ? () => {
+        if (!mounted.current || ending.current) return;
+        setSession(current => current && current.progressionSession === session.progressionSession && current.index === session.index ? { ...current, index: Math.max(0, current.index - 1) } : current);
+      } : null} next={() => {
+        if (!mounted.current || ending.current) return;
         if (daily && dailyComplete) finish();
         else if ((!daily && Date.now() >= session.deadline) || session.index + 1 >= session.queue.length) finish();
-        else setSession((current) => ({ ...current, index: current.index + 1 }));
+        else setSession(current => current && current.progressionSession === session.progressionSession && current.index === session.index && current.index + 1 < current.queue.length ? { ...current, index: current.index + 1 } : current);
       }} />
       {settingsOpen && <PatternSessionSettings initial={{ level: session.level, minutes: session.minutes, theme: session.theme }} onClose={() => setSettingsOpen(false)}
         onApply={config => { setSettingsOpen(false); finish(false); start(config); }} />}

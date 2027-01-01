@@ -55,17 +55,24 @@ export default function ProgressionFeedback() {
         if (previous?.uid === uid && previous.kind === next.kind && next.xp) return { ...previous, xp: next.xp };
         return next;
       });
-      playProgressionSound(settings, value.kind);
+      // A local receipt is not an XP award. Play the reward sound only on confirmation.
+      if (!value.pending) playProgressionSound(settings, value.kind);
     };
     noticeHandler.current = show;
     const daily = e => {
-      // Local completion is practice history, not proof of the server's XP bonus.
-      // Retain local notices only when progression is explicitly disabled.
-      if (readProgressionAvailability(uid) !== false) return;
+      // Local completion can acknowledge the action right away, but it is
+      // never evidence of a server award. Keep confirmed rewards separate.
       const detail = e.detail;
       if (detail?.uid !== uid || detail.date !== trainingDate(uid)) return;
       const value = dailyCompletionNotice({ ...detail, membershipActive: current.current.membershipActive, remote: current.current.userDoc?.dailyTraining?.[detail.date] });
       if (!value) return;
+      if (readProgressionAvailability(uid) !== false) {
+        const verified = previousVerified.current;
+        if (verified?.uid === uid && verified.date === detail.date && verified.completed[detail.key]) return;
+        const objective = dailyObjectives(current.current.membershipActive).find(item => item.key === detail.key);
+        if (objective) show({ kind: "objective", title: objective.label + " recorded", detail: "Verifying daily progress", pending: true });
+        return;
+      }
       const params = { objective: detail.key, membership: current.current.membershipActive ? "premium" : "free" };
       trackEvent("daily_objective_complete", params, current.current.user, { persist: false });
       if (value.kind === "daily") trackEvent("daily_objectives_complete", { membership: params.membership }, current.current.user, { persist: false });
