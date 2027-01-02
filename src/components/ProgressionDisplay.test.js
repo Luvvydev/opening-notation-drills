@@ -98,3 +98,32 @@ test("highest rank retains the current experience and does not promise another r
   expect(view.queryByText(/Training rank/)).toBeNull();
   act(() => clearProgressionDisplay(uid));
 });
+
+test("navigation, private profile and public summary stay on the same rank across all eight tiers", () => {
+  const uid = "rank-surfaces";
+  act(() => publishProgressionDisplay(uid, { ...sample, level: 1, xp: 1000 }));
+  const view = render(<MemoryRouter>
+    <NavigationProgression uid={uid} />
+    <ProfileProgression uid={uid} />
+    <PublicProgression uid={uid} viewerUid={uid} publicEnabled />
+  </MemoryRouter>);
+  try {
+    const nav = view.container.querySelector(".progression-nav");
+    const profile = view.container.querySelector(".progression-profile");
+    const publicSummary = view.container.querySelector(".progression-public");
+    const navFill = nav.querySelector(".progression-nav-track i");
+    const profileFill = profile.querySelector(".progression-track i");
+    for (const [level, name, rank] of TRAINING_RANKS) {
+      act(() => publishProgressionDisplay(uid, { ...sample, level, xp: level * 1000 }));
+      for (const element of [nav, profile, publicSummary]) {
+        expect(element.classList.contains("progression-rank-" + rank)).toBe(true);
+        expect(element.className.match(/progression-rank-/g)).toHaveLength(1);
+      }
+      expect(publicSummary.textContent).toContain("Level " + level + " · " + name);
+      expect(navFill.style.width).toBe("66%");
+      expect(profileFill.style.width).toBe("66%");
+    }
+  } finally {
+    act(() => clearProgressionDisplay(uid));
+  }
+});

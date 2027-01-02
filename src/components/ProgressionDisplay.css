@@ -52,7 +52,7 @@
 .progression-rank-grandmaster { --progression-ring: #ef8197; }
 .progression-rank-challenger { --progression-ring: #f5d58a; }
 .progression-ring { box-shadow: 0 0 0 2px var(--progression-ring), 0 0 0 5px #202832, 0 10px 26px rgba(0,0,0,.35); }
-.progression-nav-track i, .progression-track i { background: #a48be8; }
+.progression-nav-track i, .progression-track i { background: var(--progression-ring, #a48be8); }
 .progression-profile { gap: 10px; border-radius: 10px; padding: 14px; }
 .progression-profile-heading { align-items: center; }
 .progression-identity, .progression-total { display: flex; flex-direction: column; gap: 3px; }

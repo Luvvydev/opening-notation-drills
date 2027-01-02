@@ -238,6 +238,48 @@ test("ordinary direct entry opens the board and session settings persist across 
   expect(again.getByRole("progressbar", { name: "Time remaining" }).getAttribute("aria-valuenow")).toBe("60");
 });
 
+test("a queued rush timer cannot update or end an unmounted or replaced Board Vision session", async () => {
+  let now = 100000;
+  jest.spyOn(Date, "now").mockImplementation(() => now);
+  const intervals = jest.spyOn(window, "setInterval");
+  const clearInterval = jest.spyOn(window, "clearInterval");
+  const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const view = render(<BoardVision directStart />);
+    await act(async () => {});
+    fireEvent.click(view.getByRole("button", { name: "Session settings" }));
+    fireEvent.click(view.getByRole("radio", { name: "60 second rush" }));
+    await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start new session" })); });
+    const timerIndex = intervals.mock.calls.findIndex(([, delay]) => delay === 100);
+    expect(timerIndex).toBeGreaterThanOrEqual(0);
+    const tick = intervals.mock.calls[timerIndex][0];
+    const timer = intervals.mock.results[timerIndex].value;
+
+    now += 1000;
+    fireEvent.click(view.getByRole("button", { name: "Session settings" }));
+    await act(async () => { fireEvent.click(view.getByRole("button", { name: "Start new session" })); });
+    expect(clearInterval).toHaveBeenCalledWith(timer);
+    expect(view.getByRole("progressbar", { name: "Time remaining" }).getAttribute("aria-valuenow")).toBe("60");
+    now += 1000;
+    act(() => tick());
+    expect(view.getByRole("progressbar", { name: "Time remaining" }).getAttribute("aria-valuenow")).toBe("60");
+
+    const replacementIndex = intervals.mock.calls.map(([, delay]) => delay).lastIndexOf(100);
+    expect(replacementIndex).toBeGreaterThan(timerIndex);
+    const replacementTick = intervals.mock.calls[replacementIndex][0];
+    const replacementTimer = intervals.mock.results[replacementIndex].value;
+    view.unmount();
+    expect(clearInterval).toHaveBeenCalledWith(replacementTimer);
+
+    // Even a callback already queued by the browser must do nothing.
+    now += 1000;
+    act(() => replacementTick());
+    expect(errors.mock.calls.map(args => args.join(" ")).join("\n")).not.toMatch(/state update on an unmounted component/);
+  } finally {
+    errors.mockRestore();
+  }
+});
+
 test("daily direct entry opens the remaining positions and ignores ordinary direct-start preferences", async () => {
   localStorage.setItem("chessdrills.training.session.v1.member.vision", JSON.stringify({ mode: "undefended", timed: true }));
   ["a", "b", "c"].forEach(id => recordDailyVisionPosition("member", id));

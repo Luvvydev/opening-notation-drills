@@ -10,6 +10,7 @@ import { hasTrainingAccounts } from "../training/trainingAccounts";
 import "./DailyObjectives.css";
 import RecommendedActivities from "./RecommendedActivities";
 import { RECOMMENDATIONS_UPDATED, readRecommendations } from "../training/recommendations";
+import { trainingRank, useProgression } from "./ProgressionDisplay";
 
 function AchievementTrophy() {
   return <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
@@ -76,6 +77,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue, b
   const [, refresh] = useState(0);
   const [expandedObjectives, setExpandedObjectives] = useState(null);
   const verified = useVerifiedDailyProgress(uid, !authLoading && !userDocLoading);
+  const rankProgress = useProgression(compact ? uid : null);
 
   useEffect(() => {
     const update = () => {
@@ -125,7 +127,8 @@ export default function DailyObjectives({ compact = false, weakness, checkDue, b
 
   const needsAccounts = membershipActive && !hasTrainingAccounts(userDoc?.trainingAccounts);
   if (compact) {
-    if (needsAccounts) return <div className="daily-objectives-resume daily-objectives-resume-setup">
+    const resumeClass = "daily-objectives-resume" + (rankProgress ? " is-ranked progression-rank-" + trainingRank(rankProgress.level)[2] : "") + (dailyConfirmed ? " is-complete" : "");
+    if (needsAccounts) return <div className={resumeClass + " daily-objectives-resume-setup"}>
       <span className="daily-objectives-icon" aria-hidden="true">{dailyConfirmed ? "✓" : <WorkspaceIcon name="puzzles" />}</span>
       <div className="daily-objectives-resume-copy">
         <strong>{next ? "Daily objectives" : completionHeading}</strong>
@@ -139,7 +142,7 @@ export default function DailyObjectives({ compact = false, weakness, checkDue, b
         <WorkspaceIcon name="arrow" />
       </Link>
     </div>;
-    return <Link className="daily-objectives-resume" to="/training">
+    return <Link className={resumeClass} to="/training">
       <span className="daily-objectives-icon" aria-hidden="true">{dailyConfirmed ? "✓" : <WorkspaceIcon name="puzzles" />}</span>
       <div className="daily-objectives-resume-copy">
         <strong>{next ? "Daily objectives" : completionHeading}</strong>

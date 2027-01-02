@@ -7,6 +7,8 @@ import { ymdLocal } from "../utils/streak";
 import DailyObjectives from "./DailyObjectives";
 import { onSnapshot } from "firebase/firestore";
 import { recordRecommendationActivity, readRecommendations, selectRecommendation } from "../training/recommendations";
+import { publishProgressionDisplay, clearProgressionDisplay } from "../training/progressionPresentation";
+import { TRAINING_RANKS } from "./ProgressionDisplay";
 
 let mockArtworkBoard;
 jest.mock("chessboardjsx", () => props => { mockArtworkBoard = props; return <div>Decorative chessboard</div>; });
@@ -383,4 +385,41 @@ test("non-XP bonus practice still completes the day with only the confirmed dail
   expect(view.getByText("+50 XP")).toBeTruthy();
   expect(view.queryByText("+75 XP")).toBeNull();
   expect(view.container.querySelector(".daily-achievement-reward").textContent).toBe("+50 XPDaily completion bonus");
+});
+
+test.each([false, true])("compact daily objectives follow the account rank without changing navigation (account setup %s)", needsAccounts => {
+  const uid = "rank-compact-" + needsAccounts;
+  const userDoc = needsAccounts ? {} : { trainingAccounts: { lichess: "Player" } };
+  useAuth.mockReturnValue({ user: { uid }, userDoc, membershipActive: true });
+  const view = render(show({ compact: true }));
+  try {
+    const card = view.container.querySelector(".daily-objectives-resume");
+    expect(card.classList.contains("is-ranked")).toBe(false);
+    const link = needsAccounts ? card.querySelector(".daily-objectives-resume-main") : card;
+    expect(link.getAttribute("href")).toBe("/training");
+    const progress = view.getByRole("progressbar");
+    for (const [level, , rank] of TRAINING_RANKS) {
+      act(() => publishProgressionDisplay(uid, { enabled: true, level, xp: level * 1000, levelXp: 10, levelTargetXp: 100 }));
+      expect(card.classList.contains("is-ranked")).toBe(true);
+      expect(card.classList.contains("progression-rank-" + rank)).toBe(true);
+      expect(card.className.match(/progression-rank-/g)).toHaveLength(1);
+      expect(progress.getAttribute("aria-valuenow")).toBe("0");
+      expect(link.getAttribute("href")).toBe("/training");
+    }
+    act(() => {
+      recordDailyObjective(uid, "vision");
+      recordDailyObjective(uid, "opening");
+      recordDailyObjective(uid, "tactics");
+    });
+    confirm();
+    expect(card.classList.contains("progression-rank-challenger")).toBe(true);
+    expect(card.classList.contains("is-complete")).toBe(true);
+    expect(progress.classList.contains("is-complete")).toBe(true);
+    expect(progress.getAttribute("aria-valuenow")).toBe("3");
+    act(() => clearProgressionDisplay(uid));
+    expect(card.classList.contains("is-ranked")).toBe(false);
+    expect(card.classList.contains("is-complete")).toBe(true);
+  } finally {
+    act(() => clearProgressionDisplay(uid));
+  }
 });

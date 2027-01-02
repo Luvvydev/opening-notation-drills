@@ -44,7 +44,7 @@ export function NavigationProgression({ uid }) {
     return () => { window.clearTimeout(timer); window.removeEventListener(PROGRESSION_DISPLAY_UPDATED, update); };
   }, [uid]);
   if (!progress) return null;
-  return <Link className={`progression-nav${award?.uid === uid ? " is-banking" : ""}`} to="/profile" aria-label={`Level ${progress.level}, ${number(progress.xp)} total XP${progress.preview ? ", preview" : ""}`} title={`${number(progress.levelTargetXp - progress.levelXp)} XP to Level ${progress.level + 1}`}>
+  return <Link className={`progression-nav progression-rank-${trainingRank(progress.level)[2]}${award?.uid === uid ? " is-banking" : ""}`} to="/profile" aria-label={`Level ${progress.level}, ${number(progress.xp)} total XP${progress.preview ? ", preview" : ""}`} title={`${number(progress.levelTargetXp - progress.levelXp)} XP to Level ${progress.level + 1}`}>
     <span className="progression-nav-level">Level <strong>{progress.level}</strong></span>
     <span className="progression-nav-track" aria-hidden="true"><i style={{ width: percent(progress) + "%" }} /></span>
     {award?.uid === uid && <span className="progression-nav-award" aria-hidden="true">+{number(award.xp)} XP</span>}

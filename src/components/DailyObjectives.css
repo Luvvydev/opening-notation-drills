@@ -530,3 +530,24 @@
     100% { transform: scale(1); opacity: 1; }
   }
 }
+
+/* Rank accents are shared with the XP bars and avatar frames. The compact home
+   and profile entry keeps its original dimensions; completion stays green. */
+.daily-objectives-resume.is-ranked,
+.profile-dashboard .profile-today-summary .daily-objectives-resume.is-ranked {
+  border-color: var(--progression-ring);
+  background: color-mix(in srgb, var(--cd-surface) 93%, var(--progression-ring));
+}
+.daily-objectives-resume.is-ranked:hover,
+.profile-dashboard .profile-today-summary .daily-objectives-resume.is-ranked:hover {
+  border-color: var(--progression-ring);
+  background: color-mix(in srgb, var(--cd-surface) 86%, var(--progression-ring));
+}
+.daily-objectives-resume.is-ranked:focus-visible,
+.daily-objectives-resume.is-ranked a:focus-visible { outline: 2px solid var(--progression-ring); outline-offset: 3px; }
+.daily-objectives-resume.is-ranked .daily-objectives-resume-copy strong,
+.daily-objectives-resume.is-ranked .daily-objectives-setup-link,
+.daily-objectives-resume.is-ranked .daily-objectives-icon { color: var(--progression-ring); }
+.daily-objectives-resume.is-ranked .daily-objectives-icon { background: var(--cd-surface-raised); background: color-mix(in srgb, var(--cd-surface) 81%, var(--progression-ring)); }
+.daily-objectives-resume.is-ranked .daily-objectives-progress:not(.is-complete) > span { background: var(--progression-ring); }
+.daily-objectives-resume.is-complete .daily-objectives-icon { background: #203329; color: #8de1aa; }

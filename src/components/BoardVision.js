@@ -178,14 +178,18 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
     mounted.current = true;
     return () => { mounted.current = false; active.current = null; window.clearTimeout(advanceTimer.current); };
   }, []);
-  useEffect(() => {
-    if (!session || !session.deadline) return undefined;
+  useLayoutEffect(() => {
+    const current = active.current;
+    if (!session || !session.deadline || !current) return undefined;
     const tick = () => {
+      // A queued tick can outlive its board or be replaced by a new session.
+      if (!mounted.current || active.current !== current) return;
       const remaining = Math.max(0, Math.ceil((session.deadline - Date.now()) / 1000));
       setSeconds(remaining);
       if (!remaining) actions.current.finish("Time is up");
     };
     tick();
+    if (!mounted.current || active.current !== current) return undefined;
     const timer = window.setInterval(tick, 100);
     return () => window.clearInterval(timer);
   }, [session]);
