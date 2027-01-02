@@ -346,6 +346,8 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
   }
 
   if (session) {
+    // Finishing can clear the active ref before React renders the next route.
+    const current = active.current;
     const entry = session.queue[session.index];
     const completed = correct.length === entry.targets.length;
     const instruction = visionInstruction(session.mode, entry.turn);
@@ -383,7 +385,7 @@ export default function BoardVision({ uid, recommendedMode, daily = false, daily
         </header>
         <div className="training-controls vision-controls">
           <PracticeStats values={[["Correct", score.correct], ["Accuracy", visionAccuracy(score) + "%"], ["Streak", score.streak]]} />
-          {((active.current?.objectiveEarned || (dailyComplete && !active.current?.dailyCompleteAtStart && score.solved > 0)) || active.current?.recommendationEarned) && <Link className="training-text-link" to="/training">✓ {active.current.recommendationEarned ? "Recommendation complete" : dailyComplete ? "Daily objective complete" : "Daily progress recorded"} · Back to Training</Link>}
+          {current && (current.objectiveEarned || (dailyComplete && !current.dailyCompleteAtStart && score.solved > 0) || current.recommendationEarned) && <Link className="training-text-link" to="/training">✓ {current.recommendationEarned ? "Recommendation complete" : dailyComplete ? "Daily objective complete" : "Daily progress recorded"} · Back to Training</Link>}
           <div className="training-control-footer">
             {ordinaryDirect && <button type="button" className="training-action-secondary" onClick={() => setSettingsOpen(true)}>Session settings</button>}
             <div className="training-move-actions">

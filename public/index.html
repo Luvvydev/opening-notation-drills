@@ -135,43 +135,77 @@
         var recovering = false;
         var root = document.getElementById('root');
 
-        function showRetry() {
+        function isAssetFailure(error) {
+          var message = String(error && (error.name || '') || '') + ' ' + String(error && (error.message || error) || '');
+          return /ChunkLoadError|Loading (?:CSS )?chunk|Failed to fetch dynamically imported module|Importing a module script failed|app script failed/i.test(message);
+        }
+
+        function claimRetry() {
+          var state;
+          try { state = window.history.state || {}; } catch (_) { state = {}; }
+          var entry = JSON.stringify([
+            window.location.pathname.replace(/\/+$/, '') || '/',
+            window.location.search, window.location.hash, state.key || ''
+          ]);
+          // A new router history entry can recover independently. Reloading the
+          // same entry must not loop, even if the original load was very slow.
+          if (state[retryKey] === entry) return false;
+          var guarded = false;
+          try {
+            var previous = JSON.parse(window.sessionStorage.getItem(retryKey) || 'null');
+            var now = Date.now();
+            if (previous && (previous.entry === entry || now - previous.at < 10000)) return false;
+            window.sessionStorage.setItem(retryKey, JSON.stringify({ entry: entry, at: now }));
+            guarded = true;
+          } catch (_) {}
+          // Keep a second guard on the navigation itself, including Safari
+          // contexts where sessionStorage is unavailable.
+          try {
+            var nextState = Object.assign({}, state);
+            nextState[retryKey] = entry;
+            window.history.replaceState(nextState, '', window.location.href);
+            return true;
+          } catch (_) { return guarded; }
+        }
+
+        function showRetry(retrying) {
           if (root.querySelector('[data-startup-retry]')) return;
           var panel = document.createElement('div');
           panel.setAttribute('data-startup-retry', '');
           panel.setAttribute('role', 'alert');
           panel.style.cssText = 'padding:24px;font-family:Arial,sans-serif;line-height:1.5;';
           var message = document.createElement('p');
-          message.textContent = 'ChessDrills could not finish loading. Please try again.';
+          message.textContent = retrying ? 'Reopening ChessDrills…' : 'ChessDrills could not finish loading. Please try again.';
           var button = document.createElement('button');
           button.type = 'button';
           button.textContent = 'Try again';
           button.onclick = function () { window.location.reload(); };
           panel.appendChild(message);
-          panel.appendChild(button);
+          if (!retrying) panel.appendChild(button);
           root.appendChild(panel);
         }
 
-        // This runs before the app bundle, so failed startup downloads can recover.
-        window.chessdrillsRecoverStartup = function (error) {
-          if (recovering) return;
-          showRetry();
-          var message = String(error && (error.message || error) || '');
-          if (!/ChunkLoadError|Loading (?:CSS )?chunk|Failed to fetch dynamically imported module|Importing a module script failed|app script failed/i.test(message)) return;
-          try {
-            if (window.sessionStorage.getItem(retryKey)) return;
-            window.sessionStorage.setItem(retryKey, '1');
-          } catch (_) {
-            // Without a persistent retry guard, keep the manual retry button.
-            return;
+        // Failed startup downloads and fatal React crashes can both recover.
+        // An already running app handles its own optional/background downloads.
+        window.chessdrillsRecoverStartup = function (error, fatal) {
+          if (recovering) return true;
+          var assetFailure = isAssetFailure(error);
+          if ((!fatal && !assetFailure) || !claimRetry()) {
+            if (!fatal) showRetry(false);
+            return false;
           }
           recovering = true;
+          if (!fatal) showRetry(true);
           var reloaded = false;
           var reload = function () {
             if (reloaded) return;
             reloaded = true;
             window.location.reload();
           };
+          if (!assetFailure) {
+            window.setTimeout(reload, 0);
+            return true;
+          }
           var timeout = window.setTimeout(reload, 2000);
           var cleanup;
           try {
@@ -187,9 +221,11 @@
             window.clearTimeout(timeout);
             reload();
           });
+          return true;
         };
 
         window.addEventListener('error', function (event) {
+          if (root.querySelector('.board-container')) return;
           var target = event.target;
           if (target && target.tagName === 'SCRIPT' && target.src) {
             var url = new URL(target.src, window.location.href);
@@ -201,8 +237,8 @@
           }
         }, true);
         window.addEventListener('unhandledrejection', function (event) {
-          var message = String(event.reason && (event.reason.message || event.reason) || '');
-          if (/ChunkLoadError|Loading (?:CSS )?chunk|Failed to fetch dynamically imported module|Importing a module script failed/i.test(message)) {
+          if (root.querySelector('.board-container')) return;
+          if (isAssetFailure(event.reason)) {
             window.chessdrillsRecoverStartup(event.reason);
           }
         });

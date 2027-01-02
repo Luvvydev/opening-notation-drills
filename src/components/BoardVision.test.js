@@ -286,6 +286,35 @@ test("daily entry continues after a reveal at 4/5 and returns only after server 
   expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
 });
 
+test("verified final hanging-pieces solve returns to Training through an unbatched finish timer", async () => {
+  ["a", "b", "c", "d"].forEach(id => recordDailyVisionPosition("member", id));
+  function RouteView() {
+    return useLocation().search ? <BoardVision uid="member" directStart daily /> : <h1>Training hub</h1>;
+  }
+  const view = render(<MemoryRouter initialEntries={["/training?mode=vision&daily=1&start=1"]}><RouteView /></MemoryRouter>);
+  confirmVision(4);
+  await act(async () => {});
+  fireEvent.click(view.getByRole("button", { name: "d5, black knight" }));
+  fireEvent.click(view.getByRole("button", { name: "f5, black pawn" }));
+  expect(submitVisionProgression).toHaveBeenCalledTimes(1);
+  expect(view.queryByRole("heading", { name: "Training hub" })).toBeNull();
+  confirmVision(5);
+  expect(view.getByRole("link", { name: /Daily objective complete.*Back to Training/ })).toBeTruthy();
+
+  // React 16 does not batch timer updates in production. Yield before advancing
+  // the timer so the transient render after clearing the active ref is exercised.
+  await act(async () => {
+    await Promise.resolve();
+    jest.advanceTimersByTime(220);
+  });
+
+  expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
+  expect(window.localStorage.getItem("chessdrills.boardVision.v1.member")).toBeTruthy();
+  act(() => { jest.advanceTimersByTime(1200); });
+  expect(view.getByRole("heading", { name: "Training hub" })).toBeTruthy();
+  expect(submitVisionProgression).toHaveBeenCalledTimes(1);
+});
+
 test("verified daily completion never navigates away from ordinary direct practice", async () => {
   function RouteView() {
     return useLocation().search ? <BoardVision uid="member" directStart /> : <h1>Training hub</h1>;

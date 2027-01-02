@@ -17,7 +17,10 @@ jest.mock("./components/Practice", () => () => null);
 jest.mock("./components/StreakModal", () => () => null);
 jest.mock("./components/TopNav", () => () => null);
 jest.mock("./components/LandingPage", () => () => <h1>Opening landing</h1>);
-jest.mock("./components/TrainingPage", () => () => <h1>Daily training page</h1>);
+jest.mock("./components/TrainingPage", () => () => {
+  if (global.window.__testTrainingFailure) throw global.window.__testTrainingFailure;
+  return <h1>Daily training page</h1>;
+});
 jest.mock("./components/GameReview", () => () => <h1>Free review workspace</h1>);
 jest.mock("./components/LichessPilot", () => () => <h1>Online game workspace</h1>);
 beforeEach(() => { window.matchMedia = () => ({ matches: false, addListener: jest.fn(), removeListener: jest.fn() }); });
@@ -68,5 +71,29 @@ test.each([["abcd1234", false], [null, false], [null, true]])("production online
     process.env.NODE_ENV = env;
     if (flag === undefined) delete process.env.REACT_APP_LICHESS_PILOT;
     else process.env.REACT_APP_LICHESS_PILOT = flag;
+  }
+});
+
+test.each([true, false])("fatal daily training crash requests automatic recovery (%s)", async (autoRetry) => {
+  const error = new TypeError("Training board is not available");
+  const previousRecovery = window.chessdrillsRecoverStartup;
+  const report = jest.spyOn(console, "error").mockImplementation(() => {});
+  window.__testTrainingFailure = error;
+  window.chessdrillsRecoverStartup = jest.fn(() => autoRetry);
+  const path = "/training?mode=vision&start=1";
+  window.history.replaceState({}, "", path);
+  try {
+    const screen = render(<App />);
+    expect(await screen.findByText(autoRetry ? "Reopening ChessDrills…" : "ChessDrills could not finish loading. Please try again.")).toBeTruthy();
+    expect(window.chessdrillsRecoverStartup).toHaveBeenCalledWith(error, true);
+    expect(window.location.pathname + window.location.search).toBe(path);
+    if (autoRetry) expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    else expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  } finally {
+    cleanup();
+    delete window.__testTrainingFailure;
+    if (previousRecovery === undefined) delete window.chessdrillsRecoverStartup;
+    else window.chessdrillsRecoverStartup = previousRecovery;
+    report.mockRestore();
   }
 });

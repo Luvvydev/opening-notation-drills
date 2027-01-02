@@ -106,15 +106,15 @@ function PilotAccessGuard({ children }) {
 }
 
 class StartupErrorBoundary extends React.Component {
-  state = { failed: false };
+  state = { failed: false, recovering: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
   componentDidCatch(error) {
-    if (typeof window.chessdrillsRecoverStartup === 'function') {
-      window.chessdrillsRecoverStartup(error);
+    if (typeof window.chessdrillsRecoverStartup === 'function' && window.chessdrillsRecoverStartup(error, true)) {
+      this.setState({ recovering: true });
     }
   }
 
@@ -122,8 +122,8 @@ class StartupErrorBoundary extends React.Component {
     if (this.state.failed) {
       return (
         <div role="alert" data-startup-retry="" style={{ padding: 24, fontFamily: 'Arial, sans-serif', lineHeight: 1.5 }}>
-          <p>ChessDrills could not finish loading. Please try again.</p>
-          <button type="button" onClick={() => window.location.reload()}>Try again</button>
+          <p>{this.state.recovering ? 'Reopening ChessDrills…' : 'ChessDrills could not finish loading. Please try again.'}</p>
+          {!this.state.recovering && <button type="button" onClick={() => window.location.reload()}>Try again</button>}
         </div>
       );
     }
