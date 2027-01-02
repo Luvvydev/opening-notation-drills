@@ -268,3 +268,37 @@ test('invalid uploaded PGN opens the import panel with validation feedback', asy
   fireEvent.click(view.getByLabelText('Load recent Chess.com games'));
   expect(view.queryByRole('alert')).toBeNull();
 });
+
+
+test('a queued recent-games refresh cannot start after the review workspace unmounts', async () => {
+  let queued;
+  const originalSetTimeout = window.setTimeout;
+  jest.spyOn(window, 'setTimeout').mockImplementation((callback, delay, ...args) => {
+    if (delay === 600) queued = callback;
+    return originalSetTimeout(callback, delay, ...args);
+  });
+  global.fetch = jest.fn(async () => response({ games: [], archives: [] }));
+  const view = render(<MemoryRouter><GameReview /></MemoryRouter>);
+  fireEvent.change(view.getByPlaceholderText('Enter a Chess.com username'), { target: { value: player } });
+  expect(typeof queued).toBe('function');
+  view.unmount();
+  global.fetch.mockClear();
+
+  // Simulate a callback already dispatched before the timer's cleanup.
+  queued();
+  await Promise.resolve();
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test('unmount aborts an active recent-games lookup immediately', () => {
+  const signals = [];
+  global.fetch = jest.fn((url, options) => {
+    signals.push(options.signal);
+    return new Promise(resolve => options.signal.addEventListener('abort', () => resolve(response({})), { once: true }));
+  });
+  const view = loadGames();
+  expect(signals.length).toBeGreaterThan(0);
+  expect(signals.every(signal => !signal.aborted)).toBe(true);
+  view.unmount();
+  expect(signals.every(signal => signal.aborted)).toBe(true);
+});

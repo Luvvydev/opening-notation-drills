@@ -3,10 +3,12 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import TopNav from "./TopNav";
 import { getSignupSourceFromReason, trackEvent } from "../utils/trackEvent";
+import { useSignupDiscovery } from "./SignupDiscoveryProvider";
 import "./Signup.css";
 
 export default function Signup(props) {
   const { signUp } = useAuth();
+  const showDiscovery = useSignupDiscovery();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
@@ -82,9 +84,10 @@ export default function Signup(props) {
         createdUser
       );
 
-      if (props && props.history) {
-        const destination = from && from.charAt(0) === "/" && from.charAt(1) !== "/" ? from : "/home";
+      const destination = from && from.charAt(0) === "/" && from.charAt(1) !== "/" ? from : "/home";
+      if (isMountedRef.current && props && props.history) {
         props.history.push(destination);
+        if (createdUser) showDiscovery(createdUser);
       }
     } catch (err) {
       if (isMountedRef.current) {

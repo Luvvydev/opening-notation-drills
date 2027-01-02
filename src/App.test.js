@@ -97,3 +97,15 @@ test.each([true, false])("fatal daily training crash requests automatic recovery
     report.mockRestore();
   }
 });
+
+test("local signup preview bypasses the normal app Analytics installer", async () => {
+  const analytics = require("./utils/trackEvent");
+  analytics.trackDiscoveryEntry.mockClear();
+  analytics.trackFirstVisit.mockClear();
+  window.history.replaceState({}, "", "/admin/preview/signup-survey/");
+  const screen = render(<App />);
+  expect(await screen.findByRole("dialog")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Where did you hear about ChessDrills?" })).toBeTruthy();
+  expect(analytics.trackDiscoveryEntry).not.toHaveBeenCalled();
+  expect(analytics.trackFirstVisit).not.toHaveBeenCalled();
+});

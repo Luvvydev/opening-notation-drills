@@ -200,7 +200,7 @@ function trackEventWithResult(name, params = {}, user = null, options = {}) {
   // GA4 owns first_visit. Retain our first-touch event under a distinct name
   // even if a legacy caller still supplies the reserved event name.
   const eventName = sanitizedName === "first_visit" ? "chessdrills_first_visit" : sanitizedName;
-  const signupEvent = eventName === "signup_complete" || eventName === "signup_page_view";
+  const signupEvent = eventName === "signup_complete" || eventName === "signup_page_view" || eventName === "signup_discovery_response";
   const monetizationEvent = /^(premium_page_view|trial_start|trial_start_click|trial_activated|trial_activation_failed|checkout_cta_click|checkout_start|checkout_redirect|checkout_failed|checkout_cancelled|purchase|purchase_completed)$/.test(eventName);
   const eventParams = sanitizeParams(signupEvent || monetizationEvent
     ? { ...params, ...discoveryParams(), ...entryParams() }

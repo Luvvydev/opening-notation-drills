@@ -11,6 +11,7 @@ import ProtectedRoute from './auth/ProtectedRoute';
 import ReviewWorkspace from './components/ReviewWorkspace';
 import PilotWorkspaceRoute from './components/PilotWorkspaceRoute';
 import WorkspaceShell from './components/WorkspaceShell';
+import SignupDiscoveryProvider from './components/SignupDiscoveryProvider';
 
 import { schedulePagePreloads } from './utils/preloadPages';
 import { publicProfileUrl } from './utils/publicProfileUrl';
@@ -29,6 +30,8 @@ const Practice = lazy(() => import('./components/Practice'));
 const OpeningTrainer = lazy(() => import('./components/OpeningTrainer'));
 const Login = lazy(() => import('./components/Login'));
 const Signup = lazy(() => import('./components/Signup'));
+const SignupDiscoveryPreview = process.env.NODE_ENV !== 'production'
+  ? lazy(() => import('./components/SignupDiscoveryPreview')) : null;
 const Profile = lazy(() => import('./components/Profile'));
 const Leaderboards = lazy(() => import('./components/Leaderboards'));
 const DiscordCallback = lazy(() => import('./components/DiscordCallback'));
@@ -154,11 +157,26 @@ class StartupErrorBoundary extends React.Component {
 
 class App extends React.Component {
   render () {
+    // Only the local development server can mount this isolated UI preview.
+    // It deliberately bypasses authentication, account sync and Analytics.
+    if (process.env.NODE_ENV !== 'production' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
+        window.location.pathname.replace(/\/+$/, '') === '/admin/preview/signup-survey') {
+      return (
+        <StartupErrorBoundary>
+          <Suspense fallback={<p role="status">Loading preview…</p>}>
+            <SignupDiscoveryPreview />
+          </Suspense>
+        </StartupErrorBoundary>
+      );
+    }
+
     return (
       <StartupErrorBoundary>
       <div className="board-container">
         <BrowserRouter>
           <AuthProvider>
+            <SignupDiscoveryProvider>
             <RouteSEO />
             <CloudSyncInstaller />
             <AnalyticsInstaller />
@@ -217,6 +235,7 @@ class App extends React.Component {
             <ReviewWorkspace />
             </WorkspaceShell>
             </PilotAccessGuard>
+            </SignupDiscoveryProvider>
           </AuthProvider>
         </BrowserRouter>
       </div>

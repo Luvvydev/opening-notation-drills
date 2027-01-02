@@ -307,6 +307,22 @@ service cloud.firestore {
       }
     }
 
+    // A private, immutable self-reported acquisition response per account.
+    match /signupDiscovery/{uid} {
+      allow get: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(["reportedSource", "other", "createdAt"])
+        && request.resource.data.reportedSource in [
+          "youtube", "reddit", "tiktok", "search", "discord", "facebook",
+          "instagram", "ai", "chess_com", "lichess", "word_of_mouth", "other"
+        ]
+        && request.resource.data.other is string
+        && request.resource.data.other.size() <= 120
+        && (request.resource.data.reportedSource == "other" || request.resource.data.other == "")
+        && request.resource.data.createdAt == request.time;
+      allow list, update, delete: if false;
+    }
+
     // OAuth connection vault is accessible only via authenticated server functions.
     match /lichessConnections/{uid} {
       allow read, write: if false;

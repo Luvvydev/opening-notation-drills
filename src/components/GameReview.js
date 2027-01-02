@@ -3871,7 +3871,7 @@ function GameReview({ active = true }) {
   }, [gameData]);
 
   const handleLoadRemoteGames = useCallback(async () => {
-    if (remoteSelectionRef.current) return;
+    if (!isMountedRef.current || remoteSelectionRef.current) return;
     const username = remoteUsername.trim();
     if (!username) {
       setRemoteError('Enter a username first.');
@@ -3900,7 +3900,7 @@ function GameReview({ active = true }) {
 
     try {
       const publishGames = (games) => {
-        if (controller.signal.aborted || remoteAbortRef.current !== controller) return;
+        if (!isMountedRef.current || controller.signal.aborted || remoteAbortRef.current !== controller) return;
         // Keep the known list visible during a refresh without replacing newer
         // games with a partial older archive if the latest request fails.
         setRemoteGames(previous => {
@@ -3914,21 +3914,21 @@ function GameReview({ active = true }) {
       const games = source === 'lichess'
         ? await getLichessUserRecentGames(username, controller.signal)
         : await getChessComUserRecentGames(username, controller.signal, publishGames);
-      if (controller.signal.aborted || remoteAbortRef.current !== controller) return;
+      if (!isMountedRef.current || controller.signal.aborted || remoteAbortRef.current !== controller) return;
       remoteLastLoadedAtRef.current = Date.now();
       setRemoteGames(games);
       if (!games.length) {
         setRemoteError(`No recent ${source === 'lichess' ? 'Lichess' : 'Chess.com'} games were found.`);
       }
     } catch (_) {
-      if (controller.signal.aborted || remoteAbortRef.current !== controller) return;
+      if (!isMountedRef.current || controller.signal.aborted || remoteAbortRef.current !== controller) return;
       remoteLastLoadedAtRef.current = null;
       setRemoteError(`Could not load games from ${source === 'lichess' ? 'Lichess' : 'Chess.com'}.`);
     } finally {
       if (remoteAbortRef.current === controller) {
         remoteAbortRef.current = null;
         remoteLookupSettledRef.current = true;
-        setRemoteLoading(false);
+        if (isMountedRef.current) setRemoteLoading(false);
       }
     }
   }, [remoteUsername, source]);
@@ -3957,7 +3957,7 @@ function GameReview({ active = true }) {
 
     const refreshIfStale = () => {
       // The full-history scan owns its requests and workers until it finishes.
-      if (remoteAbortRef.current || remoteSelectionRef.current || remoteFairPlayScanningRef.current) return;
+      if (!isMountedRef.current || remoteAbortRef.current || remoteSelectionRef.current || remoteFairPlayScanningRef.current) return;
       const loadedAt = remoteLastLoadedAtRef.current;
       if (remoteAutoLoadKeyRef.current !== nextKey || loadedAt === null || Date.now() - loadedAt >= RECENT_GAMES_FRESH_MS) {
         handleLoadRemoteGames();
@@ -4977,11 +4977,18 @@ function GameReview({ active = true }) {
     };
   }, [active, isPuzzleMode, puzzleAutoNext, activePuzzleQueue.length, currentPuzzle, explanationActive, explanationLoading, goToNextPuzzle, puzzleIndex, puzzleStatus]);
 
-  useEffect(() => {
+  // Mark the workspace closed during the unmount commit, before a queued
+  // recent-games debounce or fetch callback can run ahead of passive cleanup.
+  useLayoutEffect(() => {
     isMountedRef.current = true;
 
     return () => {
       isMountedRef.current = false;
+      if (remoteAbortRef.current) {
+        const controller = remoteAbortRef.current;
+        remoteAbortRef.current = null;
+        try { controller.abort(); } catch (_) {}
+      }
       if (copiedTimerRef.current) {
         window.clearTimeout(copiedTimerRef.current);
         copiedTimerRef.current = null;
@@ -5073,11 +5080,6 @@ function GameReview({ active = true }) {
   useEffect(() => () => {
     runRequestRef.current += 1;
     positionRequestRef.current += 1;
-    if (remoteAbortRef.current) {
-      const controller = remoteAbortRef.current;
-      remoteAbortRef.current = null;
-      try { controller.abort(); } catch (_) {}
-    }
     disposeReviewWorkerHandle(engineRef.current);
     const pool = poolRef.current;
     pool.disposed = true;

@@ -178,3 +178,21 @@ test("failed SDK queue does not permanently suppress the standard purchase", asy
   expect(await trackVerifiedPurchase(purchase, user)).toBe(true);
   expect(logEvent.mock.calls.map(args => args[1])).toEqual(["purchase_completed", "purchase", "purchase"]);
 });
+
+test("self-reported discovery stays separate from automatic attribution", async () => {
+  localStorage.setItem("chessdrills.discovery.v1", JSON.stringify({
+    channel: "organic_video", source: "youtube", landing: "/home", at: Date.now()
+  }));
+  sessionStorage.setItem("chessdrills.discovery.entry.v1", JSON.stringify({
+    channel: "organic_search", source: "google", landing: "/training", at: Date.now()
+  }));
+  trackEvent("signup_discovery_response", { reported_source: "reddit" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(logEvent).toHaveBeenCalledWith(expect.anything(), "signup_discovery_response", expect.objectContaining({
+    reported_source: "reddit",
+    discovery_source: "youtube",
+    discovery_channel: "organic_video",
+    entry_source: "google"
+  }));
+  expect(logEvent.mock.calls[0][2]).not.toHaveProperty("source");
+});
