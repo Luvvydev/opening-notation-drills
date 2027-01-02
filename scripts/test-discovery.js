@@ -40,6 +40,22 @@ assert.equal(visit(site + '/u/?name=private', '').first.landing, 'other');
 assert.equal(visit(site + '/home/', 'https://google.evil.com/').first.channel, 'referral');
 assert.equal(visit(site + '/home/', '').first.channel, 'direct_or_unknown');
 assert.equal(visit(site + '/guides/?utm_source=google&utm_medium=organic', '').first.channel, 'organic_search');
+for (const [source, channel, referrer] of [
+  ['youtube', 'organic_video', 'https://m.youtube.com/watch?v=private'],
+  ['tiktok', 'organic_video', 'https://www.tiktok.com/@private/video/1'],
+  ['reddit', 'organic_social', 'https://www.reddit.com/r/chess/']
+]) {
+  const fromTag = visit(site + '/?utm_source=' + source + '&utm_medium=organic&utm_campaign=channel', '');
+  assert.equal(fromTag.first.channel, channel);
+  assert.equal(fromTag.first.source, source);
+  assert.equal(visit(site + '/openings/', referrer).first.source, source);
+  assert.equal(visit(site + '/?utm_source=' + source + '&utm_medium=paid_social', '').first.channel, 'paid');
+  const follow = visit(site + '/signup/?source=guide', site + '/openings/', fromTag.localStorage, fromTag.sessionStorage);
+  assert.equal(follow.entry.source, source);
+}
+assert.equal(visit(site + '/?utm_source=youtube.com.evil.example&utm_medium=organic', '').first.channel, 'direct_or_unknown');
+assert.equal(visit(site + '/?utm_source=youtube&utm_medium=email', '').first.channel, 'campaign');
+assert.equal(visit(site + '/?utm_source=reddit&utm_medium=organic&gclid=private', '').first.channel, 'paid');
 const organic = visit(site + '/chess-opening-drills/', 'https://google.com/search?q=chess+opening+drills');
 const signup = visit(site + '/signup/?source=guide&from=%2Fopenings%2Flibrary%2F', site + '/chess-opening-drills/', organic.localStorage, organic.sessionStorage);
 assert.equal(signup.first.channel, 'organic_search');
@@ -77,6 +93,22 @@ assert.equal(ctaEvents[0][2].guide_path, '/guides');
 assert.equal(ctaEvents[0][2].entry_source, 'chatgpt');
 assert(!JSON.stringify(guideWindow.dataLayer).includes('secret'));
 assert(!JSON.stringify(guideWindow.dataLayer).includes('private-conversation'));
+const videoGuideWindow = { location: new URL(site + '/guides/?utm_source=youtube&utm_medium=organic&utm_campaign=channel&private=secret') };
+vm.runInNewContext(source, {
+  URL, URLSearchParams, Date, localStorage: storage(), sessionStorage: storage(),
+  window: videoGuideWindow,
+  document: {
+    referrer: '', querySelector: () => ({ content: 'G-TEST123' }),
+    createElement: () => ({}), addEventListener: () => {},
+    head: { appendChild: () => {} }
+  }
+});
+const videoConfig = videoGuideWindow.dataLayer.find(args => args[0] === 'config')[2];
+assert.equal(videoConfig.campaign_source, 'youtube');
+assert.equal(videoConfig.campaign_medium, 'video');
+assert.equal(videoConfig.page_location, site + '/guides/');
+assert(!JSON.stringify(videoGuideWindow.dataLayer).includes('secret'));
+assert(!JSON.stringify(videoGuideWindow.dataLayer).includes('utm_campaign'));
 assert.equal(getRouteSeo('/review/').canonical, '/my-games/');
 assert.equal(getRouteSeo('/home/').canonical, '/home/');
 assert.equal(getRouteSeo('/signup').noindex, true);
@@ -101,13 +133,17 @@ for (const [name, example] of Object.entries(examples)) {
 }
 console.log('PASS attribution, route lookup and six board examples');
 
+// The postbuild renderer HTML-escapes metadata and visible headings.
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
 const build = path.join(project, 'build');
 if (fs.existsSync(path.join(build, 'index.html'))) {
   for (const route of Object.keys(routes)) {
     const info = getRouteSeo(route);
     const html = fs.readFileSync(path.join(build, route.replace(/^\//, ''), 'index.html'), 'utf8');
-    assert(html.includes('<title>' + info.title + '</title>'), route + ' title');
-    assert(html.includes('<h1>' + info.heading + '</h1>'), route + ' heading');
+    assert(html.includes('<title>' + escapeHtml(info.title) + '</title>'), route + ' title');
+    assert(html.includes('<h1>' + escapeHtml(info.heading) + '</h1>'), route + ' heading');
     assert(html.includes('href="/guides/"'), route + ' guide link');
     assert.equal((html.match(/name="description"/g) || []).length, 1);
     assert.equal(html.includes('content="noindex, follow"'), !!info.noindex);

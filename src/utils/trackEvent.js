@@ -12,7 +12,7 @@ const SESSION_MS = 30 * 60 * 1000;
 
 let analyticsPromise = null;
 
-function isLocalTest() {
+export function isLocalTest() {
   return (process.env.NODE_ENV !== "production" && process.env.REACT_APP_USE_EMULATORS === "true") ||
     String(app.options.projectId || "").startsWith("demo-") ||
     (typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname));
@@ -25,9 +25,9 @@ function nowMs() {
 function getWindowPath() {
   if (typeof window === "undefined") return "";
   const pathname = window.location.pathname || "/";
-  // Do not add PayPal return tokens to our custom path parameter.
-  if (pathname.startsWith("/payment/")) return pathname;
-  return `${pathname}${window.location.search || ""}`;
+  // Never send query strings (including account names, campaign URLs or
+  // PayPal return tokens) in our custom path parameter.
+  return pathname;
 }
 
 function safeLocalStorageGet(key) {
@@ -189,14 +189,33 @@ export function trackDiscoveryEntry(user = null) {
   } catch (_) {}
 }
 
+// Keep the public fire-and-forget API unchanged for existing React effects and callers.
 export function trackEvent(name, params = {}, user = null, options = {}) {
-  if (isLocalTest()) return;
-  const eventName = sanitizeEventName(name);
+  trackEventWithResult(name, params, user, options);
+}
+
+function trackEventWithResult(name, params = {}, user = null, options = {}) {
+  if (isLocalTest()) return Promise.resolve(false);
+  const sanitizedName = sanitizeEventName(name);
+  // GA4 owns first_visit. Retain our first-touch event under a distinct name
+  // even if a legacy caller still supplies the reserved event name.
+  const eventName = sanitizedName === "first_visit" ? "chessdrills_first_visit" : sanitizedName;
   const signupEvent = eventName === "signup_complete" || eventName === "signup_page_view";
-  const monetizationEvent = /^(premium_page_view|trial_start_click|trial_activated|trial_activation_failed|checkout_cta_click|checkout_start|checkout_redirect|checkout_failed|checkout_cancelled|purchase|purchase_completed)$/.test(eventName);
+  const monetizationEvent = /^(premium_page_view|trial_start|trial_start_click|trial_activated|trial_activation_failed|checkout_cta_click|checkout_start|checkout_redirect|checkout_failed|checkout_cancelled|purchase|purchase_completed)$/.test(eventName);
   const eventParams = sanitizeParams(signupEvent || monetizationEvent
     ? { ...params, ...discoveryParams(), ...entryParams() }
-    : eventName === "first_visit" ? { ...params, ...discoveryParams() } : params);
+    : eventName === "chessdrills_first_visit" ? { ...params, ...discoveryParams() } : params);
+
+  // Feature context is not acquisition attribution. Centralize the mapping
+  // so all existing callers keep their context without setting GA's source.
+  if (Object.prototype.hasOwnProperty.call(eventParams, "source")) {
+    if (!Object.prototype.hasOwnProperty.call(eventParams, "feature_source")) {
+      eventParams.feature_source = eventParams.source;
+    }
+    delete eventParams.source;
+  }
+  // Our browser-local session ID must not collide with GA's own session ID.
+  delete eventParams.session_id;
 
   // GA4 expects ecommerce items as an array, not a JSON string.
   if (eventName === "purchase" && Array.isArray(params.items)) {
@@ -218,18 +237,19 @@ export function trackEvent(name, params = {}, user = null, options = {}) {
   const analyticsParams = {
     ...eventParams,
     visitor_id: visitorId,
-    session_id: sessionId,
+    cd_session_id: sessionId,
     path,
     offer_variant: getExperimentVariant("review_pack_offer_v1"),
     client_created_at: clientCreatedAt
   };
 
-  getAnalyticsClient().then((analytics) => {
-    if (!analytics) return;
+  const queued = getAnalyticsClient().then((analytics) => {
+    if (!analytics) return false;
     try {
       firebaseLogEvent(analytics, eventName, analyticsParams);
-    } catch (_) {}
-  });
+      return true;
+    } catch (_) { return false; }
+  }).catch(() => false);
 
   if (shouldPersist(user, options.persist)) {
     try {
@@ -244,6 +264,7 @@ export function trackEvent(name, params = {}, user = null, options = {}) {
       }).catch(() => {});
     } catch (_) {}
   }
+  return queued;
 }
 
 export function trackFirstVisit(user = null) {
@@ -255,7 +276,7 @@ export function trackFirstVisit(user = null) {
   if (!firstSeen) safeLocalStorageSet(FIRST_SEEN_KEY, String(now));
   if (alreadyLogged) return;
 
-  trackEvent("first_visit", { first_seen_at: firstSeen || now }, user, { persist: false });
+  trackEvent("chessdrills_first_visit", { first_seen_at: firstSeen || now }, user, { persist: false });
   safeLocalStorageSet(FIRST_VISIT_LOGGED_KEY, "1");
 }
 
@@ -273,13 +294,15 @@ export function trackDay2Return(user = null) {
   if (alreadyLogged) return;
 
   const ageHours = (now - firstSeen) / (1000 * 60 * 60);
-  if (ageHours < 24 || ageHours > 72) return;
+  // Day zero is the initial visit; D2 is 48 <= elapsed hours < 72.
+  if (ageHours < 48 || ageHours >= 72) return;
 
   trackEvent(
     "day_2_return",
     {
       first_seen_at: firstSeen,
-      return_age_hours: Math.round(ageHours)
+      return_age_hours: Math.floor(ageHours),
+      retention_window: "elapsed_48_to_72h"
     },
     user
   );
@@ -304,7 +327,8 @@ export function trackMembershipMilestones(user, userDoc) {
   if (!user || !user.uid || !userDoc) return;
 
   if (userDoc.trialStartedAt || userDoc.trialUsed) {
-    trackOncePerUser(user, "trial_start", {
+    // Observing state on another browser is not a new trial activation.
+    trackOncePerUser(user, "trial_membership_seen", {
       source: "membership_state",
       membership_tier: userDoc.membershipTier || "free"
     });
@@ -356,27 +380,38 @@ export function trackRedditPurchase(purchase) {
 // The existing callable only returns a completed, positive PayPal payment
 // belonging to the authenticated user. Never infer a purchase from membership.
 const verifiedPurchasesSent = new Set();
+const verifiedPurchasesPending = new Map();
 export function trackVerifiedPurchase(purchase, user) {
   if (isLocalTest() || !user?.uid || !purchase ||
       typeof purchase.conversionId !== "string" || !purchase.conversionId ||
       !Number.isFinite(purchase.value) || purchase.value <= 0 ||
-      !/^[A-Z]{3}$/.test(purchase.currency || "")) return;
+      !/^[A-Z]{3}$/.test(purchase.currency || "")) return Promise.resolve(false);
   const params = {
     transaction_id: purchase.conversionId,
     value: purchase.value,
     currency: purchase.currency
   };
   const emit = (eventName, key, payload) => {
-    if (verifiedPurchasesSent.has(key) || safeLocalStorageGet(key)) return;
-    trackEvent(eventName, payload, user, { persist: false });
-    verifiedPurchasesSent.add(key);
-    safeLocalStorageSet(key, "1");
+    if (verifiedPurchasesSent.has(key) || safeLocalStorageGet(key)) return Promise.resolve(true);
+    if (verifiedPurchasesPending.has(key)) return verifiedPurchasesPending.get(key);
+    const pending = trackEventWithResult(eventName, payload, user, { persist: false }).then(queued => {
+      if (queued) {
+        verifiedPurchasesSent.add(key);
+        safeLocalStorageSet(key, "1");
+      }
+      verifiedPurchasesPending.delete(key);
+      return queued;
+    });
+    verifiedPurchasesPending.set(key, pending);
+    return pending;
   };
   // Preserve the existing custom event and its deduplication marker.
-  emit("purchase_completed", "chessdrills.purchase_event." + purchase.conversionId, params);
+  const legacy = emit("purchase_completed", "chessdrills.purchase_event." + purchase.conversionId, params);
   // Standard GA4 purchase event; transaction_id also enables GA deduplication.
-  emit("purchase", "chessdrills.purchase_ga4." + purchase.conversionId, {
+  const standard = emit("purchase", "chessdrills.purchase_ga4." + purchase.conversionId, {
     ...params,
     items: [{ item_id: "chessdrills_premium", item_name: "ChessDrills Premium", price: purchase.value, quantity: 1 }]
   });
+  // A successful SDK call is not a guarantee of receipt by Analytics.
+  return Promise.all([legacy, standard]).then(results => results.every(Boolean));
 }

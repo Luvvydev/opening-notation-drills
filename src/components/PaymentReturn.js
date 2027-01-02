@@ -6,6 +6,7 @@ import SEO from "./SEO";
 import { functions } from "../firebase";
 import { useAuth } from "../auth/AuthProvider";
 import { trackRedditPurchase, trackVerifiedPurchase, trackEvent } from "../utils/trackEvent";
+import { rememberPurchaseTracked } from "../utils/purchaseRecovery";
 import "./PaymentReturn.css";
 
 function getQueryParam(search, name) {
@@ -123,7 +124,10 @@ export default function PaymentReturn(props) {
         const purchase = result && result.data && result.data.purchase;
         if (purchase) {
           trackRedditPurchase(purchase);
-          trackVerifiedPurchase(purchase, user);
+          // Do not treat a failed analytics queue as a completed tracking attempt.
+          if (await trackVerifiedPurchase(purchase, user)) {
+            rememberPurchaseTracked(user, subscriptionId);
+          }
           return;
         }
       } catch (_) {

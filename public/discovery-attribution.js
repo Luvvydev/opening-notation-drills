@@ -16,12 +16,26 @@
   var now = Date.now();
   var day = 86400000;
   function domain(h, name) { return h === name || h.endsWith('.' + name); }
+  function platformSource(h) {
+    if (h === 'youtube' || domain(h, 'youtube.com') || domain(h, 'youtu.be')) return ['organic_video', 'youtube'];
+    if (h === 'tiktok' || domain(h, 'tiktok.com')) return ['organic_video', 'tiktok'];
+    if (h === 'reddit' || domain(h, 'reddit.com') || domain(h, 'redd.it')) return ['organic_social', 'reddit'];
+    return null;
+  }
+  function taggedPlatform(params) {
+    var medium = (params.get('utm_medium') || '').toLowerCase();
+    var source = (params.get('utm_source') || '').toLowerCase();
+    if (!/^(|organic|organic_video|organic_social|video|social|social_media|referral)$/.test(medium)) return null;
+    return platformSource(source);
+  }
   function classify() {
     var params = new URLSearchParams(window.location.search);
     var medium = (params.get('utm_medium') || '').toLowerCase();
     var campaignSource = (params.get('utm_source') || '').toLowerCase();
     if (params.has('gclid') || params.has('msclkid') || /^(cpc|ppc|paid|paid_search|paid_social|display)$/.test(medium)) return ['paid', 'campaign'];
     if (/^(chatgpt|chatgpt\.com|perplexity|perplexity\.ai|gemini|copilot|claude)$/.test(campaignSource)) return ['ai', campaignSource.replace(/\.(com|ai)$/, '')];
+    var tagged = taggedPlatform(params);
+    if (tagged) return tagged;
     // Unknown tagged traffic should not be silently classified as organic.
     if (medium && medium !== 'organic') return ['campaign', 'other'];
     if (medium === 'organic') {
@@ -35,6 +49,8 @@
     if (domain(ref, 'gemini.google.com')) return ['ai', 'gemini'];
     if (domain(ref, 'copilot.microsoft.com')) return ['ai', 'copilot'];
     if (domain(ref, 'claude.ai')) return ['ai', 'claude'];
+    var platform = platformSource(ref);
+    if (platform) return platform;
     if (/(^|\.)google\.(com|[a-z]{2}|com\.[a-z]{2}|co\.[a-z]{2})$/.test(ref)) return ['organic_search', 'google'];
     if (domain(ref, 'bing.com')) return ['organic_search', 'bing'];
     if (domain(ref, 'duckduckgo.com')) return ['organic_search', 'duckduckgo'];
@@ -94,8 +110,17 @@
       window.dataLayer = window.dataLayer || [];
       function guideGtag() { window.dataLayer.push(arguments); }
       guideGtag('js', new Date());
-      guideGtag('config', measurement, { page_location: page, page_referrer: referrer, send_page_view: true });
       var category = classify();
+      var config = { page_location: page, page_referrer: referrer, send_page_view: true };
+      // page_location intentionally excludes query strings. Retain only the
+      // recognized platform and coarse medium for tagged organic video/social
+      // traffic instead of forwarding arbitrary campaign or private URL data.
+      var tagged = taggedPlatform(new URLSearchParams(window.location.search));
+      if (tagged && category[0] === tagged[0] && category[1] === tagged[1]) {
+        config.campaign_source = tagged[1];
+        config.campaign_medium = tagged[0] === 'organic_video' ? 'video' : 'social';
+      }
+      guideGtag('config', measurement, config);
       guideGtag('event', 'guide_view', guideParams(category));
       document.head.appendChild(tag);
       // Do not block or delay navigation, and never send the link query string.

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import PaymentReturn from "./PaymentReturn";
 import { httpsCallable } from "firebase/functions";
 import { trackEvent, trackRedditPurchase, trackVerifiedPurchase } from "../utils/trackEvent";
+import { rememberPurchaseTracked } from "../utils/purchaseRecovery";
 
 jest.mock("../firebase", () => ({ functions: {} }));
 jest.mock("firebase/functions", () => ({ httpsCallable: jest.fn() }));
@@ -12,12 +13,14 @@ jest.mock("../auth/AuthProvider", () => {
   return { useAuth: () => auth };
 });
 jest.mock("../utils/trackEvent", () => ({ trackEvent: jest.fn(), trackRedditPurchase: jest.fn(), trackVerifiedPurchase: jest.fn() }));
+jest.mock("../utils/purchaseRecovery", () => ({ rememberPurchaseTracked: jest.fn() }));
 jest.mock("./TopNav", () => () => null);
 jest.mock("./SEO", () => () => null);
 
 beforeEach(() => {
   jest.clearAllMocks();
   sessionStorage.clear();
+  trackVerifiedPurchase.mockResolvedValue(true);
 });
 
 function show(pathname, search) {
@@ -44,6 +47,7 @@ test("only the purchase callable result reaches conversion tracking", async () =
   expect(httpsCallable).toHaveBeenCalledWith({}, "getPaypalPurchase");
   expect(verify).toHaveBeenCalledWith({ subscriptionId: "verified-subscription" });
   expect(trackRedditPurchase).toHaveBeenCalledWith(purchase);
+  await wait(() => expect(rememberPurchaseTracked).toHaveBeenCalledWith(expect.objectContaining({ uid: "payment-test" }), "verified-subscription"));
 });
 
 test("an active membership without a verified transaction does not emit a purchase", async () => {
@@ -55,4 +59,14 @@ test("an active membership without a verified transaction does not emit a purcha
   expect(trackVerifiedPurchase).not.toHaveBeenCalled();
   expect(trackRedditPurchase).not.toHaveBeenCalled();
   view.unmount();
+});
+
+test("failed analytics queue does not mark tracking complete or affect membership", async () => {
+  const purchase = { conversionId: "verified-but-not-queued", value: 5.99, currency: "USD" };
+  httpsCallable.mockReturnValue(jest.fn().mockResolvedValue({ data: { purchase } }));
+  trackVerifiedPurchase.mockResolvedValue(false);
+  const view = show("/payment/success", "?subscription_id=verified-not-queued");
+  await wait(() => expect(trackVerifiedPurchase).toHaveBeenCalled());
+  expect(view.getByText("Premium is ready")).toBeTruthy();
+  expect(rememberPurchaseTracked).not.toHaveBeenCalled();
 });

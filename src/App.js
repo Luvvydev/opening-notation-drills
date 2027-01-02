@@ -20,6 +20,7 @@ import { installRecommendationDiscoverySync } from './training/recommendationSyn
 import { installWeaknessCloudSync } from './review/weaknessCloudSync';
 import { installCloudSync } from './utils/cloudSync';
 import { trackDay2Return, trackDiscoveryEntry, trackFirstVisit, trackMembershipMilestones, trackEvent } from './utils/trackEvent';
+import { getRecoverableCheckout, installPurchaseRecovery } from './utils/purchaseRecovery';
 import { installRegisteredActivityTracking } from './utils/trainingActivity';
 
 const Home = lazy(() => import('./components/Home'));
@@ -75,11 +76,31 @@ function CloudSyncInstaller() {
 
 function AnalyticsInstaller() {
   const { user, userDoc } = useAuth();
+  const location = useLocation();
+  const checkout = getRecoverableCheckout(user, userDoc);
+  const subscriptionId = checkout?.subscriptionId;
+  const startedAt = checkout?.startedAt;
+  const onPaymentReturn = location.pathname.startsWith("/payment/");
+
+  useEffect(() => {
+    if (!onPaymentReturn && subscriptionId && startedAt) {
+      return installPurchaseRecovery(user, subscriptionId, startedAt);
+    }
+  }, [user, subscriptionId, startedAt, onPaymentReturn]);
 
   useEffect(() => {
     trackDiscoveryEntry(user);
     trackFirstVisit(user);
-    trackDay2Return(user);
+    const onReturn = () => {
+      if (document.visibilityState !== 'hidden') trackDay2Return(user);
+    };
+    onReturn();
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
   }, [user]);
 
   useEffect(() => installRegisteredActivityTracking(user, trackEvent), [user]);
